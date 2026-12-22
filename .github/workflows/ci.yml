@@ -1,478 +1,83 @@
+# Throwaway check on a temporary branch: does the iPhone app open in the
+# simulator when built with Xcode 27, compared with Xcode 26, signed ad hoc
+# (keeps the iCloud entitlement) and unsigned (what ci.yml's screen tests
+# use)? No secrets, uploads nothing to Apple.
 name: CI
-
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
-
-# Single concurrency group per ref — when a new commit lands on a PR we
-# cancel the older still-running job rather than burning macOS minutes
-# on stale code.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  # Swift Package Manager build + tests with coverage. The package is the
-  # source of truth for the libraries (ReolinkAPI / ReolinkStreaming /
-  # ReolinkBaichuan) and their tests, so this is the workflow's anchor
-  # job — the others are best-effort signals layered on top.
-  build-test:
-    name: Build & test (Swift Package)
-    runs-on: xcode-27
-    timeout-minutes: 30
-
-    steps:
-      - uses: actions/checkout@v7
-
-      # 0.5.0 floor: Package.swift declares `swift-tools-version: 6.2`
-      # plus `.macOS(.v26)` / `.iOS(.v26)`, so we need Xcode 26 or later.
-      # CI uses the same Xcode 27 as release.yml, which Apple requires for
-      # iPhone and iPad uploads from April 2027. The runner image rotates
-      # point releases, so glob for the newest released 27.x.
-      - name: Select latest Xcode 27
-        run: |
-          # Filter `beta` out — runner images sometimes carry a beta
-          # Xcode (e.g. Xcode_26.5_beta_2.app) whose iOS simulator
-          # runtimes are NOT preinstalled. `actool` insists on a
-          # simulator runtime matching the SDK even for device-only
-          # builds, so picking a beta Xcode breaks asset-catalog
-          # compilation with "No simulator runtime version from […]
-          # available to use with iphonesimulator SDK version …".
-          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
-          if [ -z "$XCODE_PATH" ]; then
-            echo "No released Xcode 27.x found." >&2
-            ls /Applications/ | grep -i Xcode || true
-            exit 1
-          fi
-          echo "Selecting $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          # Pin both DEVELOPER_DIR and PATH for the rest of the job.
-          # The runner image presets BOTH env vars to the LATEST
-          # Xcode (often the beta). `DEVELOPER_DIR` controls
-          # internal xcodebuild behavior; PATH controls which
-          # `xcodebuild` binary gets *executed* in the first place.
-          # Without pinning PATH too, scripts calling `xcodebuild`
-          # unqualified still pick the beta's binary even after
-          # xcode-select + DEVELOPER_DIR point at the stable Xcode.
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
-          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
-
-      - name: Print toolchain
-        run: |
-          swift --version
-          xcodebuild -version
-
-      # AGENTS.md §13: macOS + iOS MARKETING_VERSION must align. This
-      # gate fails the build if `App/Info.plist` and
-      # `AppiOS/project.yml` diverge — caught at PR time instead of at
-      # tag time, the latter of which is too late to fix cleanly.
-      - name: Verify macOS / iOS versions align
-        run: ./Scripts/check-versions.sh
-
-      # Cache the SPM build dir keyed on Package.swift / Package.resolved
-      # so the second-and-later runs skip module rebuilds.
-      - name: Cache .build
-        uses: actions/cache@v6
-        with:
-          path: .build
-          key: ${{ runner.os }}-xcode27-spm-${{ hashFiles('**/Package.resolved', 'Package.swift') }}
-          restore-keys: |
-            ${{ runner.os }}-xcode27-spm-
-
-      - name: Build (debug)
-        run: swift build -c debug --enable-code-coverage
-
-      - name: Run tests with coverage
-        run: swift test --enable-code-coverage --parallel
-
-      # Generate an LCOV report from the test profdata. Uploaded as an
-      # artifact so we can drop it into a coverage service later (or
-      # just inspect it locally from a PR).
-      - name: Generate coverage report
-        run: |
-          set -euo pipefail
-          PROFDATA=$(find .build -name 'default.profdata' | head -n 1)
-          if [ -z "$PROFDATA" ]; then
-            echo "No profdata found — skipping coverage report."
-            exit 0
-          fi
-          # Each SPM test bundle is a directory (`.xctest`) and the Mach-O
-          # the profiler instrumented lives at
-          # `<Bundle>.xctest/Contents/MacOS/<Name>`. Xcode 27 emits one
-          # bundle per test target instead of a single `*PackageTests`
-          # one, so pass them all to llvm-cov.
-          BINS=()
-          while IFS= read -r BUNDLE; do
-            BIN="$BUNDLE/Contents/MacOS/$(basename "$BUNDLE" .xctest)"
-            if [ -f "$BIN" ]; then BINS+=(-object "$BIN"); fi
-          done < <(find .build -type d -name '*Tests.xctest' | sort)
-          if [ ${#BINS[@]} -eq 0 ]; then
-            echo "No test bundle found — skipping coverage report."
-            exit 0
-          fi
-          xcrun llvm-cov export -format=lcov \
-            -instr-profile "$PROFDATA" "${BINS[@]:1}" \
-            > coverage.lcov
-          xcrun llvm-cov report \
-            -instr-profile "$PROFDATA" "${BINS[@]:1}" \
-            -ignore-filename-regex '\.build|Tests' | tee coverage-summary.txt
-        continue-on-error: true
-
-      # AGENTS.md §12: line-coverage regression gate on the four
-      # library targets that carry the project's correctness
-      # surface. Flipped from `continue-on-error: true` to enforced
-      # in 0.6.0 — the script now uses per-target baselines (see
-      # Scripts/coverage-baselines.txt) rather than a single 80%
-      # floor, so intentional regressions require explicitly
-      # ratcheting the baselines file via
-      # `COVERAGE_FORCE_UPDATE_BASELINE=1 ./Scripts/coverage-gate.sh`
-      # before commit. The 80% long-term goal is still tracked in
-      # the script's header.
-      - name: Coverage regression gate
-        run: ./Scripts/coverage-gate.sh
-
-      - name: Upload coverage artifact
-        if: success() || failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage
-          path: |
-            coverage.lcov
-            coverage-summary.txt
-          if-no-files-found: ignore
-
-  # App-bundle assembly. The Mac app is built outside Xcode via
-  # `Scripts/build-app.sh`, which wraps the SPM build into a proper
-  # `.app` with Info.plist + entitlements. CI runs the same script the
-  # developer runs locally so "works on my machine" stays honest.
-  app-build:
-    name: Assemble .app bundle
-    runs-on: xcode-27
+  sim-launch:
+    name: Launch ${{ matrix.xcode }} ${{ matrix.signing }}
+    runs-on: ${{ matrix.image }}
     timeout-minutes: 20
-    needs: build-test
-
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [xcode-27, macos-26]
+        signing: [adhoc, unsigned]
+        include:
+          - image: xcode-27
+            xcode: Xcode_27
+          - image: macos-26
+            xcode: Xcode_26
     steps:
       - uses: actions/checkout@v7
-
-      - name: Select latest Xcode 27
+      - name: Build and launch
+        env:
+          PREFIX: ${{ matrix.xcode }}
+          SIGNING: ${{ matrix.signing }}
         run: |
-          # Filter `beta` out — runner images sometimes carry a beta
-          # Xcode (e.g. Xcode_26.5_beta_2.app) whose iOS simulator
-          # runtimes are NOT preinstalled. `actool` insists on a
-          # simulator runtime matching the SDK even for device-only
-          # builds, so picking a beta Xcode breaks asset-catalog
-          # compilation with "No simulator runtime version from […]
-          # available to use with iphonesimulator SDK version …".
-          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
-          if [ -z "$XCODE_PATH" ]; then
-            echo "No released Xcode 27.x found." >&2
-            ls /Applications/ | grep -i Xcode || true
-            exit 1
+          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name "${PREFIX}*.app" | grep -viE 'beta|candidate' | sort -V | tail -n 1)
+          export DEVELOPER_DIR="$XCODE_PATH/Contents/Developer"
+          export PATH="$DEVELOPER_DIR/usr/bin:$PATH"
+          echo "RESULT xcode $XCODE_PATH"
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          want=sys.argv[1].split(".")[0]
+          rts=sorted(k for k in d if ".iOS-"+want+"-" in k and any(x["name"].startswith("iPhone") for x in d[k]))
+          print([x["udid"] for x in d[rts[-1]] if x["name"].startswith("iPhone")][0], rts[-1])' "$SDK")
+          echo "RESULT simulator $UDID"
+          UDID=${UDID%% *}
+          xcrun simctl boot "$UDID" &
+          brew install --quiet xcodegen
+          (cd AppiOS && xcodegen generate --quiet)
+          if [ "$SIGNING" = adhoc ]; then
+            SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE=)
+          else
+            SIGN=(CODE_SIGNING_ALLOWED=NO)
           fi
-          echo "Selecting $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          # Pin both DEVELOPER_DIR and PATH for the rest of the job.
-          # The runner image presets BOTH env vars to the LATEST
-          # Xcode (often the beta). `DEVELOPER_DIR` controls
-          # internal xcodebuild behavior; PATH controls which
-          # `xcodebuild` binary gets *executed* in the first place.
-          # Without pinning PATH too, scripts calling `xcodebuild`
-          # unqualified still pick the beta's binary even after
-          # xcode-select + DEVELOPER_DIR point at the stable Xcode.
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
-          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
-
-      - name: Cache .build
-        uses: actions/cache@v6
+          xcodebuild -quiet -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensiOS \
+            -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath dd "${SIGN[@]}" build
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          APP=dd/Build/Products/Debug-iphonesimulator/Reolens.app
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          for n in 1 2; do
+            PID=$(xcrun simctl launch "$UDID" com.reolens.Reolens -ReolensUITestMode 1 | awk '{print $NF}')
+            sleep 25
+            if ps -p "$PID" > /dev/null; then echo "RESULT launch $n: running after 25s"; else echo "RESULT launch $n: gone within 25s"; fi
+            xcrun simctl io "$UDID" screenshot "shots/$PREFIX-$SIGNING-$n.png" > /dev/null 2>&1 || true
+            xcrun simctl terminate "$UDID" com.reolens.Reolens 2>/dev/null || true
+          done
+          sleep 5
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Reolens*.ips 2>/dev/null | head -n 1); do
+            python3 - "$f" <<'PY'
+          import json,sys
+          t=open(sys.argv[1]).read().split("\n",1)[1]
+          d=json.loads(t)
+          print("CRASH",d.get("exception"),d.get("termination",{}).get("indicator"))
+          print("CRASH asi",json.dumps(d.get("asi",{}))[:600])
+          im=d["usedImages"]; th=d["threads"][d["faultingThread"]]
+          for fr in th["frames"][:14]:
+              print("CRASH ",im[fr["imageIndex"]].get("name"),fr.get("symbol"),fr.get("sourceFile"),fr.get("sourceLine"))
+          PY
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          path: .build
-          key: ${{ runner.os }}-xcode27-spm-${{ hashFiles('**/Package.resolved', 'Package.swift') }}
-          restore-keys: |
-            ${{ runner.os }}-xcode27-spm-
-
-      - name: Build app bundle
-        run: ./Scripts/build-app.sh
-
-      # Validate the built .app is shippable without launching it. We
-      # tried a "smoke launch" with --smoke-test and it kept tripping a
-      # SIGTRAP inside dyld load on the CI runner image (hardened runtime
-      # + ad-hoc signing interaction — works locally, doesn't on CI), so
-      # we validate the *structure* instead:
-      #
-      #   - codesign passes on the main binary
-      #   - Info.plist has the version + bundle ID we expect
-      #
-      # This is the local-dev ad-hoc build (Scripts/build-app.sh). The
-      # shipping App Store build is verified separately by release.yml's
-      # mac-testflight job on every tag push.
-      - name: Validate .app structure + signing
-        run: |
-          set -euo pipefail
-          APP=Reolens.app
-          echo "==> Bundle exists"
-          test -d "${APP}"
-          test -x "${APP}/Contents/MacOS/Reolens"
-          test -f "${APP}/Contents/Info.plist"
-          test -f "${APP}/Contents/Resources/AppIcon.icns"
-
-          echo "==> Info.plist sanity"
-          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "${APP}/Contents/Info.plist")
-          VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "${APP}/Contents/Info.plist")
-          echo "  bundle id: ${BUNDLE_ID}"
-          echo "  version:   ${VERSION}"
-          test "${BUNDLE_ID}" = "com.reolens.Reolens"
-          test -n "${VERSION}"
-
-          echo "==> codesign --verify (recursive, deep)"
-          codesign --verify --deep --strict --verbose=2 "${APP}"
-
-      - name: Upload .app artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: Reolens-app
-          path: Reolens.app
-          if-no-files-found: error
-
-  # iOS app build. The `.xcodeproj` for the iPad/iPhone app is xcodegen-
-  # generated from `AppiOS/project.yml` (only the spec is committed),
-  # so CI regenerates it then runs an unsigned Simulator build.
-  # Signing/TestFlight upload lives in release.yml on tag push.
-  ios-build:
-    name: Build iOS app (Simulator)
-    runs-on: xcode-27
-    timeout-minutes: 20
-    needs: build-test
-
-    steps:
-      - uses: actions/checkout@v7
-
-      # Newest released Xcode 27, picked the same way as release.yml:
-      # betas and release candidates can lack the matching iOS platform.
-      - name: Select latest Xcode 27
-        run: |
-          XCODE_PATH=$(
-            find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' \
-              | grep -viE 'beta|candidate' \
-              | sort -V \
-              | tail -n 1
-          )
-          if [ -z "$XCODE_PATH" ]; then
-            echo "No released Xcode 27.x found." >&2
-            ls /Applications/ | grep -i Xcode || true
-            exit 1
-          fi
-          echo "Selecting $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          # Pin both DEVELOPER_DIR and PATH for the rest of the job.
-          # The runner image presets BOTH env vars to the LATEST
-          # Xcode (often the beta). `DEVELOPER_DIR` controls
-          # internal xcodebuild behavior; PATH controls which
-          # `xcodebuild` binary gets *executed* in the first place.
-          # Without pinning PATH too, scripts calling `xcodebuild`
-          # unqualified still pick the beta's binary even after
-          # xcode-select + DEVELOPER_DIR point at the stable Xcode.
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
-          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
-
-      - name: Install xcodegen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        working-directory: AppiOS
-        run: xcodegen generate
-
-      # 0.5.0 — the iOS-build job is INFORMATIONAL on CI.
-      # 0.6.2 — re-evaluated, still informational. The runner-image
-      # constraints below haven't resolved on GitHub's macos-26
-      # image yet. Promoting this step to required (the original
-      # 0.6.2 plan) is deferred to 0.6.3; docs/ROADMAP.md tracks the
-      # dependency.
-      #
-      # macos-26 image quirks pile up:
-      #   * Stable Xcode 26.3 lacks the iOS 26.5 device-platform
-      #     bits that `generic/platform=iOS` resolves to ("iOS 26.5
-      #     is not installed. Please download and install the
-      #     platform from Xcode > Settings > Components").
-      #   * Beta Xcode 26.5 has the SDK but lacks the matching
-      #     simulator runtime, breaking actool ("No simulator
-      #     runtime version from [...] available to use with
-      #     iphonesimulator SDK version 23F5054d").
-      #   * `xcodebuild -downloadPlatform iOS` historically times
-      #     out on this runner with "Unable to connect to
-      #     simulator" (see comment in release.yml).
-      #
-      # The actual iOS build that ships to TestFlight is done by
-      # `release.yml` on tag push — that workflow runs the same
-      # Xcode 26.3 with the maintainer's certs + provisioning
-      # profiles, and exercises the full archive → IPA → TestFlight
-      # path. CI's role here is the early-warning compile signal,
-      # and `swift build` already covers it (the iOS target's Swift
-      # code is the same set of files SPM compiles for `swift build`
-      # via `.iOS(.v26)` in Package.swift).
-      #
-      # We still attempt the iOS build for visibility, but the job
-      # is `continue-on-error: true`. Flipping back to enforced is
-      # a one-line workflow change once the runner image settles.
-      - name: Attempt iOS build (best-effort, informational)
-        continue-on-error: true
-        run: |
-          set -x
-          xcodebuild \
-            -project AppiOS/ReolensiOS.xcodeproj \
-            -scheme ReolensiOS \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build-ios \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      # 0.7.0 — tvOS viewer compile check, best-effort (the tvOS
-      # platform/runtime is intermittently absent on the macos-26 runner
-      # image, same constraint as the iOS step above). The AppTVOS
-      # library's Swift is also compiled by `swift build` on the host via
-      # `.tvOS(.v26)` in Package.swift, so this is an extra signal, not
-      # the only one. Flip to enforced once the runner image settles.
-      - name: Attempt tvOS build (best-effort, informational)
-        continue-on-error: true
-        run: |
-          set -x
-          xcodebuild \
-            -project AppiOS/ReolensiOS.xcodeproj \
-            -scheme ReolensTVOS \
-            -destination 'generic/platform=tvOS' \
-            -derivedDataPath build-tvos \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      # 0.6.0 plan §D — iOS simulator XCUITest job.
-      # Drives the high-risk navigation journeys (Cold launch →
-      # Settings → Notifications, Notification log push) against
-      # an iOS Simulator. Best-effort because runner image
-      # simulator runtime availability varies. The journey count
-      # is small (3 tests, ~30s total runtime); growing this is
-      # tracked in the release plan §D.
-      - name: Run iOS XCUITest journeys (best-effort)
-        continue-on-error: true
-        run: |
-          set -x
-          # Pick the first available iPhone simulator runtime so
-          # the job survives image rotation without a config
-          # change. `xcrun simctl list devices available` returns
-          # something like "iPhone 17 (UUID) (Shutdown)".
-          DEST=$(xcrun simctl list devices available 2>/dev/null \
-            | awk '/iPhone [0-9]+/ {print $0; exit}' \
-            | sed 's/^[[:space:]]*//' \
-            | awk -F' \\(' '{print $1}' || true)
-          if [ -z "$DEST" ]; then
-            echo "No iPhone simulator runtime available; skipping XCUITest job."
-            exit 0
-          fi
-          xcodebuild test \
-            -project AppiOS/ReolensiOS.xcodeproj \
-            -scheme ReolensiOS \
-            -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,name=$DEST" \
-            -only-testing:ReolensiOSUITests \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Validate iOS app icons (best-effort)
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          APP="build-ios/Build/Products/Debug-iphoneos/Reolens.app"
-          if [ ! -d "${APP}" ]; then
-            echo "iOS build did not produce ${APP} — skipping icon validation."
-            echo "(Informational: tag-driven release.yml owns the real iOS build.)"
-            exit 0
-          fi
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "${APP}/Info.plist")" = "AppIcon"
-          test -f "${APP}/Assets.car"
-          test -f "${APP}/AppIcon60x60@2x.png"
-          test -f "${APP}/AppIcon76x76@2x~ipad.png"
-
-          IPHONE_SIZE=$(sips -g pixelWidth -g pixelHeight "${APP}/AppIcon60x60@2x.png" | awk '/pixel/ {print $2}' | paste -sd x -)
-          IPAD_SIZE=$(sips -g pixelWidth -g pixelHeight "${APP}/AppIcon76x76@2x~ipad.png" | awk '/pixel/ {print $2}' | paste -sd x -)
-          IPHONE_ALPHA=$(sips -g hasAlpha "${APP}/AppIcon60x60@2x.png" | awk '/hasAlpha/ {print $2}')
-          IPAD_ALPHA=$(sips -g hasAlpha "${APP}/AppIcon76x76@2x~ipad.png" | awk '/hasAlpha/ {print $2}')
-          MARKETING_ALPHA=$(sips -g hasAlpha AppiOS/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png | awk '/hasAlpha/ {print $2}')
-          test "${IPHONE_SIZE}" = "120x120"
-          test "${IPAD_SIZE}" = "152x152"
-          test "${IPHONE_ALPHA}" = "no"
-          test "${IPAD_ALPHA}" = "no"
-          test "${MARKETING_ALPHA}" = "no"
-
-  # Throwaway check, not for merging: do the App Store targets and the CLI
-  # build in Release with Xcode 27? Unsigned, no secrets, uploads nothing.
-  release-check:
-    name: Release builds (unsigned, temporary)
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select latest Xcode 27
-        run: |
-          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
-          ls -ld /Applications/Xcode*
-          echo "Selecting $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
-          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
-      - name: Print toolchain
-        run: |
-          swift --version
-          xcodebuild -version
-          xcodebuild -showsdks
-          xcrun altool --help 2>&1 | head -n 3
-      - name: Release venv used by the signing scripts
-        run: |
-          python3 -m venv /tmp/ascvenv
-          /tmp/ascvenv/bin/pip install --quiet pyjwt cryptography
-          /tmp/ascvenv/bin/python3 -c 'import jwt, cryptography; print("ok")'
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd AppiOS && xcodegen generate
-      - name: Archive ReolensMac (Release)
-        if: always()
-        run: |
-          xcodebuild -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensMac \
-            -configuration Release -sdk macosx -destination 'generic/platform=macOS' \
-            -archivePath out/mac.xcarchive CODE_SIGNING_ALLOWED=NO archive
-          APP=$(find out/mac.xcarchive/Products -maxdepth 3 -name 'Reolens.app' | head -n 1)
-          lipo -archs "$APP/Contents/MacOS/Reolens"
-          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Contents/Info.plist"
-      - name: Archive ReolensiOS (Release)
-        if: always()
-        run: |
-          xcodebuild -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensiOS \
-            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -archivePath out/ios.xcarchive CODE_SIGNING_ALLOWED=NO archive
-          APP=$(find out/ios.xcarchive/Products -maxdepth 3 -name 'Reolens.app' | head -n 1)
-          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist"
-          ls "$APP" | grep -E 'AppIcon|Assets.car'
-      - name: Build CLI tarball
-        if: always()
-        run: ./Scripts/build-cli.sh
-
-  # SwiftLint runs separately from the build so a style warning never
-  # blocks code that compiles and tests cleanly. Failures still surface
-  # in the PR check list — they just don't fail the whole pipeline.
-  lint:
-    name: SwiftLint
-    runs-on: macos-26
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install SwiftLint
-        run: brew install swiftlint
-
-      - name: Run SwiftLint
-        run: swiftlint --reporter github-actions-logging
-        continue-on-error: true
+          name: shots-${{ matrix.xcode }}-${{ matrix.signing }}
+          path: shots
