@@ -1,22 +1,19 @@
-# Throwaway check on a temporary branch: does the iPhone app open in the
-# simulator when built with Xcode 27, compared with Xcode 26, signed ad hoc
-# (keeps the iCloud entitlement) and unsigned (what ci.yml's screen tests
-# use)? No secrets, uploads nothing to Apple.
+# Throwaway check on a temporary branch: do the three iPhone screen tests
+# pass once the simulator build is signed ad hoc, so it keeps the iCloud
+# entitlement? Compares Xcode 27 with Xcode 26. No secrets, uploads nothing.
 name: CI
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  sim-launch:
-    name: Launch ${{ matrix.xcode }} ${{ matrix.signing }}
+  screen-tests:
+    name: Screen tests ${{ matrix.xcode }}
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        image: [xcode-27, macos-26]
-        signing: [adhoc, unsigned]
         include:
           - image: xcode-27
             xcode: Xcode_27
@@ -26,60 +23,17 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install xcodegen
         run: brew install xcodegen
-      - name: Build and launch
+      - name: Run the screen tests, signed ad hoc
         env:
           PREFIX: ${{ matrix.xcode }}
-          SIGNING: ${{ matrix.signing }}
         run: |
           XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name "${PREFIX}*.app" | grep -viE 'beta|candidate' | sort -V | tail -n 1)
           export DEVELOPER_DIR="$XCODE_PATH/Contents/Developer"
           export PATH="$DEVELOPER_DIR/usr/bin:$PATH"
-          echo "RESULT xcode $XCODE_PATH"
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json,re,sys
-          d=json.load(sys.stdin)["devices"]
-          want=sys.argv[1].split(".")[0]
-          rts=sorted(k for k in d if re.search(r"\.iOS-"+want+r"-\d+$",k) and any(x["name"].startswith("iPhone") for x in d[k]))
-          print([x["udid"] for x in d[rts[-1]] if x["name"].startswith("iPhone")][0], rts[-1])' "$SDK")
-          echo "RESULT simulator $UDID"
-          UDID=${UDID%% *}
           (cd AppiOS && xcodegen generate --quiet)
-          if [ "$SIGNING" = adhoc ]; then
-            SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE=)
-          else
-            SIGN=(CODE_SIGNING_ALLOWED=NO)
-          fi
-          xcodebuild -quiet -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensiOS \
-            -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath dd "${SIGN[@]}" build
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
-          echo "RESULT booted $(date -u +%T)"
-          APP=dd/Build/Products/Debug-iphonesimulator/Reolens.app
-          xcrun simctl install "$UDID" "$APP"
-          mkdir -p shots
-          for n in 1 2; do
-            PID=$(xcrun simctl launch "$UDID" com.reolens.Reolens -ReolensUITestMode 1 | awk '{print $NF}')
-            sleep 25
-            if ps -p "$PID" > /dev/null; then echo "RESULT launch $n: running after 25s"; else echo "RESULT launch $n: gone within 25s"; fi
-            xcrun simctl io "$UDID" screenshot "shots/$PREFIX-$SIGNING-$n.png" > /dev/null 2>&1 || true
-            xcrun simctl terminate "$UDID" com.reolens.Reolens 2>/dev/null || true
-          done
-          sleep 5
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Reolens*.ips 2>/dev/null | head -n 1); do
-            python3 - "$f" <<'PY'
-          import json,sys
-          t=open(sys.argv[1]).read().split("\n",1)[1]
-          d=json.loads(t)
-          print("CRASH",d.get("exception"),d.get("termination",{}).get("indicator"))
-          print("CRASH asi",json.dumps(d.get("asi",{}))[:600])
-          im=d["usedImages"]; th=d["threads"][d["faultingThread"]]
-          for fr in th["frames"][:14]:
-              print("CRASH ",im[fr["imageIndex"]].get("name"),fr.get("symbol"),fr.get("sourceFile"),fr.get("sourceLine"))
-          PY
-          done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots-${{ matrix.xcode }}-${{ matrix.signing }}
-          path: shots
+          DEST=$(xcrun simctl list devices available | awk '/iPhone [0-9]+/ {print $0; exit}' | sed 's/^[[:space:]]*//' | awk -F' \\(' '{print $1}')
+          echo "RESULT $XCODE_PATH on $DEST"
+          xcodebuild test -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensiOS \
+            -sdk iphonesimulator -destination "platform=iOS Simulator,name=$DEST" \
+            -only-testing:ReolensiOSUITests \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE=
