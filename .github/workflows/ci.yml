@@ -406,6 +406,59 @@ jobs:
           test "${IPAD_ALPHA}" = "no"
           test "${MARKETING_ALPHA}" = "no"
 
+  # Throwaway check, not for merging: do the App Store targets and the CLI
+  # build in Release with Xcode 27? Unsigned, no secrets, uploads nothing.
+  release-check:
+    name: Release builds (unsigned, temporary)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select latest Xcode 27
+        run: |
+          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
+          ls -ld /Applications/Xcode*
+          echo "Selecting $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
+      - name: Print toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun altool --help 2>&1 | head -n 3
+      - name: Release venv used by the signing scripts
+        run: |
+          python3 -m venv /tmp/ascvenv
+          /tmp/ascvenv/bin/pip install --quiet pyjwt cryptography
+          /tmp/ascvenv/bin/python3 -c 'import jwt, cryptography; print("ok")'
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd AppiOS && xcodegen generate
+      - name: Archive ReolensMac (Release)
+        if: always()
+        run: |
+          xcodebuild -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensMac \
+            -configuration Release -sdk macosx -destination 'generic/platform=macOS' \
+            -archivePath out/mac.xcarchive CODE_SIGNING_ALLOWED=NO archive
+          APP=$(find out/mac.xcarchive/Products -maxdepth 3 -name 'Reolens.app' | head -n 1)
+          lipo -archs "$APP/Contents/MacOS/Reolens"
+          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Contents/Info.plist"
+      - name: Archive ReolensiOS (Release)
+        if: always()
+        run: |
+          xcodebuild -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensiOS \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath out/ios.xcarchive CODE_SIGNING_ALLOWED=NO archive
+          APP=$(find out/ios.xcarchive/Products -maxdepth 3 -name 'Reolens.app' | head -n 1)
+          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist"
+          ls "$APP" | grep -E 'AppIcon|Assets.car'
+      - name: Build CLI tarball
+        if: always()
+        run: ./Scripts/build-cli.sh
+
   # SwiftLint runs separately from the build so a style warning never
   # blocks code that compiles and tests cleanly. Failures still surface
   # in the PR check list — they just don't fail the whole pipeline.
