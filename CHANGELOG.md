@@ -5,6 +5,16 @@ All notable changes to Reolens are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Failed connects now say what failed.** The log line and a new
+  Diagnostics Center entry name the camera request that failed (`Login`,
+  `GetDevInfo`, `GetChannelstatus`), HTTP or HTTPS, how long it took, and
+  the full error codes instead of only "The network connection was lost."
+  Never the host, URL, token, or credentials.
+
 ## [0.10.0] — 2026-11-16
 
 The 0.10.0 line — "Drive it from anywhere local".
