@@ -102,25 +102,25 @@ jobs:
             echo "No profdata found — skipping coverage report."
             exit 0
           fi
-          # On macOS the SPM test bundle is a directory (`.xctest`) and
-          # the Mach-O the profiler instrumented lives at
-          # `<Bundle>.xctest/Contents/MacOS/<Name>`. Resolve to that
-          # inner binary before feeding it to llvm-cov.
-          BUNDLE=$(find .build -type d -name '*PackageTests.xctest' | head -n 1)
-          if [ -z "$BUNDLE" ]; then
+          # Each SPM test bundle is a directory (`.xctest`) and the Mach-O
+          # the profiler instrumented lives at
+          # `<Bundle>.xctest/Contents/MacOS/<Name>`. Xcode 27 emits one
+          # bundle per test target instead of a single `*PackageTests`
+          # one, so pass them all to llvm-cov.
+          BINS=()
+          while IFS= read -r BUNDLE; do
+            BIN="$BUNDLE/Contents/MacOS/$(basename "$BUNDLE" .xctest)"
+            if [ -f "$BIN" ]; then BINS+=(-object "$BIN"); fi
+          done < <(find .build -type d -name '*Tests.xctest' | sort)
+          if [ ${#BINS[@]} -eq 0 ]; then
             echo "No test bundle found — skipping coverage report."
             exit 0
           fi
-          BIN="$BUNDLE/Contents/MacOS/$(basename "$BUNDLE" .xctest)"
-          if [ ! -f "$BIN" ]; then
-            echo "Resolved binary $BIN doesn't exist — skipping coverage report."
-            exit 0
-          fi
           xcrun llvm-cov export -format=lcov \
-            -instr-profile "$PROFDATA" "$BIN" \
+            -instr-profile "$PROFDATA" "${BINS[@]:1}" \
             > coverage.lcov
           xcrun llvm-cov report \
-            -instr-profile "$PROFDATA" "$BIN" \
+            -instr-profile "$PROFDATA" "${BINS[@]:1}" \
             -ignore-filename-regex '\.build|Tests' | tee coverage-summary.txt
         continue-on-error: true
 
