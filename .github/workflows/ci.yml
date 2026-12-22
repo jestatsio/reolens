@@ -24,6 +24,8 @@ jobs:
             xcode: Xcode_26
     steps:
       - uses: actions/checkout@v7
+      - name: Install xcodegen
+        run: brew install xcodegen
       - name: Build and launch
         env:
           PREFIX: ${{ matrix.xcode }}
@@ -35,15 +37,13 @@ jobs:
           echo "RESULT xcode $XCODE_PATH"
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json,sys
+          import json,re,sys
           d=json.load(sys.stdin)["devices"]
           want=sys.argv[1].split(".")[0]
-          rts=sorted(k for k in d if ".iOS-"+want+"-" in k and any(x["name"].startswith("iPhone") for x in d[k]))
+          rts=sorted(k for k in d if re.search(r"\.iOS-"+want+r"-\d+$",k) and any(x["name"].startswith("iPhone") for x in d[k]))
           print([x["udid"] for x in d[rts[-1]] if x["name"].startswith("iPhone")][0], rts[-1])' "$SDK")
           echo "RESULT simulator $UDID"
           UDID=${UDID%% *}
-          xcrun simctl boot "$UDID" &
-          brew install --quiet xcodegen
           (cd AppiOS && xcodegen generate --quiet)
           if [ "$SIGNING" = adhoc ]; then
             SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE=)
@@ -52,7 +52,9 @@ jobs:
           fi
           xcodebuild -quiet -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensiOS \
             -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath dd "${SIGN[@]}" build
+          xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b > /dev/null
+          echo "RESULT booted $(date -u +%T)"
           APP=dd/Build/Products/Debug-iphonesimulator/Reolens.app
           xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
