@@ -283,11 +283,14 @@ public final class CameraSession {
         policy: ConnectRetryPolicy
     ) async -> HostAttemptOutcome {
         var lastError: (any Error)?
+        var lastDetail: String?
         var attempt = 0
         while attempt < policy.maxAttempts, !Task.isCancelled, Date() < deadline {
             attempt += 1
             connectionAttempt = attempt
             connectionStage = .loggingIn(attempt: attempt)
+            let started = ContinuousClock.now
+            var request = "Login"
             do {
                 _ = try await client.login()
 
@@ -296,10 +299,12 @@ public final class CameraSession {
                 // first login window; shaving a few hundred milliseconds
                 // here is not worth turning startup into a coin toss.
                 connectionStage = .fetchingDeviceMetadata
+                request = "GetDevInfo"
                 let info = try await client.send(Commands.getDevInfo(), as: DeviceInfoEnvelope.self)
                 deviceInfo = info.DevInfo
 
                 if info.DevInfo.isNVR {
+                    request = "GetChannelstatus"
                     let raw = try await client.sendCapturingRaw(Commands.getChannelStatus())
                     // Raw GetChannelstatus payloads carry per-channel
                     // UIDs and hardware-fingerprinting fields. Gate
@@ -332,7 +337,14 @@ public final class CameraSession {
                     log.warning("connect attempt \(attempt) auth-failed; stopping retries")
                     return .authFailure(reason: ConnectFailureMessage.text(for: error))
                 }
-                log.warning("connect attempt \(attempt) failed: \(error.localizedDescription, privacy: .public)")
+                let detail = ConnectErrorDetail.text(
+                    request: request,
+                    useHTTPS: credentials.useHTTPS || usingHTTPSFallback,
+                    elapsed: ContinuousClock.now - started,
+                    error: error
+                )
+                lastDetail = detail
+                log.warning("connect attempt \(attempt) failed: \(detail, privacy: .public)")
                 // Newer Reolink firmware (3.1.0.x, e.g. CX410) ships with the
                 // plain-HTTP API disabled and only HTTPS reachable. When an
                 // HTTP attempt is refused *at the port* (cannotConnectToHost),
@@ -354,6 +366,11 @@ public final class CameraSession {
                 // safe: cancellation throw is the intended exit path.
                 try? await Task.sleep(for: .seconds(effective))
             }
+        }
+        // One Diagnostics Center record per failed connect, not per attempt, so
+        // an offline camera doesn't crowd out everything else.
+        if let lastDetail, !Task.isCancelled {
+            AppErrorRecorder.recordAsync(.other("attempt \(attempt), \(lastDetail)"), context: "camera.connect")
         }
         if Date() >= deadline {
             return .deadlineExceeded(lastError: lastError)
