@@ -24,19 +24,18 @@ jobs:
   # job — the others are best-effort signals layered on top.
   build-test:
     name: Build & test (Swift Package)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
 
       # 0.5.0 floor: Package.swift declares `swift-tools-version: 6.2`
-      # plus `.macOS(.v26)` / `.iOS(.v26)`, so we need Xcode 26 (which
-      # ships Swift 6.2+). The runner image rotates point releases —
-      # the bare `Xcode_26.app` symlink isn't always present, only
-      # `Xcode_26.3.app` (or 26.x). Glob for the latest 26.x install
-      # so the workflow stays green across image refreshes.
-      - name: Select latest Xcode 26
+      # plus `.macOS(.v26)` / `.iOS(.v26)`, so we need Xcode 26 or later.
+      # CI uses the same Xcode 27 as release.yml, which Apple requires for
+      # iPhone and iPad uploads from April 2027. The runner image rotates
+      # point releases, so glob for the newest released 27.x.
+      - name: Select latest Xcode 27
         run: |
           # Filter `beta` out — runner images sometimes carry a beta
           # Xcode (e.g. Xcode_26.5_beta_2.app) whose iOS simulator
@@ -45,9 +44,9 @@ jobs:
           # builds, so picking a beta Xcode breaks asset-catalog
           # compilation with "No simulator runtime version from […]
           # available to use with iphonesimulator SDK version …".
-          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1)
+          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
           if [ -z "$XCODE_PATH" ]; then
-            echo "No Xcode 26.x found on the runner image." >&2
+            echo "No released Xcode 27.x found." >&2
             ls /Applications/ | grep -i Xcode || true
             exit 1
           fi
@@ -82,9 +81,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved', 'Package.swift') }}
+          key: ${{ runner.os }}-xcode27-spm-${{ hashFiles('**/Package.resolved', 'Package.swift') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-xcode27-spm-
 
       - name: Build (debug)
         run: swift build -c debug --enable-code-coverage
@@ -154,14 +153,14 @@ jobs:
   # developer runs locally so "works on my machine" stays honest.
   app-build:
     name: Assemble .app bundle
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     needs: build-test
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Select latest Xcode 26
+      - name: Select latest Xcode 27
         run: |
           # Filter `beta` out — runner images sometimes carry a beta
           # Xcode (e.g. Xcode_26.5_beta_2.app) whose iOS simulator
@@ -170,9 +169,9 @@ jobs:
           # builds, so picking a beta Xcode breaks asset-catalog
           # compilation with "No simulator runtime version from […]
           # available to use with iphonesimulator SDK version …".
-          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1)
+          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
           if [ -z "$XCODE_PATH" ]; then
-            echo "No Xcode 26.x found on the runner image." >&2
+            echo "No released Xcode 27.x found." >&2
             ls /Applications/ | grep -i Xcode || true
             exit 1
           fi
@@ -193,9 +192,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved', 'Package.swift') }}
+          key: ${{ runner.os }}-xcode27-spm-${{ hashFiles('**/Package.resolved', 'Package.swift') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-xcode27-spm-
 
       - name: Build app bundle
         run: ./Scripts/build-app.sh
@@ -246,33 +245,25 @@ jobs:
   # Signing/TestFlight upload lives in release.yml on tag push.
   ios-build:
     name: Build iOS app (Simulator)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     needs: build-test
 
     steps:
       - uses: actions/checkout@v7
 
-      # Use a non-beta Xcode 26.x with the iOS generic device platform
-      # installed. On the macos-26 runner, Xcode 26.5 currently ships the
-      # SDK but not the matching installed device platform, so
-      # `generic/platform=iOS` fails with "iOS 26.5 is not installed".
-      # Prefer the newest non-beta Xcode below 26.5.
-      - name: Select archive-compatible Xcode 26
+      # Newest released Xcode 27, picked the same way as release.yml:
+      # betas and release candidates can lack the matching iOS platform.
+      - name: Select latest Xcode 27
         run: |
-          # Filter beta and 26.5 out. The former lacks matching
-          # runtimes; the latter currently lacks the installed iOS 26.5
-          # device platform component on GitHub's macos-26 image.
           XCODE_PATH=$(
-            find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' \
-              | grep -vi beta \
-              | grep -Ev 'Xcode_26\.5([^0-9]|$)' \
+            find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' \
+              | grep -viE 'beta|candidate' \
               | sort -V \
               | tail -n 1
           )
           if [ -z "$XCODE_PATH" ]; then
-            echo "No archive-compatible non-beta Xcode 26.x below 26.5 found." >&2
-            echo "Reolens targets iOS 26.0; do not build against brand-new Xcode 26.5 until GitHub's runner image has the matching iOS platform installed." >&2
+            echo "No released Xcode 27.x found." >&2
             ls /Applications/ | grep -i Xcode || true
             exit 1
           fi

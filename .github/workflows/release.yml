@@ -63,7 +63,7 @@ jobs:
   #     .p12 into MAC_INSTALLER_CERT_P12_BASE64 / MAC_INSTALLER_CERT_PASSWORD.
   mac-testflight:
     name: macOS TestFlight upload
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       AC_API_KEY_ID: ${{ secrets.AC_API_KEY_ID }}
@@ -90,20 +90,21 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
 
-      # macOS only needs the macosx SDK (every Xcode 26.x ships it), so —
-      # unlike the iOS lane — we don't have to exclude 26.5; just pick the
-      # newest non-beta Xcode 26.x. We still pin DEVELOPER_DIR + PATH so a
-      # preinstalled beta Xcode on the runner doesn't get used.
-      - name: Select newest Xcode 26
+      # Newest released Xcode 27. The xcode-27 image also carries betas and
+      # release candidates, and links like Xcode_27.3.app can point at one,
+      # so `-type d` skips the links and the grep skips the pre-releases.
+      # We still pin DEVELOPER_DIR + PATH so a preinstalled beta Xcode on
+      # the runner doesn't get used.
+      - name: Select newest Xcode 27
         run: |
           XCODE_PATH=$(
-            find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' \
-              | grep -vi beta \
+            find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' \
+              | grep -viE 'beta|candidate' \
               | sort -V \
               | tail -n 1
           )
           if [ -z "$XCODE_PATH" ]; then
-            echo "No non-beta Xcode 26.x found." >&2
+            echo "No released Xcode 27.x found." >&2
             ls /Applications/ | grep -i Xcode || true
             exit 1
           fi
@@ -193,7 +194,7 @@ jobs:
   # See docs/IOS_RELEASE.md for the full walkthrough.
   ios-testflight:
     name: iOS TestFlight upload
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       AC_API_KEY_ID: ${{ secrets.AC_API_KEY_ID }}
@@ -236,14 +237,11 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
 
-      # The iOS job intentionally avoids Xcode 26.5 on GitHub's
-      # macos-26 image. That image ships the 26.5 SDK, but not the
-      # matching installed iOS device platform, so `generic/platform=iOS`
-      # fails with "iOS 26.5 is not installed" during archive. Prefer the
-      # newest non-beta Xcode 26.x below 26.5, which still satisfies the
-      # iOS 26 deployment target and has a usable generic device platform.
-      # The macOS `mac-testflight` job only needs the macosx SDK, so it
-      # can use any non-beta Xcode 26.x (including 26.5).
+      # Apple requires the iOS 27 SDK for iPhone and iPad uploads from
+      # April 2027 (ITMS-90725). Pick the newest released Xcode 27: the
+      # image also carries betas and release candidates, which can lack the
+      # matching iOS platform, and links like Xcode_27.3.app can point at
+      # one. `-type d` skips the links, the grep skips the pre-releases.
       #
       # We previously tried `Xcode_16.app` (16.0 — the oldest available
       # on the runner) which omits the iOS device platform. The
@@ -251,21 +249,16 @@ jobs:
       # runner with "Unable to connect to simulator" — a known issue
       # where the downloader's progress reporter can't start
       # CoreSimulator. Picking a pre-stocked Xcode dodges all of that.
-      - name: Select archive-compatible Xcode 26
+      - name: Select newest Xcode 27
         run: |
-          # Skip beta Xcodes and Xcode 26.5 on this runner image.
-          # Xcode_26.5.0.app currently lacks the downloadable iOS 26.5
-          # device platform component required by archive destinations.
           XCODE_PATH=$(
-            find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' \
-              | grep -vi beta \
-              | grep -Ev 'Xcode_26\.5([^0-9]|$)' \
+            find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' \
+              | grep -viE 'beta|candidate' \
               | sort -V \
               | tail -n 1
           )
           if [ -z "$XCODE_PATH" ]; then
-            echo "No archive-compatible non-beta Xcode 26.x below 26.5 found." >&2
-            echo "Reolens targets iOS 26.0; do not archive against brand-new Xcode 26.5 until GitHub's runner image has the matching iOS platform installed." >&2
+            echo "No released Xcode 27.x found." >&2
             ls /Applications/ | grep -i Xcode || true
             exit 1
           fi
@@ -427,7 +420,7 @@ jobs:
   # Mac app's Local API with the user's bearer token.
   cli:
     name: CLI (universal binary)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: Resolve tag
@@ -443,11 +436,11 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
 
-      - name: Select newest Xcode 26
+      - name: Select newest Xcode 27
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1)
+          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
           if [ -z "$XCODE_PATH" ]; then
-            echo "No Xcode 26.x found on the runner image." >&2
+            echo "No released Xcode 27.x found." >&2
             ls /Applications/ | grep -i Xcode || true
             exit 1
           fi
