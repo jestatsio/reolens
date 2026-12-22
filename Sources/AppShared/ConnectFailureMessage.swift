@@ -22,6 +22,7 @@ public enum ConnectFailureMessage {
         case hostNotFound    // no route / DNS failure (wrong IP or hostname)
         case tls             // HTTPS handshake / certificate failure
         case offline         // this device isn't on a usable network
+        case localNetworkDenied // Local Network permission is off for Reolens
         case authRejected    // wrong username / password
         case generic         // anything else
     }
@@ -30,6 +31,8 @@ public enum ConnectFailureMessage {
         // Canonical classifiers (also drive the connect retry decision).
         if CameraSession.isAuthFailure(error) { return .authRejected }
         if CameraSession.suggestsClosedAPIPort(error) { return .refusedPort }
+
+        if ConnectErrorDetail.isLocalNetworkDenied(error) { return .localNetworkDenied }
 
         // Unwrap a transport URLError, whether raw or wrapped by the CGI client.
         let urlError: URLError? = {
@@ -48,7 +51,7 @@ public enum ConnectFailureMessage {
             return .hostNotFound
         case .secureConnectionFailed, .serverCertificateUntrusted:
             return .tls
-        case .notConnectedToInternet, .networkConnectionLost:
+        case .notConnectedToInternet:
             return .offline
         default:
             return .generic
@@ -60,10 +63,14 @@ public enum ConnectFailureMessage {
     /// also failed to bring the session up) so the wording points at the web-API
     /// toggle and mentions the Baichuan retry instead of a single port.
     public static func text(for error: any Error, bothWebPortsRefused: Bool = false) -> String {
+        text(for: classify(error), bothWebPortsRefused: bothWebPortsRefused)
+    }
+
+    static func text(for reason: Reason, bothWebPortsRefused: Bool = false) -> String {
         if bothWebPortsRefused {
             return "Reolens couldn't reach this camera's web API on HTTP or HTTPS — it may be turned off. Open the Reolink app: Network → Advanced → Port Settings, enable HTTP/HTTPS, turn off Privacy Mode, then reconnect. (Reolens also tries the camera's Baichuan port automatically.)"
         }
-        switch classify(error) {
+        switch reason {
         case .refusedPort:
             return "The camera refused the connection. If you recently updated its firmware, its HTTP/HTTPS API may be off — open the Reolink app, enable HTTP/HTTPS under Network → Advanced → Port Settings, turn off Privacy Mode, then try again."
         case .timedOut:
@@ -74,6 +81,8 @@ public enum ConnectFailureMessage {
             return "The camera's HTTPS certificate couldn't be verified — it may have changed. Remove and re-add the camera to trust the new certificate."
         case .offline:
             return "Your device isn't on the camera's network. Reconnect to the same Wi-Fi, then try again."
+        case .localNetworkDenied:
+            return "Reolens isn't allowed on your local network. Turn it on under Privacy & Security → Local Network in your system settings, then try again."
         case .authRejected:
             return "The camera rejected the saved password. Update it in Settings → Cameras."
         case .generic:

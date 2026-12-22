@@ -44,6 +44,17 @@ enum ConnectErrorDetail {
         return joined + (networkPath(in: chain).map { ", path \(describe($0))" } ?? "")
     }
 
+    /// Whether the OS blocked this request because the user hasn't allowed
+    /// Reolens on the local network. macOS 15 added this permission; URLSession
+    /// reports it as a plain "offline" error, so only the path tells them apart.
+    static func isLocalNetworkDenied(_ error: any Error) -> Bool {
+        if let reolink = error as? ReolinkClientError, case .transport(let inner) = reolink {
+            return isLocalNetworkDenied(inner)
+        }
+        guard let path = networkPath(in: underlyingChain(of: error)) else { return false }
+        return nw_path_get_unsatisfied_reason(path) == nw_path_unsatisfied_reason_local_network_denied
+    }
+
     /// The error followed by its `NSUnderlyingErrorKey` chain, outermost first.
     private static func underlyingChain(of error: any Error) -> [NSError] {
         var chain = [error as NSError]

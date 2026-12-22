@@ -63,4 +63,14 @@ struct ConnectErrorDetailTests {
             }
         }
     }
+
+    @Test("a blocked local network has its own message; a dropped connection doesn't blame the network")
+    func failureMessages() {
+        // No test can make the OS deny access, so pin the wording by reason and
+        // check that an ordinary failure isn't mistaken for a denial.
+        #expect(ConnectFailureMessage.text(for: .localNetworkDenied).contains("Local Network"))
+        #expect(!ConnectErrorDetail.isLocalNetworkDenied(Self.connectionLost()))
+        #expect(ConnectFailureMessage.classify(Self.connectionLost()) == .generic)
+        #expect(ConnectFailureMessage.classify(URLError(.notConnectedToInternet)) == .offline)
+    }
 }

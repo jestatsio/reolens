@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the full error codes instead of only "The network connection was lost."
   Never the host, URL, token, or credentials.
 
+### Fixed
+
+- **A Mac without Local Network permission now gets told so.** Reolens
+  assumed macOS always allows local network access and showed "Your
+  device isn't on the camera's network." It now points to the setting.
+- **A dropped connection no longer claims your device is on the wrong
+  network.**
+
 ## [0.10.0] — 2026-11-16
 
 The 0.10.0 line — "Drive it from anywhere local".

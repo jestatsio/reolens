@@ -18,8 +18,10 @@ private let log = Logger(subsystem: "com.reolens.app", category: "lan-permission
 /// denied) the callback fires. We time out after a short interval so
 /// the caller's UI doesn't hang.
 ///
-/// On macOS the permission doesn't exist — `check` returns `.granted`
-/// immediately.
+/// macOS 15 and later have the permission too, but `check` doesn't probe
+/// for it there and returns `.granted` immediately. A Mac that is blocked is
+/// recognized from the failed request instead; see
+/// `ConnectErrorDetail.isLocalNetworkDenied`.
 public enum LocalNetworkPermission {
 
     public enum State: Sendable, Equatable {
