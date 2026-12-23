@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Searching recordings by type now works on hubs that don't label their
+  clips.** `recordings_search`, `recordings list --types` and the Local API
+  read labels only from the hub's clip list, which many hubs leave blank,
+  so asking for people or vehicles found nothing. They now also use the
+  hub's alarm clips and the alerts Reolens saw live, like the app's
+  Recordings screen. If a camera's labels can't be looked up, a search by
+  type reports that camera as not searched instead of finding nothing.
+
 ## [0.10.2] — 2026-12-23
 
 Recordings for AI agents and scripts. Ask what happened last night, look

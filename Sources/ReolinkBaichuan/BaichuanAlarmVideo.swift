@@ -106,7 +106,7 @@ extension BaichuanClient {
 
         guard let fileHandle = BcXmlBody.firstTagContent(in: openBody, tag: "fileHandle"), !fileHandle.isEmpty else {
             log.error("findAlarmVideos: no <fileHandle> in open reply — hub may not support this command or rejected the channel id")
-            return []
+            throw BaichuanError.malformed("no fileHandle in findAlarmVideo reply")
         }
         log.debug("findAlarmVideos fileHandle=\(fileHandle, privacy: .private)")
 

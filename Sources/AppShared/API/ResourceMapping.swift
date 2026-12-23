@@ -70,13 +70,13 @@ enum ResourceMapping {
 
     /// Map a `SearchFile` to a `RecordingResource`. Returns nil when the file's
     /// start/end timestamps can't be resolved (the resource requires real dates).
-    static func recording(_ file: SearchFile) -> RecordingResource? {
+    static func recording(_ file: SearchFile, triggers: [DetectionType]) -> RecordingResource? {
         guard let start = file.startDate, let end = file.endDate else { return nil }
         return RecordingResource(
             id: file.name,
             start: start,
             end: end,
-            triggers: file.triggers.map(detection),
+            triggers: triggers.map(detection),
             sizeBytes: file.size.map(Int64.init),
             width: file.width,
             height: file.height
