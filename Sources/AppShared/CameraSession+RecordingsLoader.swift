@@ -102,7 +102,8 @@ extension CameraSession: RecordingsDataSource {
         end: Date,
         channelUID: String?
     ) async throws -> [BaichuanAlarmVideoFile] {
-        guard let client = baichuanClient else { return [] }
+        // Not an empty list, which would read as "nothing triggered a recording".
+        guard let client = baichuanClient else { throw BaichuanError.notLoggedIn }
 
         // Per-camera UID resolution: prefer the value from
         // `GetChannelstatus` (passed in via `channelUID`) since msg 114

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import ReolinkAPI
+import ReolinkBaichuan
 import ReolensCore
 @testable import AppShared
 
@@ -100,6 +101,86 @@ struct LiveCameraAPIHelperTests {
         #expect(try LiveCameraAPI.days(from: edge, to: edge, calendar: calendar).count == 1)
         #expect(throws: APIError.self) { try LiveCameraAPI.days(from: edge, to: edge.addingTimeInterval(-1), calendar: calendar) }
         #expect(throws: APIError.self) { try LiveCameraAPI.days(from: edge, to: edge.addingTimeInterval(32 * 86_400), calendar: calendar) }
+    }
+
+    // MARK: What triggered a clip
+
+    private static let noon = Calendar(identifier: .gregorian).startOfDay(for: Date()).addingTimeInterval(-43_200)
+    private static let day = DateInterval(start: noon.addingTimeInterval(-3600), duration: 7200)
+
+    /// A one-minute clip starting `offset` seconds after noon, as `Search` returns it.
+    private func clip(_ name: String, at offset: TimeInterval, trigger: Int? = nil) throws -> SearchFile {
+        func time(_ date: Date) -> String {
+            let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+            return #"{"year":\#(c.year!),"mon":\#(c.month!),"day":\#(c.day!),"hour":\#(c.hour!),"min":\#(c.minute!),"sec":\#(c.second!)}"#
+        }
+        let start = Self.noon.addingTimeInterval(offset)
+        let label = trigger.map { #","trigger":\#($0)"# } ?? ""
+        return try JSONDecoder().decode(SearchFile.self, from: Data(
+            #"{"name":"\#(name)","StartTime":\#(time(start)),"EndTime":\#(time(start.addingTimeInterval(60)))\#(label)}"#.utf8
+        ))
+    }
+
+    private func alarm(at offset: TimeInterval, _ tags: String) -> BaichuanAlarmVideoFile {
+        let start = Self.noon.addingTimeInterval(offset)
+        return BaichuanAlarmVideoFile(
+            fileName: "alarm", startTime: ReolinkTime(date: start),
+            endTime: ReolinkTime(date: start.addingTimeInterval(20)), alarmType: tags
+        )
+    }
+
+    @Test("A hub that leaves labels out of Search is asked for its alarm clips")
+    @MainActor
+    func labelsFromAlarmClips() async throws {
+        let hub = FakeRecordingsDataSource()
+        hub.alarmVideosForFindCall = [alarm(at: 10, "md, people"), alarm(at: 310, "vehicle")]
+        var ask = true
+        let clips = try await LiveCameraAPI.labeled(
+            [clip("a", at: 0), clip("b", at: 300), clip("c", at: 600)],
+            day: Self.day, channel: 2, uid: "CAM-UID", source: hub, needed: true, askDevice: &ask
+        )
+        #expect(clips.map(\.triggers) == [[.motion, .person], [.vehicle], []])
+        #expect(hub.findCalls == [.init(channel: 2, start: Self.day.start, end: Self.day.end, uid: "CAM-UID")])
+    }
+
+    @Test("Alerts the app saw live label a clip the hub says nothing about")
+    @MainActor
+    func labelsFromLiveAlerts() async throws {
+        let hub = FakeRecordingsDataSource()
+        hub.currentAIEventLog = [0, 1].map {
+            TimestampedAIEvent(timestamp: Self.noon.addingTimeInterval(30), channelID: $0, kind: .ai($0 == 0 ? "people" : "dog_cat"), aiTag: $0 == 0 ? "people" : "dog_cat")
+        }
+        var ask = true
+        let clips = try await LiveCameraAPI.labeled([clip("a", at: 0)], day: Self.day, channel: 1, uid: nil, source: hub, needed: false, askDevice: &ask)
+        #expect(clips.map(\.triggers) == [[.pet]])   // channel 1's alert, not channel 0's
+    }
+
+    @Test("A hub that labels its clips isn't asked twice")
+    @MainActor
+    func labelsAlreadyThere() async throws {
+        let hub = FakeRecordingsDataSource()
+        var ask = true
+        let clips = try await LiveCameraAPI.labeled([clip("a", at: 0, trigger: 2)], day: Self.day, channel: 0, uid: nil, source: hub, needed: true, askDevice: &ask)
+        #expect(clips.map(\.triggers) == [[.person]])
+        #expect(hub.findCalls.isEmpty)
+    }
+
+    @Test("When the lookup fails, clips still list, but a search by label says so")
+    @MainActor
+    func labelLookupFails() async throws {
+        let hub = FakeRecordingsDataSource()
+        hub.findAlarmVideosError = URLError(.timedOut)
+        var ask = true
+        for _ in 0..<2 {
+            let clips = try await LiveCameraAPI.labeled([clip("a", at: 0)], day: Self.day, channel: 0, uid: nil, source: hub, needed: false, askDevice: &ask)
+            #expect(clips.map(\.id) == ["a"])
+        }
+        #expect(hub.findCalls.count == 1)   // no timeout for every further day
+
+        ask = true
+        await #expect(throws: APIError.self) {
+            _ = try await LiveCameraAPI.labeled([clip("a", at: 0)], day: Self.day, channel: 0, uid: nil, source: hub, needed: true, askDevice: &ask)
+        }
     }
 
     @Test("A clip opens only for the camera whose search listed it")

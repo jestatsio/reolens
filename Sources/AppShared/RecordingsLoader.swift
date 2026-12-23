@@ -285,10 +285,14 @@ public final class RecordingsLoader {
     /// overlaps `file`. Falls back to filename match when timestamps
     /// are missing.
     public func alarmVideosOverlapping(_ file: SearchFile) -> [BaichuanAlarmVideoFile] {
+        Self.alarmVideos(alarmVideoEntries, overlapping: file)
+    }
+
+    private static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
         guard let fileStart = file.startDate, let fileEnd = file.endDate else {
-            return alarmVideoEntries.filter { $0.fileName == file.name }
+            return entries.filter { $0.fileName == file.name }
         }
-        return alarmVideoEntries.filter { av in
+        return entries.filter { av in
             if av.fileName == file.name { return true }
             guard let avStart = av.startDate, let avEnd = av.endDate else { return false }
             return avStart < fileEnd && avEnd > fileStart
@@ -298,12 +302,27 @@ public final class RecordingsLoader {
     // MARK: - Internals
 
     private func computeDetections(for file: SearchFile) -> [DetectionType] {
+        Self.detections(
+            for: file, channel: channel, alarmVideos: alarmVideoEntries,
+            liveEvents: source.currentAIEventLog, eventLog: eventLog
+        )
+    }
+
+    /// What triggered `file`, from the first source that knows. Shared with
+    /// the API's recording search.
+    static func detections(
+        for file: SearchFile,
+        channel: Int,
+        alarmVideos: [BaichuanAlarmVideoFile],
+        liveEvents: [TimestampedAIEvent],
+        eventLog: [HubEvent] = []
+    ) -> [DetectionType] {
         if !file.triggers.isEmpty { return file.triggers }
 
         var matches: [DetectionType] = []
         var seen = Set<DetectionType>()
 
-        for av in alarmVideosOverlapping(file) {
+        for av in Self.alarmVideos(alarmVideos, overlapping: file) {
             for d in av.detections where seen.insert(d).inserted {
                 matches.append(d)
             }
@@ -312,7 +331,7 @@ public final class RecordingsLoader {
 
         guard let start = file.startDate, let end = file.endDate else { return [] }
 
-        for event in source.currentAIEventLog
+        for event in liveEvents
             where event.channelID == channel
                 && event.timestamp >= start
                 && event.timestamp <= end {

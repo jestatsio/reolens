@@ -1,5 +1,6 @@
 import Foundation
 import ReolinkAPI
+import ReolinkBaichuan
 import ReolensCore
 import OSLog
 
@@ -315,6 +316,9 @@ public struct LiveCameraAPI: CameraAPI {
 
     @MainActor
     private func searchRecordings(_ session: CameraSession, channel: Int, query: RecordingQuery) async throws -> RecordingPage {
+        let types = Set(query.types ?? [])
+        let uid = session.liveChannels.first { $0.channel == channel }?.uid
+        var askDevice = true
         var found: [RecordingID: RecordingResource] = [:]   // a clip can span midnight
         for day in try Self.days(from: query.from, to: query.to) {
             do {
@@ -322,23 +326,57 @@ public struct LiveCameraAPI: CameraAPI {
                     Commands.search(channel: channel, onlyStatus: false, streamType: "main", start: day.start, end: day.end),
                     as: SearchEnvelope.self
                 )
-                for item in (envelope.SearchResult.File ?? []).compactMap(ResourceMapping.recording) { found[item.id] = item }
+                let clips = try await Self.labeled(
+                    envelope.SearchResult.File ?? [], day: day, channel: channel, uid: uid,
+                    source: session, needed: !types.isEmpty, askDevice: &askDevice
+                )
+                for clip in clips where found[clip.id]?.triggers.isEmpty != false { found[clip.id] = clip }
             } catch {
                 throw Self.mapUpstream(error)
             }
         }
         await listed.add(found.keys, camera: session.entry.id.uuidString, channel: channel)
         var items = found.values.sorted { ($0.start, $0.id) > ($1.start, $1.id) }   // newest first
-        if let types = query.types, !types.isEmpty {
-            let allow = Set(types)
-            items = items.filter { !Set($0.triggers).isDisjoint(with: allow) }
-        }
+        if !types.isEmpty { items = items.filter { !types.isDisjoint(with: $0.triggers) } }
         let offset = Self.decodeCursor(query.cursor)
         let limit = min(max(query.limit ?? 200, 1), 1000)
         let pageItems = Array(items.dropFirst(offset).prefix(limit))
         let nextOffset = offset + pageItems.count
         let nextCursor = nextOffset < items.count ? Self.encodeCursor(nextOffset) : nil
         return RecordingPage(items: pageItems, nextCursor: nextCursor)
+    }
+
+    /// One day's clips with what triggered them. Many hubs leave that out of
+    /// `Search`, so this asks for their alarm clips too, like the app's
+    /// Recordings screen. If that fails, clips are listed without labels, unless
+    /// labels are `needed`: then "no person clips" would be a wrong answer.
+    @MainActor
+    static func labeled(
+        _ files: [SearchFile],
+        day: DateInterval,
+        channel: Int,
+        uid: String?,
+        source: any RecordingsDataSource,
+        needed: Bool,
+        askDevice: inout Bool
+    ) async throws -> [RecordingResource] {
+        var alarmVideos: [BaichuanAlarmVideoFile] = []
+        if askDevice, files.contains(where: { $0.triggers.isEmpty }) {
+            do {
+                alarmVideos = try await source.findAlarmVideos(channel: channel, start: day.start, end: day.end, channelUID: uid)
+            } catch {
+                log.info("No alarm clips for channel \(channel): \(error.localizedDescription, privacy: .public)")
+                if needed {
+                    throw APIError.upstreamUnreachable("The camera didn't say what triggered its recordings. Try again, or search without a type.")
+                }
+                askDevice = false   // or every further day waits for the same timeout
+            }
+        }
+        return files.compactMap { file in
+            ResourceMapping.recording(file, triggers: RecordingsLoader.detections(
+                for: file, channel: channel, alarmVideos: alarmVideos, liveEvents: source.currentAIEventLog
+            ))
+        }
     }
 
     /// The window split at local midnights, because the app only ever searches a
