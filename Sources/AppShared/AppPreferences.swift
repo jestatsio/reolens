@@ -115,7 +115,7 @@ public final class AppPreferences {
         }
     }
 
-    /// 0.11.0 — keep the Local API on this Mac (`127.0.0.1`) instead of the
+    /// 0.10.2 — keep the Local API on this Mac (`127.0.0.1`) instead of the
     /// LAN. On by default, except on a Mac that already ran the API before
     /// this setting existed: other devices there may depend on it.
     public var localAPIThisMacOnly: Bool {
@@ -124,7 +124,7 @@ public final class AppPreferences {
         }
     }
 
-    /// 0.11.0 — let the snapshot-only token search and download recordings.
+    /// 0.10.2 — let the snapshot-only token search and download recordings.
     public var localAPISnapshotTokenRecordings: Bool {
         didSet {
             defaults.set(localAPISnapshotTokenRecordings, forKey: Self.localAPISnapshotTokenRecordingsKey)

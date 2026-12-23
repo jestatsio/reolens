@@ -117,9 +117,9 @@ public struct RemoteCameraAPI: CameraAPI {
             throw ReolensClientError.malformedResponse("Download returned HTTP \(response.status)")
         }
         guard response.header("content-type") == "video/mp4" else {
-            // Before 0.11.0 the app answered with a JSON description of the clip.
+            // Before 0.10.2 the app answered with a JSON description of the clip.
             try? FileManager.default.removeItem(at: destination)
-            throw APIError(code: "app_update_required", message: "This Reolens app can't send clips yet. Update it to 0.11.0 or later.", status: 501)
+            throw APIError(code: "app_update_required", message: "This Reolens app can't send clips yet. Update it to 0.10.2 or later.", status: 501)
         }
     }
 

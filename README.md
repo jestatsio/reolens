@@ -37,15 +37,19 @@ analytics, no telemetry, no accounts.
 
 <sub>Screenshot footage is procedurally rendered, not real captures — privacy-clean and still representative.</sub>
 
-## What's new in 0.10.0
+## What's new in 0.10.2
 
-- **`reolens-cli`** — your cameras from the terminal: snapshots, PTZ,
-  recording search, settings, live events, fleet diagnostics. JSON by
-  default, built for scripts.
-- **MCP server** — the same surface as typed tools for Claude Code,
-  Codex, Cursor, and other agents. Still LAN-only, still no cloud.
-- **Cameras with their web API off** (from 0.9) connect automatically
-  over Baichuan — no settings to flip on the camera.
+- **Recordings for AI agents and scripts** — search every camera at
+  once, look at stills from inside a clip, and save it as an MP4. Works
+  from Claude Code, Codex, Cursor, and other MCP clients; `reolens-cli`
+  saves clips too.
+- **A token made for AI agents** — it can list cameras and take
+  snapshots, and recordings only if you allow them. It can't move a
+  camera or change a setting.
+- **Cameras by name** — say "Front Door" even when it sits behind a hub
+  or NVR.
+- **This Mac only** — the Local API stays off your network unless you
+  open it.
 
 ## Highlights
 
