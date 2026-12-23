@@ -44,7 +44,7 @@ touching the other. They are compared in constant time.
 | Token | Can do |
 |---|---|
 | Full access | Everything in this contract |
-| Snapshot-only (0.11.0) | `GET` `/v1/health`, `/v1/cameras`, `/v1/cameras/{id}`, `/v1/cameras/{id}/channels`, and `…/channels/{ch}/snapshot` |
+| Snapshot-only (0.10.2) | `GET` `/v1/health`, `/v1/cameras`, `/v1/cameras/{id}`, `/v1/cameras/{id}/channels`, and `…/channels/{ch}/snapshot` |
 | Snapshot-only, with **Also allow recordings** on | The same, plus `GET` `…/channels/{ch}/recordings` and `…/recordings/{rid}/download` |
 
 The snapshot-only token gets a `403 forbidden` for everything else. Its
@@ -52,7 +52,7 @@ responses leave out `host`, and a name that contains the device's address
 is replaced with the model or device kind (or dropped, for a channel).
 Give it to anything that only needs to look, such as an AI agent.
 
-**This Mac only** (0.11.0) binds the API to `127.0.0.1`, so the port is
+**This Mac only** (0.10.2) binds the API to `127.0.0.1`, so the port is
 closed to the network. It is on by default, except on a Mac that was
 already running the API when it updated. With it off, the API listens on
 the LAN and refuses peers outside loopback / RFC-1918.
@@ -134,5 +134,5 @@ Shipping since 0.9.0 (macOS, opt-in): the in-process adapter (`LiveCameraAPI`),
 the HTTP facade (`ReolensServer`), and the Settings → Local API toggle.
 0.10.0 adds first-party consumers of this contract — the `reolens-cli`
 command-line tool and MCP server ([docs/cli-mcp.md](../cli-mcp.md)) — with no
-wire changes. 0.11.0 returns recording clips as bytes. HLS streaming,
+wire changes. 0.10.2 returns recording clips as bytes. HLS streaming,
 two-way audio, and the end-to-end-encrypted relay transport are later phases.

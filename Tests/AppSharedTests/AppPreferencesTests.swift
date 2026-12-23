@@ -121,7 +121,7 @@ struct AppPreferencesTests {
         #expect(prefs.lastViewedCameraID == nil)
     }
 
-    // MARK: - localAPIThisMacOnly (0.11.0)
+    // MARK: - localAPIThisMacOnly (0.10.2)
 
     @Test("This Mac only is the default, and turning the API on doesn't change it")
     func thisMacOnlyDefault() {

@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.2] — 2026-12-23
+
+Recordings for AI agents and scripts. Ask what happened last night, look
+inside a clip, and save the one you want.
+
 ### Added
 
+- **Recordings over MCP.** `recordings_search` searches every camera at
+  once, `camera_recording_frames` returns up to 8 stills from a clip, and
+  `camera_recording_download` saves the clip as an MP4 in
+  `~/Downloads/Reolens`. It never replaces a file.
 - **A snapshot-only token for the Local API.** Settings → Local API now
   has a second token that can list cameras and take snapshots, and
   nothing else. It can't move or reboot a camera, change settings, or
@@ -17,10 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **"Also allow recordings" for the snapshot-only token.** Off by
   default. Lets that token search and download recordings, and still
   nothing else.
-- **Recordings over MCP.** `recordings_search` searches every camera at
-  once, `camera_recording_frames` returns up to 8 stills from a clip, and
-  `camera_recording_download` saves the clip as an MP4 in
-  `~/Downloads/Reolens`. It never replaces a file.
 - **"This Mac only" for the Local API.** Closes the port to your network
   instead of refusing devices after they connect. On by default, except
   on a Mac already running the API when it updates.
@@ -2376,6 +2381,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/jestatsio/reolens/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jestatsio/reolens/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jestatsio/reolens/compare/v0.8.3...v0.9.0
