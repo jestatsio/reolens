@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.3] — 2026-12-23
+
+Searching recordings for people or vehicles now works on more hubs.
+
 ### Fixed
 
 - **Searching recordings by type now works on hubs that don't label their
@@ -2391,6 +2395,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/jestatsio/reolens/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jestatsio/reolens/compare/v0.9.0...v0.10.0
