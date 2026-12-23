@@ -20,10 +20,10 @@ struct HTTPRequestParserTests {
         #expect(head.contentLength == 12)
     }
 
-    @Test("percent-decodes the path and query")
+    @Test("percent-decodes path segments after splitting, and the query")
     func decoding() {
-        let (path, query) = HTTPRequestParser.splitTarget("/v1/cameras/a%20b?name=front%20door")
-        #expect(path == "/v1/cameras/a b")
+        let (path, query) = HTTPRequestParser.splitTarget("/v1/cameras/a%20b%2Fc?name=front%20door")
+        #expect(HTTPRequest(method: "GET", path: path).pathSegments == ["v1", "cameras", "a b/c"])
         #expect(query["name"] == "front door")
     }
 }

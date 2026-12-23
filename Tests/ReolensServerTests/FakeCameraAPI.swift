@@ -51,8 +51,12 @@ struct FakeCameraAPI: CameraAPI {
         RecordingPage(items: recordingItems, nextCursor: nil)
     }
 
-    func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef {
-        DownloadRef(url: URL(string: "http://camera.local/clip"), contentType: "video/mp4")
+    var clipBytes = Data("clip".utf8)
+
+    /// Serves a clip whose content names the camera and id it was asked for.
+    func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
+        if id == unreachableCameraID { throw APIError.upstreamUnreachable() }
+        try (clipBytes + Data("|\(id)|\(channel)|\(recording)|\(destination.lastPathComponent)".utf8)).write(to: destination, options: .withoutOverwriting)
     }
 
     func settings(_ id: CameraID, channel: Int) async throws -> ChannelSettings { settingsValue }

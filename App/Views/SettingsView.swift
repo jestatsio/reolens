@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(AppPreferences.runAsHubKey) private var runAsHub: Bool = false
     @AppStorage(AppPreferences.runLocalAPIKey) private var runLocalAPI: Bool = false
     @AppStorage(AppPreferences.localAPIThisMacOnlyKey) private var apiThisMacOnly: Bool = true
+    @AppStorage(AppPreferences.localAPISnapshotTokenRecordingsKey) private var apiSnapshotTokenRecordings: Bool = false
     @State private var hubEngine: HubEngine?
     @State private var apiToken: String?
     @State private var apiSnapshotToken: String?
@@ -233,7 +234,14 @@ struct SettingsView: View {
                 }
                 apiTokenRow("Full access token", token: apiToken, kind: .full)
                 apiTokenRow("Snapshot-only token", token: apiSnapshotToken, kind: .snapshotOnly)
-                Text("The snapshot-only token can list cameras and take snapshots. It can't move or restart a camera, change settings, open recordings, or see camera addresses. Use it for AI agents.")
+                Text("The snapshot-only token can list cameras and take snapshots. It can't move or restart a camera, change settings, or see camera addresses. Use it for AI agents.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Also allow recordings", isOn: $apiSnapshotTokenRecordings)
+                    .onChange(of: apiSnapshotTokenRecordings) { _, newValue in
+                        LocalAPIController.shared.setSnapshotTokenRecordings(newValue, store: store)
+                    }
+                Text("Lets the snapshot-only token search and download recordings from every camera.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

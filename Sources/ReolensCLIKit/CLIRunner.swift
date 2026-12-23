@@ -35,7 +35,11 @@ public enum CLIExit {
 /// and `{ok:false, command, error}` on stderr; text mode renders compact
 /// human lines. Snapshot bytes go to the requested file, never stdout.
 public struct CLIRunner: Sendable {
-    public init() {}
+    private let clipsFolder: URL
+
+    public init(clipsFolder: URL = defaultClipsFolder) {
+        self.clipsFolder = clipsFolder
+    }
 
     /// - Parameter eventSink: when provided, `events` renders each event
     ///   to the sink as it arrives (the executable wires this to stdout
@@ -124,8 +128,8 @@ public struct CLIRunner: Sendable {
             let page = try await api.recordings(camera.id, channel: channel, query)
             return success(command, config, payload: dto(page), text: TextRender.recordings(page))
         case .recordingsDownload(let id):
-            let ref = try await api.recordingDownload(camera.id, id)
-            return success(command, config, payload: dto(ref), text: pretty(dto(ref)))
+            let file = try await api.saveRecording(camera.id, channel: channel, id, in: clipsFolder)
+            return success(command, config, payload: ["file": .string(file.path)], text: "Saved \(file.path)")
         case .settingsGet:
             let settings = try await api.settings(camera.id, channel: channel)
             return success(command, config, payload: dto(settings), text: pretty(dto(settings)))

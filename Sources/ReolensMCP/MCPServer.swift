@@ -13,14 +13,16 @@ import ReolensCore
 public struct MCPServer: Sendable {
     private let api: any CameraAPI
     private let serverVersion: String
+    private let clipsFolder: URL
 
     /// Protocol versions this server will echo back when a client asks.
     static let supportedProtocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let defaultProtocolVersion = "2025-06-18"
 
-    public init(api: any CameraAPI, serverVersion: String = "0.10.1") {
+    public init(api: any CameraAPI, serverVersion: String = "0.10.1", clipsFolder: URL = defaultClipsFolder) {
         self.api = api
         self.serverVersion = serverVersion
+        self.clipsFolder = clipsFolder
     }
 
     /// Handle one input line. Returns the response line to write, or nil
@@ -206,13 +208,27 @@ extension MCPServer {
             let query = try recordingQuery(arguments)
             let page = try await api.recordings(target.id, channel: target.channel, query)
             return [Self.textContent(Self.encodeDTO(page))]
+        case "recordings_search":
+            let limit = min(max(arguments["limit"]?.intValue ?? 100, 1), 500)
+            return [Self.textContent(Self.encodeDTO(try await searchAllRecordings(api, recordingQuery(arguments), limit: limit)))]
+        case "camera_recording_frames":
+            let recording = try recordingID(arguments)
+            let count = arguments["count"]?.intValue ?? 4
+            guard (1...maxFrames).contains(count) else { throw MCPToolFailure.invalid("count must be 1 to \(maxFrames)") }
+            let target = try await target(arguments)
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("reolens-\(UUID().uuidString).mp4")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try await api.recordingDownload(target.id, channel: target.channel, recording, to: file)
+            let clip = try await recordingFrames(in: file, count: count)
+            return clip.frames.flatMap { frame -> [JSONValue] in [
+                Self.textContent(String(format: "%.1f s into a %.1f s clip", frame.seconds, clip.duration)),
+                ["type": "image", "data": .string(frame.jpeg.base64EncodedString()), "mimeType": "image/jpeg"],
+            ] }
         case "camera_recording_download":
-            let camera = try await api.resolveTarget(selector(arguments), channel: nil).camera
-            guard let recording = arguments["recording"]?.stringValue, !recording.isEmpty else {
-                throw MCPToolFailure.invalid("recording id is required")
-            }
-            let ref = try await api.recordingDownload(camera.id, recording)
-            return [Self.textContent(Self.encodeDTO(ref))]
+            let recording = try recordingID(arguments)
+            let target = try await target(arguments)
+            let file = try await api.saveRecording(target.id, channel: target.channel, recording, in: clipsFolder)
+            return [Self.textContent(JSONValue.object(["file": .string(file.path)]).serialized())]
         case "camera_settings_get":
             let target = try await target(arguments)
             return [Self.textContent(Self.encodeDTO(try await api.settings(target.id, channel: target.channel)))]
@@ -251,6 +267,13 @@ extension MCPServer {
         guard channels.count > 1 else { return (found.camera.id, channels.first?.id ?? 0) }
         let choices = channels.map { "\($0.name ?? "unnamed") (\($0.id))" }.joined(separator: ", ")
         throw MCPToolFailure.invalid("This device has \(channels.count) cameras. Use one of these names as camera, or its number as channel: \(choices)")
+    }
+
+    private func recordingID(_ arguments: [String: JSONValue]) throws -> RecordingID {
+        guard let recording = arguments["recording"]?.stringValue, !recording.isEmpty else {
+            throw MCPToolFailure.invalid("recording id is required")
+        }
+        return recording
     }
 
     private func streamQuality(_ arguments: [String: JSONValue]) throws -> StreamQuality {

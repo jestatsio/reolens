@@ -90,7 +90,7 @@ extension PlayableRecordingTransferable: Transferable {
     /// MainActor-checks the state. This is fine: the share path is
     /// rare and the polling cadence is mild.
     @MainActor
-    private static func fullDownload(from url: URL) async throws -> URL {
+    static func fullDownload(from url: URL) async throws -> URL {
         let downloader = RecordingDownloader()
         downloader.start(url: url)
         // The downloader's `state` is observable but we need a

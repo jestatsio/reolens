@@ -19,6 +19,10 @@ func downscaledJPEG(_ data: Data, maxPixels: Int) -> Data? {
               kCGImageSourceCreateThumbnailWithTransform: true,
               kCGImageSourceThumbnailMaxPixelSize: maxPixels,
           ] as CFDictionary) else { return nil }
+    return jpegData(image)
+}
+
+func jpegData(_ image: CGImage) -> Data? {
     let output = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)

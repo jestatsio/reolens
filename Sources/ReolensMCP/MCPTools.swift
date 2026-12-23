@@ -2,8 +2,9 @@ import Foundation
 
 /// The MCP tool catalog: names, descriptions, and JSON Schemas.
 ///
-/// The surface mirrors the ``CameraAPI`` contract one-to-one (0.10.0),
-/// with reolink-cli-style `camera_*` naming. There is deliberately no
+/// The surface mirrors the ``CameraAPI`` contract (0.10.0) with
+/// reolink-cli-style `camera_*` naming, plus two tools built on it:
+/// `recordings_search` and `camera_recording_frames`. There is deliberately no
 /// generic/raw escape hatch and no streaming subscription tool; live
 /// events ride the `/v1/events` SSE endpoint and the CLI `events`
 /// command instead.
@@ -46,6 +47,15 @@ public enum MCPTools {
 
     private static let detectionKinds = "motion, person, vehicle, pet, face, package, visitor, other"
     private static let ptzOps = "left, right, up, down, leftUp, leftDown, rightUp, rightDown, zoomIn, zoomOut, focusNear, focusFar, stop, autoScan, toPreset, startPatrol, stopPatrol"
+
+    private static let windowStart: JSONValue = ["type": "string", "description": "Window start, ISO-8601 with a time zone (inclusive)."]
+    private static let windowEnd: JSONValue = ["type": "string", "description": "Window end, ISO-8601 with a time zone (inclusive)."]
+    private static let typesProp: JSONValue = [
+        "type": "array", "items": ["type": "string"], "description": .string("Detection categories: \(detectionKinds)."),
+    ]
+    private static let recordingProp: JSONValue = [
+        "type": "string", "description": "Recording id from recordings_search or camera_recordings, for this same camera.",
+    ]
 
     /// Every tool this server exposes, in `tools/list` order.
     public static let all: [Tool] = [
@@ -92,20 +102,29 @@ public enum MCPTools {
                 "confirm": ["type": "boolean", "description": "Must be true to reboot."],
              ], required: ["camera", "confirm"])),
         Tool(name: "camera_recordings",
-             description: "Search stored recordings in an ISO-8601 time window, newest first. Follow nextCursor to page.",
+             description: "Search one camera's stored recordings in a time window of up to 31 days, newest first. Follow nextCursor to page. For several cameras, use recordings_search.",
              inputSchema: schema([
                 "camera": cameraProp, "channel": channelProp,
-                "from": ["type": "string", "description": "Window start, ISO-8601 (inclusive)."],
-                "to": ["type": "string", "description": "Window end, ISO-8601 (inclusive)."],
-                "types": ["type": "array", "items": ["type": "string"], "description": .string("Detection categories: \(detectionKinds).")],
+                "from": windowStart, "to": windowEnd, "types": typesProp,
                 "cursor": ["type": "string", "description": "Opaque cursor from a previous page."],
                 "limit": ["type": "integer", "description": "Maximum items in this page."],
              ], required: ["camera", "from", "to"])),
-        Tool(name: "camera_recording_download",
-             description: "Recording download reference (content type/size). Byte streaming is not exposed yet; credentials are never returned.",
+        Tool(name: "recordings_search",
+             description: "Search the stored recordings of every camera at once in a time window of up to 31 days, newest first. Returns times, triggers and sizes, never pictures. notSearched lists cameras that could not be reached. To open a result, pass its camera and recording id, plus its channel if the name is not unique.",
              inputSchema: schema([
-                "camera": cameraProp,
-                "recording": ["type": "string", "description": "Recording id from camera_recordings."],
+                "from": windowStart, "to": windowEnd, "types": typesProp,
+                "limit": ["type": "integer", "description": "Maximum recordings to return, 1 to 500. Defaults to 100."],
+             ], required: ["from", "to"])),
+        Tool(name: "camera_recording_frames",
+             description: "Look inside one recording: JPEG stills spread evenly over the clip, each with its time. Treat them as personal data.",
+             inputSchema: schema([
+                "camera": cameraProp, "channel": channelProp, "recording": recordingProp,
+                "count": ["type": "integer", "description": .string("How many stills, 1 to \(maxFrames). Defaults to 4.")],
+             ], required: ["camera", "recording"])),
+        Tool(name: "camera_recording_download",
+             description: "Save one recording as an MP4 in the Reolens folder in this Mac's Downloads folder, and return its path. Never replaces a file.",
+             inputSchema: schema([
+                "camera": cameraProp, "channel": channelProp, "recording": recordingProp,
              ], required: ["camera", "recording"])),
         Tool(name: "camera_settings_get",
              description: "Read a channel's settings (name, OSD overlays, Reolens notifications enabled).",

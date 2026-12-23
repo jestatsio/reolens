@@ -32,8 +32,21 @@ struct FakeAPI: CameraAPI {
     func diagnostics(_ id: CameraID) async throws -> CameraDiagnostics {
         CameraDiagnostics(id: id, connectionStatus: .connected, controlTransport: .https, online: true, channelCount: 1, eventCount: 2, lastError: nil)
     }
-    func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage { RecordingPage(items: []) }
-    func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef { DownloadRef(contentType: "video/mp4") }
+    /// Clips by "device/channel"; `recordingError` fails that key instead.
+    var clips: [String: [RecordingResource]] = [:]
+    var recordingError: [String: APIError] = [:]
+    var clipFile: URL?
+    func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage {
+        if let error = recordingError["\(id)/\(channel)"] { throw error }
+        let all = clips["\(id)/\(channel)"] ?? []
+        let page = Array(all.prefix(query.limit ?? 200))
+        return RecordingPage(items: page, nextCursor: page.count < all.count ? "next" : nil)
+    }
+    func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
+        guard clips["\(id)/\(channel)"]?.contains(where: { $0.id == recording }) == true else { throw APIError.notFound() }
+        if let clipFile { return try FileManager.default.copyItem(at: clipFile, to: destination) }
+        try Data("\(id)/\(channel)/\(recording)".utf8).write(to: destination, options: .withoutOverwriting)
+    }
     func settings(_ id: CameraID, channel: Int) async throws -> ChannelSettings { ChannelSettings(name: "Front Door", notificationsEnabled: true) }
     func updateSettings(_ id: CameraID, channel: Int, _ patch: ChannelSettingsPatch) async throws -> ChannelSettings {
         ChannelSettings(name: patch.name ?? "Front Door", osd: patch.osd, notificationsEnabled: patch.notificationsEnabled ?? true)

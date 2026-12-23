@@ -21,7 +21,7 @@ enum APIJSON {
 /// A parsed inbound HTTP request. Header keys are lowercased.
 public struct HTTPRequest: Sendable {
     public let method: String
-    /// Path only (no query string), percent-decoded.
+    /// Path only (no query string), still percent-encoded. See `pathSegments`.
     public let path: String
     public let query: [String: String]
     public let headers: [String: String]
@@ -39,8 +39,9 @@ public struct HTTPRequest: Sendable {
     public func header(_ name: String) -> String? { headers[name.lowercased()] }
 
     /// Non-empty path segments, e.g. `/v1/cameras/X` → `["v1","cameras","X"]`.
+    /// Decoded after splitting, so a recording id may contain an encoded slash.
     public var pathSegments: [String] {
-        path.split(separator: "/").map(String.init)
+        path.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
     }
 }
 
@@ -86,10 +87,10 @@ public extension HTTPResponse {
     /// `202 Accepted` with no body (PTZ and other fire-and-forget commands).
     static func accepted() -> HTTPResponse { HTTPResponse(status: 202) }
 
-    /// Serialize to HTTP/1.1 wire bytes. Adds `Content-Length` and closes the
+    /// The HTTP/1.1 response head. Adds `Content-Length` and closes the
     /// connection after the response (no keep-alive — one request per
     /// connection keeps the embedded server small).
-    func serialized() -> Data {
+    func serializedHead() -> Data {
         var head = "HTTP/1.1 \(status) \(Self.reasonPhrase(status))\r\n"
         var allHeaders = headers
         allHeaders["Content-Length"] = String(body.count)
@@ -98,9 +99,7 @@ public extension HTTPResponse {
             head += "\(key): \(value)\r\n"
         }
         head += "\r\n"
-        var data = Data(head.utf8)
-        data.append(body)
-        return data
+        return Data(head.utf8)
     }
 
     static func reasonPhrase(_ status: Int) -> String {

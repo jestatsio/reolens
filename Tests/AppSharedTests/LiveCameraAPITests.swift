@@ -82,6 +82,60 @@ struct LiveCameraAPIHelperTests {
         #expect(LiveCameraAPI.decodeCursor("not-base64!!") == 0)
     }
 
+    @Test("A search window splits at local midnight, clock changes included")
+    func searchDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        func date(_ iso: String) throws -> Date { try #require(APITime.parseISO8601(iso)) }
+        let night = try LiveCameraAPI.days(from: date("2026-12-22T20:00:00-08:00"), to: date("2026-12-23T07:00:00-08:00"), calendar: calendar)
+        #expect(night == [
+            DateInterval(start: try date("2026-12-22T20:00:00-08:00"), end: try date("2026-12-22T23:59:59-08:00")),
+            DateInterval(start: try date("2026-12-23T00:00:00-08:00"), end: try date("2026-12-23T07:00:00-08:00")),
+        ])
+        // November 1, 2026 has 25 hours there.
+        let long = try LiveCameraAPI.days(from: date("2026-11-01T00:00:00-07:00"), to: date("2026-11-01T23:30:00-08:00"), calendar: calendar)
+        #expect(long.count == 1)
+        // The last fraction of a second of a day is still a valid window.
+        let edge = try date("2026-12-22T23:59:59-08:00").addingTimeInterval(0.5)
+        #expect(try LiveCameraAPI.days(from: edge, to: edge, calendar: calendar).count == 1)
+        #expect(throws: APIError.self) { try LiveCameraAPI.days(from: edge, to: edge.addingTimeInterval(-1), calendar: calendar) }
+        #expect(throws: APIError.self) { try LiveCameraAPI.days(from: edge, to: edge.addingTimeInterval(32 * 86_400), calendar: calendar) }
+    }
+
+    @Test("A clip opens only for the camera whose search listed it")
+    func listedRecordings() async {
+        let listed = ListedRecordings()
+        await listed.add(["clip"], camera: "HUB", channel: 1)
+        await listed.add(["other"], camera: "HUB", channel: 1)
+        #expect(await listed.contains("clip", camera: "HUB", channel: 1))
+        #expect(await !listed.contains("clip", camera: "HUB", channel: 2))
+        #expect(await !listed.contains("clip", camera: "HUB-2", channel: 1))
+        #expect(await !listed.contains("../clip", camera: "HUB", channel: 1))
+    }
+
+    @Test("A clip no search has listed is refused before the camera is contacted")
+    @MainActor
+    func unlistedClip() async {
+        let store = CameraStore()
+        let entry = CameraEntry(displayName: "Hub", host: "192.0.2.50", port: 80, username: "u", useHTTPS: false)
+        store.cameras = [entry]
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        await #expect(throws: APIError.notFound("That clip isn't in this camera's search results. Search its recordings first.")) {
+            try await LiveCameraAPI(store: store).recordingDownload(entry.id.uuidString, channel: 0, "clip.mp4", to: file)
+        }
+    }
+
+    @Test("An error page is not mistaken for a video")
+    func mp4Check() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(!LiveCameraAPI.isMP4(file))
+        for (bytes, expected) in [(Data([0, 0, 0, 32]) + Data("ftypisom".utf8), true), (Data(#"[{"cmd":"Download","code":1}]"#.utf8), false), (Data(), false)] {
+            try bytes.write(to: file)
+            #expect(LiveCameraAPI.isMP4(file) == expected)
+        }
+    }
+
     @Test("Bus event maps to an EventResource with the right kind + detection")
     func eventMapping() {
         let cam = UUID()

@@ -111,6 +111,28 @@ struct GatewaySnapshotTokenTests {
         #expect(responseOf(await gateway.handle(request(method, path, token: "snap")))?.status == 403)
     }
 
+    @Test("with recordings allowed, it can search and download them and still nothing else", arguments: [
+        ("GET", "/v1/cameras/HUB-1/channels/0/recordings", 200),
+        ("GET", "/v1/cameras/HUB-1/channels/0/recordings/clip.mp4/download", 200),
+        ("GET", "/v1/cameras/HUB-1/channels/0/snapshot", 200),
+        ("DELETE", "/v1/cameras/HUB-1/channels/0/recordings/clip.mp4/download", 403),
+        ("GET", "/v1/cameras/HUB-1/channels/0/recordings/clip.mp4/other", 403),
+        ("GET", "/v1/events", 403),
+        ("GET", "/v1/cameras/HUB-1/channels/0/settings", 403),
+        ("PATCH", "/v1/cameras/HUB-1/channels/0/settings", 403),
+        ("GET", "/v1/cameras/HUB-1/channels/0/stream", 403),
+        ("POST", "/v1/cameras/HUB-1/channels/0/ptz", 403),
+        ("POST", "/v1/cameras/HUB-1/reboot", 403),
+    ])
+    func recordingsAllowed(method: String, path: String, status: Int) async {
+        let gateway = APIGateway(
+            api: FakeCameraAPI(cameraList: [Self.hub]),
+            token: "secret", snapshotToken: "snap", snapshotTokenReadsRecordings: true
+        )
+        let query = path.hasSuffix("recordings") ? ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T01:00:00Z"] : [:]
+        #expect(responseOf(await gateway.handle(request(method, path, query: query, token: "snap")))?.status == status)
+    }
+
     @Test("never returns the device address, even when it is the display name", arguments: ["/v1/cameras", "/v1/cameras/HUB-1"])
     func hidesAddress(path: String) async throws {
         let limited = try #require(responseOf(await gateway.handle(request("GET", path, token: "snap"))))
@@ -291,16 +313,26 @@ struct GatewayRoutingTests {
         #expect(response.status == 404)
     }
 
-    @Test("recording download never returns a credential-bearing URL")
-    func downloadStripsURL() async throws {
+    @Test("recording download returns the clip for that camera and channel, and leaves no file behind")
+    func downloadBytes() async throws {
         let response = try #require(responseOf(await gateway.handle(
-            request("GET", "/v1/cameras/CAM-1/channels/0/recordings/clip.mp4/download")
+            request("GET", "/v1/cameras/CAM-1/channels/3/recordings/%2Fmnt%2Fclip%201.mp4/download")
         )))
         #expect(response.status == 200)
-        let decoded = try jsonDecoder.decode(APIResponse<DownloadRef>.self, from: response.body)
-        // The fake returns a camera URL; the gateway must strip it (C2).
-        #expect(decoded.data?.url == nil)
-        #expect(decoded.data?.contentType == "video/mp4")
+        #expect(response.headers["Content-Type"] == "video/mp4")
+        let parts = String(decoding: response.body, as: UTF8.self).split(separator: "|").map(String.init)
+        #expect(parts.prefix(4) == ["clip", "CAM-1", "3", "/mnt/clip 1.mp4"])
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(try #require(parts.last))
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test("a download with a bad channel is 400; a camera failure passes through")
+    func downloadErrors() async {
+        #expect(responseOf(await gateway.handle(request("GET", "/v1/cameras/CAM-1/channels/x/recordings/a/download")))?.status == 400)
+        var fake = FakeCameraAPI.oneCamera
+        fake.unreachableCameraID = "CAM-1"
+        let failing = APIGateway(api: fake, token: "secret")
+        #expect(responseOf(await failing.handle(request("GET", "/v1/cameras/CAM-1/channels/0/recordings/a/download")))?.status == 502)
     }
 
     @Test("events returns a stream, filtered by query")

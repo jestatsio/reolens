@@ -52,7 +52,13 @@ final class LocalAPIController {
         restart(store: store)
     }
 
-    /// Restart to pick up a regenerated token or a changed port or scope.
+    /// Apply the user's "Also allow recordings" toggle.
+    func setSnapshotTokenRecordings(_ allowed: Bool, store: CameraStore) {
+        store.preferences.localAPISnapshotTokenRecordings = allowed
+        restart(store: store)
+    }
+
+    /// Restart to pick up a regenerated token or a changed port, scope or permission.
     func restart(store: CameraStore) {
         guard isRunning else { return }
         stop()
@@ -73,6 +79,7 @@ final class LocalAPIController {
             api: LiveCameraAPI(store: store),
             token: token,
             snapshotToken: LocalAPITokenStore.ensure(.snapshotOnly),
+            snapshotTokenReadsRecordings: store.preferences.localAPISnapshotTokenRecordings,
             config: ServerConfig(port: port, bindScope: store.preferences.localAPIThisMacOnly ? .loopback : .lan)
         )
         self.server = server

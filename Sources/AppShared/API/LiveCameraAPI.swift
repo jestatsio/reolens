@@ -15,6 +15,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "api")
 /// these types. Per-camera operations connect the session on demand.
 public struct LiveCameraAPI: CameraAPI {
     private let store: CameraStore
+    private let listed = ListedRecordings()
 
     public init(store: CameraStore) {
         self.store = store
@@ -92,9 +93,37 @@ public struct LiveCameraAPI: CameraAPI {
         return try await searchRecordings(session, channel: channel, query: query)
     }
 
-    public func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef {
+    public func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
+        // A hub serves any clip by name alone. Without this, someone could
+        // approve one camera and be shown another.
+        let camera = UUID(uuidString: id)?.uuidString ?? id   // `id` may differ in case
+        guard await listed.contains(recording, camera: camera, channel: channel) else {
+            throw APIError.notFound("That clip isn't in this camera's search results. Search its recordings first.")
+        }
         let session = try await connectedSession(id)
-        return await makeDownloadRef(session, recording: recording)
+        do {
+            // shortcut: like the app's own downloads, this can't reach a camera
+            // that only speaks HTTPS with a self-signed certificate. Pin TLS in
+            // RecordingDownloader when that matters.
+            let token = try await session.client.login().name
+            let url = await session.streamURLs.recordingDownload(source: recording, token: token)
+            let file = try await PlayableRecordingTransferable.fullDownload(from: url)
+            // Devices can report an error with HTTP 200, which would be cached as the clip.
+            guard Self.isMP4(file) else {
+                try? FileManager.default.removeItem(at: file)
+                throw APIError.upstreamUnreachable("The camera didn't return a video for that clip")
+            }
+            try FileManager.default.copyItem(at: file, to: destination)
+        } catch {
+            throw Self.mapUpstream(error)
+        }
+    }
+
+    /// Whether the file starts the way every MP4 does, with an `ftyp` box.
+    static func isMP4(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 8))?.dropFirst(4) == Data("ftyp".utf8)
     }
 
     // MARK: Settings
@@ -286,18 +315,20 @@ public struct LiveCameraAPI: CameraAPI {
 
     @MainActor
     private func searchRecordings(_ session: CameraSession, channel: Int, query: RecordingQuery) async throws -> RecordingPage {
-        let envelope: SearchEnvelope
-        do {
-            envelope = try await session.client.send(
-                Commands.search(channel: channel, onlyStatus: false, streamType: "main", start: query.from, end: query.to),
-                as: SearchEnvelope.self
-            )
-        } catch {
-            throw Self.mapUpstream(error)
+        var found: [RecordingID: RecordingResource] = [:]   // a clip can span midnight
+        for day in try Self.days(from: query.from, to: query.to) {
+            do {
+                let envelope = try await session.client.send(
+                    Commands.search(channel: channel, onlyStatus: false, streamType: "main", start: day.start, end: day.end),
+                    as: SearchEnvelope.self
+                )
+                for item in (envelope.SearchResult.File ?? []).compactMap(ResourceMapping.recording) { found[item.id] = item }
+            } catch {
+                throw Self.mapUpstream(error)
+            }
         }
-        var items = (envelope.SearchResult.File ?? [])
-            .compactMap(ResourceMapping.recording)
-            .sorted { $0.start > $1.start }   // newest first
+        await listed.add(found.keys, camera: session.entry.id.uuidString, channel: channel)
+        var items = found.values.sorted { ($0.start, $0.id) > ($1.start, $1.id) }   // newest first
         if let types = query.types, !types.isEmpty {
             let allow = Set(types)
             items = items.filter { !Set($0.triggers).isDisjoint(with: allow) }
@@ -310,13 +341,19 @@ public struct LiveCameraAPI: CameraAPI {
         return RecordingPage(items: pageItems, nextCursor: nextCursor)
     }
 
-    @MainActor
-    private func makeDownloadRef(_ session: CameraSession, recording: RecordingID) async -> DownloadRef {
-        // Token-authed camera URL. The HTTP facade proxies this so the camera
-        // host + token never reach an external consumer (AGENTS.md §3/§4).
-        let token = await session.client.currentToken?.name
-        let url = session.streamURLs.recordingDownload(source: recording, token: token)
-        return DownloadRef(url: url, contentType: "video/mp4")
+    /// The window split at local midnights, because the app only ever searches a
+    /// device one day at a time.
+    static func days(from: Date, to: Date, calendar: Calendar = Calendar(identifier: .gregorian)) throws -> [DateInterval] {
+        guard from <= to else { throw APIError.badRequest("from must not be after to") }
+        guard to.timeIntervalSince(from) <= 31 * 86_400 else { throw APIError.badRequest("Search at most 31 days at a time") }
+        var days: [DateInterval] = []
+        var start = from
+        while start <= to {
+            guard let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) else { break }
+            days.append(DateInterval(start: start, end: max(start, min(to, midnight.addingTimeInterval(-1)))))
+            start = midnight
+        }
+        return days
     }
 
     @MainActor
@@ -412,4 +449,17 @@ public struct LiveCameraAPI: CameraAPI {
 
     private static let appVersion: String? =
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+}
+
+/// Which clips a search has listed, per camera, since the API started.
+actor ListedRecordings {
+    private var ids: [String: Set<RecordingID>] = [:]
+
+    func add(_ recordings: some Sequence<RecordingID> & Sendable, camera: CameraID, channel: Int) {
+        ids["\(camera)/\(channel)", default: []].formUnion(recordings)
+    }
+
+    func contains(_ recording: RecordingID, camera: CameraID, channel: Int) -> Bool {
+        ids["\(camera)/\(channel)"]?.contains(recording) == true
+    }
 }

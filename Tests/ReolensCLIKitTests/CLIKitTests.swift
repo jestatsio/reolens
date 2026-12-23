@@ -32,7 +32,10 @@ final class FakeAPI: CameraAPI, @unchecked Sendable {
         return CameraDiagnostics(id: id, connectionStatus: .connected, controlTransport: .http, online: true, channelCount: 1, eventCount: 0, lastError: nil)
     }
     func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage { try gate(); return RecordingPage(items: []) }
-    func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef { try gate(); return DownloadRef() }
+    func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
+        try gate()
+        try Data("\(id)/\(channel)/\(recording)".utf8).write(to: destination, options: .withoutOverwriting)
+    }
     func settings(_ id: CameraID, channel: Int) async throws -> ChannelSettings { try gate(); return ChannelSettings() }
     func updateSettings(_ id: CameraID, channel: Int, _ patch: ChannelSettingsPatch) async throws -> ChannelSettings { try gate(); return ChannelSettings(name: patch.name) }
     func events(_ filter: EventFilter) -> AsyncStream<EventResource> {
@@ -171,6 +174,21 @@ struct CLIRunnerTests {
         let outcome = await CLIRunner().run(.health, config: config, api: fake)
         #expect(outcome.exitCode == 3)
         #expect(outcome.stderr.contains("Local API"))
+    }
+
+    @Test("recordings download saves the named camera's clip and prints where")
+    func recordingsDownload() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fake = FakeAPI()
+        fake.cams = [CameraResource(id: "CAM-1", displayName: "Hub", kind: .hub, channelCount: 2, online: true)]
+        fake.hubChannels["CAM-1"] = [ChannelResource(id: 0, name: "Garage", online: true), ChannelResource(id: 4, name: "Porch", online: true)]
+        let porch = CLIConfig(baseURL: config.baseURL, token: "t", camera: "Porch")
+        let outcome = await CLIRunner(clipsFolder: folder).run(.recordingsDownload(id: "a/clip.mp4"), config: porch, api: fake)
+        #expect(outcome.exitCode == 0)
+        let file = folder.appendingPathComponent("Porch clip.mp4")
+        #expect(outcome.stdout.contains(#""file":"\#(file.path)""#))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "CAM-1/4/a/clip.mp4")
     }
 
     @Test("snapshot writes exact bytes to the requested file")

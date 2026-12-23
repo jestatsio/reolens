@@ -40,12 +40,12 @@ enum HTTPRequestParser {
         return Head(method: method, path: path, query: query, headers: headers)
     }
 
-    /// Split a request target into a percent-decoded path and a decoded query.
+    /// Split a request target into its path, left encoded, and a decoded query.
     static func splitTarget(_ target: String) -> (path: String, query: [String: String]) {
         guard let qIndex = target.firstIndex(of: "?") else {
-            return (decode(target), [:])
+            return (target, [:])
         }
-        let path = decode(String(target[..<qIndex]))
+        let path = String(target[..<qIndex])
         let queryString = target[target.index(after: qIndex)...]
         var query: [String: String] = [:]
         for pair in queryString.split(separator: "&") {

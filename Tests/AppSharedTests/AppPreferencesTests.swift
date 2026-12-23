@@ -149,6 +149,14 @@ struct AppPreferencesTests {
         #expect(!AppPreferences(defaults: defaults).localAPIThisMacOnly)
     }
 
+    @Test("The snapshot-only token can't read recordings until it's allowed, and the choice persists")
+    func snapshotTokenRecordings() {
+        let defaults = makeFreshDefaults()
+        #expect(!AppPreferences(defaults: defaults).localAPISnapshotTokenRecordings)
+        AppPreferences(defaults: defaults).localAPISnapshotTokenRecordings = true
+        #expect(AppPreferences(defaults: defaults).localAPISnapshotTokenRecordings)
+    }
+
     // MARK: - runAsHub (0.7.0)
 
     @Test("runAsHub defaults to false on a fresh install")

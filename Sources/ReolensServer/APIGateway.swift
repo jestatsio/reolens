@@ -15,13 +15,19 @@ public struct APIGateway: Sendable {
     private let token: String?
     /// Optional second token that can only look: see `snapshotTokenAllows`.
     private let snapshotToken: String?
+    /// Whether the snapshot-only token may also search and download recordings.
+    private let snapshotTokenReadsRecordings: Bool
     /// Base URL the facade is reachable at, used to fill stream references.
     private let publicBaseURL: String?
 
-    public init(api: any CameraAPI, token: String?, snapshotToken: String? = nil, publicBaseURL: String? = nil) {
+    public init(
+        api: any CameraAPI, token: String?, snapshotToken: String? = nil,
+        snapshotTokenReadsRecordings: Bool = false, publicBaseURL: String? = nil
+    ) {
         self.api = api
         self.token = token
         self.snapshotToken = snapshotToken
+        self.snapshotTokenReadsRecordings = snapshotTokenReadsRecordings
         self.publicBaseURL = publicBaseURL
     }
 
@@ -52,7 +58,7 @@ public struct APIGateway: Sendable {
                 guard let snapshotToken, Self.authorized(request, token: snapshotToken) else {
                     return .response(.failure(.unauthorized()))
                 }
-                guard Self.snapshotTokenAllows(request.method, segments) else {
+                guard snapshotTokenAllows(request.method, segments) else {
                     return .response(.failure(.forbidden("The snapshot-only token can't do this")))
                 }
                 hideAddress = true
@@ -63,19 +69,26 @@ public struct APIGateway: Sendable {
 
     /// Everything the snapshot-only token may call. An allow list, so a route
     /// added to `dispatch` later stays refused until it is added here.
-    private static func snapshotTokenAllows(_ method: String, _ segments: [String]) -> Bool {
+    private func snapshotTokenAllows(_ method: String, _ segments: [String]) -> Bool {
         guard method == "GET", segments.first == "v1" else { return false }
         let s = Array(segments.dropFirst())
         switch s.count {
         case 1: return s[0] == "health" || s[0] == "cameras"
         case 2: return s[0] == "cameras"
         case 3: return s[0] == "cameras" && s[2] == "channels"
-        case 5: return s[0] == "cameras" && s[2] == "channels" && s[4] == "snapshot"
+        case 5 where s[4] == "snapshot": return s[0] == "cameras" && s[2] == "channels"
+        case 5: return snapshotTokenReadsRecordings && s[0] == "cameras" && s[2] == "channels" && s[4] == "recordings"
+        case 7: return snapshotTokenReadsRecordings && Self.isRecordingDownload(s)
         default: return false
         }
     }
 
     // MARK: - Routing
+
+    /// cameras/{id}/channels/{ch}/recordings/{rid}/download
+    private static func isRecordingDownload(_ s: [String]) -> Bool {
+        s.count == 7 && s[0] == "cameras" && s[2] == "channels" && s[4] == "recordings" && s[6] == "download"
+    }
 
     private var notFound: Outcome { .response(.failure(.notFound())) }
 
@@ -138,17 +151,16 @@ public struct APIGateway: Sendable {
             // /v1/cameras/{id}/channels/{ch}/{action}
             return await channelAction(request, id: s[1], channelRaw: s[3], action: s[4], method: method)
 
-        case 7 where s[0] == "cameras" && s[2] == "channels" && s[4] == "recordings" && s[6] == "download" && method == "GET":
-            // /v1/cameras/{id}/channels/{ch}/recordings/{rid}/download
-            let id = s[1]
-            let rid = s[5]
+        case 7 where Self.isRecordingDownload(s) && method == "GET":
+            guard let channel = Int(s[3]) else { return badChannel() }
             return await run {
-                let ref = try await api.recordingDownload(id, rid)
-                // Never expose the camera's credential/token-bearing download
-                // URL to a consumer (AGENTS.md §3/§4; security review C2). v1
-                // returns metadata only — a server-proxied byte stream is a
-                // later phase.
-                return .envelope(DownloadRef(url: nil, contentType: ref.contentType, sizeBytes: ref.sizeBytes))
+                // The clip itself, never the camera's credential-bearing URL
+                // (AGENTS.md §3/§4; security review C2).
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("reolens-\(UUID().uuidString).mp4")
+                defer { try? FileManager.default.removeItem(at: file) }
+                try await api.recordingDownload(s[1], channel: channel, s[5], to: file)
+                // Mapped, so the bytes stay readable once the file is unlinked.
+                return .bytes(try Data(contentsOf: file, options: .alwaysMapped), contentType: "video/mp4")
             }
 
         default:

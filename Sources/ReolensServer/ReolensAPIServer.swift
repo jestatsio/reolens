@@ -24,12 +24,18 @@ public final class ReolensAPIServer: @unchecked Sendable {
     /// Open connections, guarded by `lock`, so `stop()` can end live streams.
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
-    public init(api: any CameraAPI, token: String?, snapshotToken: String? = nil, config: ServerConfig = ServerConfig()) {
+    public init(
+        api: any CameraAPI, token: String?, snapshotToken: String? = nil,
+        snapshotTokenReadsRecordings: Bool = false, config: ServerConfig = ServerConfig()
+    ) {
         self.config = config
         // The facade owns its externally-visible base URL (used to fill MJPEG
         // stream references the adapter can't know).
         let base = "http://localhost:\(config.port)"
-        self.gateway = APIGateway(api: api, token: token, snapshotToken: snapshotToken, publicBaseURL: base)
+        self.gateway = APIGateway(
+            api: api, token: token, snapshotToken: snapshotToken,
+            snapshotTokenReadsRecordings: snapshotTokenReadsRecordings, publicBaseURL: base
+        )
     }
 
     /// Start listening. Resolves when the listener is ready (or throws on bind
@@ -116,7 +122,13 @@ public final class ReolensAPIServer: @unchecked Sendable {
             guard let request = try await readRequest(connection) else { return }
             switch await gateway.handle(request) {
             case .response(let response):
-                try await connection.sendData(response.serialized())
+                try await connection.sendData(response.serializedHead())
+                // In pieces, so a clip mapped from disk never sits in memory whole.
+                var rest = response.body[...]
+                while !rest.isEmpty {
+                    try await connection.sendData(Data(rest.prefix(maxBodyBytes)))
+                    rest = rest.dropFirst(maxBodyBytes)
+                }
             case .events(let stream):
                 try await streamEvents(connection, stream: stream)
             case .mjpeg(let stream):

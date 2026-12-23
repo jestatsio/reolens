@@ -11,9 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **A snapshot-only token for the Local API.** Settings → Local API now
   has a second token that can list cameras and take snapshots, and
-  nothing else. It can't move or reboot a camera, change settings, open
-  recordings, or see a camera's network address. Made for AI agents.
-  Your current token is unchanged.
+  nothing else. It can't move or reboot a camera, change settings, or
+  see a camera's network address. Made for AI agents. Your current token
+  is unchanged.
+- **"Also allow recordings" for the snapshot-only token.** Off by
+  default. Lets that token search and download recordings, and still
+  nothing else.
+- **Recordings over MCP.** `recordings_search` searches every camera at
+  once, `camera_recording_frames` returns up to 8 stills from a clip, and
+  `camera_recording_download` saves the clip as an MP4 in
+  `~/Downloads/Reolens`. It never replaces a file.
 - **"This Mac only" for the Local API.** Closes the port to your network
   instead of refusing devices after they connect. On by default, except
   on a Mac already running the API when it updates.
@@ -28,8 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Turning off the Local API or regenerating a token now ends live
   streams that are already open.** They used to keep running until the
   other device disconnected.
+- **Searching recordings across midnight.** The API now asks the camera
+  for one day at a time, the way the app does.
+
 ### Changed
 
+- **Downloading a recording now gives you the recording.** The Local API
+  returns the MP4 and `reolens-cli recordings download` saves it in
+  `~/Downloads/Reolens`; both used to return only a description. A clip
+  has to be listed by a search of the same camera first, and one search
+  covers at most 31 days.
 - **MCP snapshots are at most 1920 pixels on the longest side** unless
   `fullSize` is true. Snapshots saved with the CLI stay full size.
 - **MCP tools no longer guess a camera.** Naming only a hub or NVR used

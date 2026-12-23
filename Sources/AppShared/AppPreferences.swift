@@ -124,6 +124,13 @@ public final class AppPreferences {
         }
     }
 
+    /// 0.11.0 — let the snapshot-only token search and download recordings.
+    public var localAPISnapshotTokenRecordings: Bool {
+        didSet {
+            defaults.set(localAPISnapshotTokenRecordings, forKey: Self.localAPISnapshotTokenRecordingsKey)
+        }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.developerMode = defaults.bool(forKey: Self.developerModeKey)
@@ -141,6 +148,7 @@ public final class AppPreferences {
             defaults.set(!defaults.bool(forKey: Self.runLocalAPIKey), forKey: Self.localAPIThisMacOnlyKey)
         }
         self.localAPIThisMacOnly = defaults.bool(forKey: Self.localAPIThisMacOnlyKey)
+        self.localAPISnapshotTokenRecordings = defaults.bool(forKey: Self.localAPISnapshotTokenRecordingsKey)
     }
 
     // MARK: - Keys
@@ -157,6 +165,8 @@ public final class AppPreferences {
     public static let localAPIPortKey = "com.reolens.localAPIPort"
     /// Public so the macOS Settings "This Mac only" toggle can bind via `@AppStorage`.
     public static let localAPIThisMacOnlyKey = "com.reolens.localAPIThisMacOnly"
+    /// Public so the macOS Settings "Also allow recordings" toggle can bind via `@AppStorage`.
+    public static let localAPISnapshotTokenRecordingsKey = "com.reolens.localAPISnapshotTokenRecordings"
 
     // MARK: - Non-isolated peeks
 

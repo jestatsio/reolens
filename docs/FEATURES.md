@@ -106,11 +106,11 @@ and scripts. Full contract in [docs/api/](api/README.md).
 
 - **`reolens-cli`** (0.10.0) — a native terminal client for the same
   contract: list cameras, save snapshots, timed PTZ jogs, recording
-  search, settings, reboot, a fleet-wide `doctor`, and a live event
+  search and download, settings, reboot, a fleet-wide `doctor`, and a live event
   follow mode. JSON envelopes by default, `--output text` for humans,
   scriptable exit codes. Ships as a universal binary on each GitHub
   Release; talks only to your Mac's Local API with its bearer token.
 - **MCP server** — `reolens-cli mcp-server` exposes typed tools
-  (`cameras_list`, `camera_snapshot`, `camera_ptz`, …) over stdio so
+  (`cameras_list`, `camera_snapshot`, `recordings_search`, …) over stdio so
   Claude Code, Codex, Cursor, and other MCP clients can drive your
   cameras in plain language. Setup in [cli-mcp.md](cli-mcp.md).

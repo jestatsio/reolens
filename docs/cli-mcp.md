@@ -91,8 +91,10 @@ Rules worth knowing:
   Branch on `error.code`, not message text.
 - Exit codes: `0` ok, `1` API error, `2` usage, `3` server unreachable.
 - `reboot` requires `--yes` (the camera is offline 30–60s).
-- `recordings download` returns reference metadata only; clip bytes
-  are not relayed yet, and camera URLs/credentials are never exposed.
+- `recordings download <id>` saves an MP4 in `~/Downloads/Reolens` and
+  prints its path. It never replaces a file. List the same camera's
+  recordings first; the app refuses a clip it hasn't listed for that
+  camera since the Local API started. Camera URLs and credentials are never exposed.
 - `stream` returns the Reolens-hosted MJPEG reference — point Home
   Assistant / Frigate / go2rtc at it without sharing camera passwords.
 
@@ -126,6 +128,13 @@ Notes for agents and their operators:
   transcripts accordingly. They are at most 1920 pixels on the longest
   side; pass `"fullSize": true` for the original. The CLI's `snapshot`
   always saves the original.
+- `recordings_search` covers every camera at once and returns times and
+  triggers, never pictures. `camera_recording_frames` returns stills from
+  one clip, which are personal data like snapshots.
+  `camera_recording_download` saves the MP4 in `~/Downloads/Reolens`. A
+  reasonable setup allows the search and asks before the other two.
+- With the snapshot-only token, recordings also need **Also allow
+  recordings** in Reolens → Settings → Local API.
 - `camera_reboot` requires `"confirm": true`.
 - Tool errors carry only the API's sanitized `code`/`message` — never
   hosts in raw transport text, never credentials.
