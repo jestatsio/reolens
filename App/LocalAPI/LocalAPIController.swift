@@ -9,8 +9,8 @@ import os
 /// Mirrors `HubController`: a thin `@MainActor` coordinator that brings the
 /// `ReolensAPIServer` up/down based on `AppPreferences.runLocalAPI`, injecting
 /// the in-process `LiveCameraAPI` and the device-local bearer token. The server
-/// binds to the LAN (loopback + RFC-1918) on the configured port and rejects
-/// non-LAN peers (AGENTS.md §5 — opt-in, LAN-local, no cloud).
+/// listens on this Mac only, or on the LAN when the user turns that off, and
+/// rejects non-LAN peers (AGENTS.md §5 — opt-in, LAN-local, no cloud).
 ///
 /// macOS-only by intent (AGENTS.md §1 carve-out): iPhone/iPad can't hold a
 /// persistent background listener, exactly like the Hub. The contract
@@ -46,7 +46,13 @@ final class LocalAPIController {
         }
     }
 
-    /// Restart to pick up a regenerated token or a changed port.
+    /// Apply the user's "This Mac only" toggle.
+    func setThisMacOnly(_ thisMacOnly: Bool, store: CameraStore) {
+        store.preferences.localAPIThisMacOnly = thisMacOnly
+        restart(store: store)
+    }
+
+    /// Restart to pick up a regenerated token or a changed port or scope.
     func restart(store: CameraStore) {
         guard isRunning else { return }
         stop()
@@ -66,12 +72,15 @@ final class LocalAPIController {
         let server = ReolensAPIServer(
             api: LiveCameraAPI(store: store),
             token: token,
-            config: ServerConfig(port: port, bindScope: .lan)
+            snapshotToken: LocalAPITokenStore.ensure(.snapshotOnly),
+            config: ServerConfig(port: port, bindScope: store.preferences.localAPIThisMacOnly ? .loopback : .lan)
         )
         self.server = server
         Task {
             do {
                 try await server.start()
+                // Stopped or replaced while starting: don't leave it listening.
+                guard self.server === server else { return server.stop() }
                 log.info("Local API listening on port \(port, privacy: .public)")
             } catch {
                 // Most likely cause: the running build lacks the
@@ -79,7 +88,7 @@ final class LocalAPIController {
                 // is already in use. Surface in the log and clear the handle so
                 // the toggle can be retried.
                 self.log.error("Local API failed to start: \(String(describing: error), privacy: .public)")
-                self.server = nil
+                if self.server === server { self.server = nil }
             }
         }
     }

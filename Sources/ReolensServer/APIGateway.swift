@@ -13,12 +13,15 @@ public struct APIGateway: Sendable {
     /// Required bearer token. `nil` locks out every protected route
     /// (fail-closed) — it does NOT disable auth. See `handle`.
     private let token: String?
+    /// Optional second token that can only look: see `snapshotTokenAllows`.
+    private let snapshotToken: String?
     /// Base URL the facade is reachable at, used to fill stream references.
     private let publicBaseURL: String?
 
-    public init(api: any CameraAPI, token: String?, publicBaseURL: String? = nil) {
+    public init(api: any CameraAPI, token: String?, snapshotToken: String? = nil, publicBaseURL: String? = nil) {
         self.api = api
         self.token = token
+        self.snapshotToken = snapshotToken
         self.publicBaseURL = publicBaseURL
     }
 
@@ -42,19 +45,41 @@ public struct APIGateway: Sendable {
         // Fail closed: a protected route is served only with a valid token. A
         // nil configured token (e.g. Keychain failure) therefore locks
         // everything down rather than silently disabling auth (review C1).
+        var hideAddress = false
         if !isPublic {
-            guard let token, Self.authorized(request, token: token) else {
-                return .response(.failure(.unauthorized()))
+            guard let token else { return .response(.failure(.unauthorized())) }
+            if !Self.authorized(request, token: token) {
+                guard let snapshotToken, Self.authorized(request, token: snapshotToken) else {
+                    return .response(.failure(.unauthorized()))
+                }
+                guard Self.snapshotTokenAllows(request.method, segments) else {
+                    return .response(.failure(.forbidden("The snapshot-only token can't do this")))
+                }
+                hideAddress = true
             }
         }
-        return await dispatch(request, segments: segments)
+        return await dispatch(request, segments: segments, hideAddress: hideAddress)
+    }
+
+    /// Everything the snapshot-only token may call. An allow list, so a route
+    /// added to `dispatch` later stays refused until it is added here.
+    private static func snapshotTokenAllows(_ method: String, _ segments: [String]) -> Bool {
+        guard method == "GET", segments.first == "v1" else { return false }
+        let s = Array(segments.dropFirst())
+        switch s.count {
+        case 1: return s[0] == "health" || s[0] == "cameras"
+        case 2: return s[0] == "cameras"
+        case 3: return s[0] == "cameras" && s[2] == "channels"
+        case 5: return s[0] == "cameras" && s[2] == "channels" && s[4] == "snapshot"
+        default: return false
+        }
     }
 
     // MARK: - Routing
 
     private var notFound: Outcome { .response(.failure(.notFound())) }
 
-    private func dispatch(_ request: HTTPRequest, segments: [String]) async -> Outcome {
+    private func dispatch(_ request: HTTPRequest, segments: [String], hideAddress: Bool) async -> Outcome {
         // All routes live under /v1. Swift has no array-literal switch patterns,
         // so match on segment count + fixed positions.
         guard segments.first == "v1" else {
@@ -71,7 +96,11 @@ public struct APIGateway: Sendable {
             case ("GET", "openapi.json"):
                 return .response(.json(OpenAPIDescriptor()))
             case ("GET", "cameras"):
-                return await run { let list = try await api.cameras(); return .envelope(list, meta: APIMeta(count: list.count)) }
+                return await run {
+                    var list = try await api.cameras()
+                    if hideAddress { list = list.map(\.withoutAddress) }
+                    return .envelope(list, meta: APIMeta(count: list.count))
+                }
             case ("GET", "events"):
                 return .events(api.events(Self.eventFilter(from: request.query)))
             default:
@@ -80,12 +109,22 @@ public struct APIGateway: Sendable {
 
         case 2 where s[0] == "cameras" && method == "GET":
             // /v1/cameras/{id}
-            return await run { .envelope(try await api.camera(s[1])) }
+            return await run {
+                let camera = try await api.camera(s[1])
+                return .envelope(hideAddress ? camera.withoutAddress : camera)
+            }
 
         case 3 where s[0] == "cameras" && s[2] == "channels" && method == "GET":
             // /v1/cameras/{id}/channels
             let id = s[1]
-            return await run { let list = try await api.channels(id); return .envelope(list, meta: APIMeta(count: list.count)) }
+            return await run {
+                var list = try await api.channels(id)
+                if hideAddress {
+                    let host = try await api.camera(id).host
+                    list = list.map { $0.withoutAddress(host: host) }
+                }
+                return .envelope(list, meta: APIMeta(count: list.count))
+            }
 
         case 3 where s[0] == "cameras" && s[2] == "diagnostics" && method == "GET":
             // /v1/cameras/{id}/diagnostics

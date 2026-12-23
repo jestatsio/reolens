@@ -96,8 +96,9 @@ The full feature surface of Reolens. For a quick overview see the
 A clean, versioned `/v1` HTTP API — list cameras, pull snapshots, move
 PTZ, search recordings, watch a live MJPEG stream, and follow a live
 motion/AI event stream (SSE). Turn it on under **Settings → Advanced →
-Developer Mode → Local API**. It binds to your LAN only, is secured with
-a bearer token, is off by default, and adds no dependencies (no Reolens
+Developer Mode → Local API**. It stays on that Mac unless you open it to
+your LAN, is secured with bearer tokens (full access, or snapshot-only for
+AI agents), is off by default, and adds no dependencies (no Reolens
 server — it runs on your own Mac). Built for Home Assistant, Shortcuts,
 and scripts. Full contract in [docs/api/](api/README.md).
 

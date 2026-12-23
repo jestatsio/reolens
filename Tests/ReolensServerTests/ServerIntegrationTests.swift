@@ -58,6 +58,17 @@ struct PeerScopeTests {
     }
 }
 
+@Suite("Listener binding")
+struct ListenerBindingTests {
+    @Test("loopback scope binds 127.0.0.1 only; lan scope is not tied to an address")
+    func localEndpoint() {
+        let loopback = ReolensAPIServer.listenerParameters(for: ServerConfig(port: 8443, bindScope: .loopback))
+        #expect(loopback.requiredLocalEndpoint == .hostPort(host: .ipv4(.loopback), port: 8443))
+        let lan = ReolensAPIServer.listenerParameters(for: ServerConfig(port: 8443, bindScope: .lan))
+        #expect(lan.requiredLocalEndpoint == nil)
+    }
+}
+
 @Suite("Server end-to-end (loopback)")
 struct ServerSmokeTests {
 
@@ -119,5 +130,32 @@ struct ServerSmokeTests {
 
         let unauth = try await rawHTTP(port: port, "GET /v1/cameras HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         #expect(unauth.status == 401)
+    }
+
+    @Test("stop() ends live streams that are already open")
+    func stopEndsStreams() async throws {
+        let server = ReolensAPIServer(
+            api: FakeCameraAPI.oneCamera,
+            token: "secret",
+            config: ServerConfig(port: 0, bindScope: .loopback)
+        )
+        try await server.start()
+        let port = try #require(server.boundPort)
+        let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        connection.start(queue: .global())
+        defer { connection.cancel() }
+        try await connection.sendData(Data("GET /v1/cameras/CAM-1/channels/0/mjpeg HTTP/1.1\r\nAuthorization: Bearer secret\r\n\r\n".utf8))
+        _ = try await connection.receiveData(maxLength: 65_536)
+
+        server.stop()
+        let timedOut = OnceFlag()
+        let deadline = Task {
+            try await Task.sleep(for: .seconds(3))
+            _ = timedOut.set()
+            connection.cancel()
+        }
+        while let (_, isComplete) = try? await connection.receiveData(maxLength: 65_536), !isComplete {}
+        deadline.cancel()
+        #expect(timedOut.set(), "the stream outlived the server")
     }
 }

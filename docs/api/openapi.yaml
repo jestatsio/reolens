@@ -11,7 +11,7 @@ info:
 
 servers:
   - url: "http://localhost:8443/v1"
-    description: Default loopback binding (port configurable in the app).
+    description: Default binding, this Mac only (port configurable in the app).
 
 security:
   - bearerAuth: []
@@ -320,6 +320,11 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+      description: >
+        The full access token can call every operation. The snapshot-only
+        token can call getting health, cameras, one camera, its channels,
+        and a snapshot; anything else is a 403. Its responses omit `host`
+        and never put the device address in a name.
 
   parameters:
     CameraId:
@@ -336,6 +341,13 @@ components:
   responses:
     Unauthorized:
       description: Missing or invalid token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Forbidden:
+      description: >
+        The snapshot-only token can't call this. Applies to every operation
+        that token isn't allowed to use.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }

@@ -22,4 +22,10 @@ struct LocalAPITokenStoreTests {
             #expect(!a.contains(forbidden))
         }
     }
+
+    @Test("Keychain accounts are pinned: existing tokens survive, and the two never collide")
+    func keychainAccounts() {
+        #expect(LocalAPITokenStore.Kind.full.rawValue == "default")
+        #expect(LocalAPITokenStore.Kind.snapshotOnly.rawValue == "snapshot-only")
+    }
 }

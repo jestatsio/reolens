@@ -14,7 +14,7 @@ coexist fine — they just talk to your cameras through different paths.)
 
 | Piece | Role |
 |---|---|
-| Reolens for Mac, Local API on | Holds camera sessions + passwords; serves `/v1` on your LAN |
+| Reolens for Mac, Local API on | Holds camera sessions + passwords; serves `/v1` on that Mac, or your LAN |
 | `reolens-cli` | Sends requests with the API bearer token; prints JSON |
 | `reolens-cli mcp-server` | Same runtime as typed MCP tools over stdio |
 
@@ -25,13 +25,15 @@ holds is the Local API token, which you control and can regenerate.
 
 1. On your Mac: Reolens → Settings → Advanced → turn on **Developer
    Mode**, then enable the **Local HTTP API** in the section it
-   reveals. Copy the token shown there (you can copy it again any
-   time; Regenerate invalidates the old one).
+   reveals. Copy a token shown there (you can copy it again any
+   time; Regenerate invalidates the old one). For an AI agent that
+   only needs to look, copy the **snapshot-only token**: Reolens
+   refuses anything but listing cameras and taking snapshots.
 2. In your shell:
 
 ```bash
 export REOLENS_API_TOKEN=...            # the token you copied
-# Only if the Mac is another machine on your LAN:
+# Only if the Mac is another machine on your LAN ("This Mac only" off):
 export REOLENS_API_URL=http://192.168.1.20:8443
 reolens-cli health
 ```
@@ -122,9 +124,11 @@ Notes for agents and their operators:
 
 ## Security
 
-LAN-only by construction: the Local API binds loopback + RFC-1918,
-is off by default, and requires the bearer token on every route
-(including `/v1/health`). Prefer `REOLENS_API_TOKEN` over `--token`
+The Local API is off by default, listens on `127.0.0.1` unless you turn
+off **This Mac only** (then loopback + RFC-1918 peers), and requires a
+bearer token on every route (including `/v1/health`). Your MCP client's
+own permission prompts are a convenience; the snapshot-only token is a
+limit the app enforces. Prefer `REOLENS_API_TOKEN` over `--token`
 (argv shows in `ps`). CLI JSON can include LAN hostnames (already
 visible to any authenticated API consumer) — redact before sharing
 output, and protect snapshot files like camera footage.

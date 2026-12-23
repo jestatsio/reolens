@@ -16,8 +16,8 @@ consumers (Home Assistant, scripts, third-party apps) are both built on.
    firmware-shaped fields are mapped to clean resources before they reach a
    consumer. Detection categories use a normalized vocabulary (`person`,
    `pet`) — not Reolink's `people` / `dog_cat`.
-2. **Privacy-first, LAN-local.** The server is **inbound, LAN-bound, opt-in,
-   and off by default** — the user's own device, no cloud (AGENTS.md §5, same
+2. **Privacy-first, LAN-local.** The server is **inbound, never beyond your
+   LAN, opt-in, and off by default** — the user's own device, no cloud (AGENTS.md §5, same
    spirit as the Hub). Credentials never appear in responses by default.
 3. **Stable & versioned.** All routes live under `/v1`. Changes within `v1`
    are additive and backward-compatible (AGENTS.md §7); a breaking change mints
@@ -37,10 +37,24 @@ still proves the server is up):
 Authorization: Bearer <token>
 ```
 
-The token is generated in the app (Settings → Local API) and stored in
-the Keychain. It stays copyable there; Regenerate replaces it. It is
-compared in constant time. Requests from peers outside the loopback /
-RFC-1918 LAN are refused.
+Tokens are generated in the app (Settings → Local API) and stored in
+the Keychain. They stay copyable there; Regenerate replaces one without
+touching the other. They are compared in constant time.
+
+| Token | Can do |
+|---|---|
+| Full access | Everything in this contract |
+| Snapshot-only (0.11.0) | `GET` `/v1/health`, `/v1/cameras`, `/v1/cameras/{id}`, `/v1/cameras/{id}/channels`, and `…/channels/{ch}/snapshot` |
+
+The snapshot-only token gets a `403 forbidden` for everything else. Its
+responses leave out `host`, and a name that contains the device's address
+is replaced with the model or device kind (or dropped, for a channel).
+Give it to anything that only needs to look, such as an AI agent.
+
+**This Mac only** (0.11.0) binds the API to `127.0.0.1`, so the port is
+closed to the network. It is on by default, except on a Mac that was
+already running the API when it updated. With it off, the API listens on
+the LAN and refuses peers outside loopback / RFC-1918.
 
 ## Conventions
 

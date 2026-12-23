@@ -5,6 +5,25 @@ All notable changes to Reolens are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **A snapshot-only token for the Local API.** Settings → Local API now
+  has a second token that can list cameras and take snapshots, and
+  nothing else. It can't move or reboot a camera, change settings, open
+  recordings, or see a camera's network address. Made for AI agents.
+  Your current token is unchanged.
+- **"This Mac only" for the Local API.** Closes the port to your network
+  instead of refusing devices after they connect. On by default, except
+  on a Mac already running the API when it updates.
+
+### Fixed
+
+- **Turning off the Local API or regenerating a token now ends live
+  streams that are already open.** They used to keep running until the
+  other device disconnected.
+
 ## [0.10.1] — 2026-12-22
 
 ### Changed

@@ -73,6 +73,92 @@ struct GatewayAuthTests {
     }
 }
 
+@Suite("APIGateway — snapshot-only token")
+struct GatewaySnapshotTokenTests {
+    private static let address = "192.0.2.50"
+    private static let hub = CameraResource(
+        id: "HUB-1", displayName: address, kind: .hub, model: "Home Hub",
+        channelCount: 2, online: true, host: address
+    )
+    private let gateway = APIGateway(
+        api: FakeCameraAPI(cameraList: [hub], channelList: FakeCameraAPI.oneCamera.channelList),
+        token: "secret", snapshotToken: "snap"
+    )
+
+    @Test("allows health, cameras, one camera, channels, and snapshot", arguments: [
+        "/v1/health", "/v1/cameras", "/v1/cameras/HUB-1",
+        "/v1/cameras/HUB-1/channels", "/v1/cameras/HUB-1/channels/0/snapshot",
+    ])
+    func allowed(path: String) async {
+        #expect(responseOf(await gateway.handle(request("GET", path, token: "snap")))?.status == 200)
+    }
+
+    @Test("refuses everything else with 403, unknown routes included", arguments: [
+        ("GET", "/v1/events"),
+        ("GET", "/v1/cameras/HUB-1/diagnostics"),
+        ("POST", "/v1/cameras/HUB-1/reboot"),
+        ("POST", "/v1/cameras/HUB-1/channels/0/ptz"),
+        ("GET", "/v1/cameras/HUB-1/channels/0/stream"),
+        ("GET", "/v1/cameras/HUB-1/channels/0/mjpeg"),
+        ("GET", "/v1/cameras/HUB-1/channels/0/recordings"),
+        ("GET", "/v1/cameras/HUB-1/channels/0/recordings/clip.mp4/download"),
+        ("GET", "/v1/cameras/HUB-1/channels/0/settings"),
+        ("PATCH", "/v1/cameras/HUB-1/channels/0/settings"),
+        ("POST", "/v1/cameras/HUB-1/channels/0/snapshot"),
+        ("GET", "/v1/some-future-route"),
+    ])
+    func refused(method: String, path: String) async {
+        #expect(responseOf(await gateway.handle(request(method, path, token: "snap")))?.status == 403)
+    }
+
+    @Test("never returns the device address, even when it is the display name", arguments: ["/v1/cameras", "/v1/cameras/HUB-1"])
+    func hidesAddress(path: String) async throws {
+        let limited = try #require(responseOf(await gateway.handle(request("GET", path, token: "snap"))))
+        let text = String(decoding: limited.body, as: UTF8.self)
+        #expect(!text.contains(Self.address))
+        #expect(text.contains("Home Hub"))
+        // The full token still gets it (Home Assistant builds RTSP URLs from it).
+        let full = try #require(responseOf(await gateway.handle(request("GET", path))))
+        #expect(String(decoding: full.body, as: UTF8.self).contains(Self.address))
+    }
+
+    @Test("a channel named after the device address loses its name; others keep theirs")
+    func hidesAddressInChannelNames() async throws {
+        var fake = FakeCameraAPI(cameraList: [Self.hub])
+        fake.channelList = [ChannelResource(id: 0, name: Self.address, online: true), ChannelResource(id: 1, name: "Porch", online: true)]
+        let gateway = APIGateway(api: fake, token: "secret", snapshotToken: "snap")
+        let response = try #require(responseOf(await gateway.handle(request("GET", "/v1/cameras/HUB-1/channels", token: "snap"))))
+        let decoded = try jsonDecoder.decode(APIResponse<[ChannelResource]>.self, from: response.body)
+        #expect(decoded.data?.map(\.name) == [nil, "Porch"])
+    }
+
+    @Test("a missing full token locks out the snapshot token too (fail-closed)")
+    func nilFullToken() async {
+        let locked = APIGateway(api: FakeCameraAPI.oneCamera, token: nil, snapshotToken: "snap")
+        #expect(responseOf(await locked.handle(request("GET", "/v1/cameras", token: "snap")))?.status == 401)
+    }
+
+    @Test("a name that merely contains an address is replaced; ordinary names are kept")
+    func redactedNames() {
+        func name(_ displayName: String, model: String? = nil, host: String? = "cam.local") -> String {
+            CameraResource(id: "C", displayName: displayName, kind: .nvr, model: model, channelCount: 1, online: true, host: host)
+                .withoutAddress.displayName
+        }
+        #expect(name("Hub (198.51.100.9)") == "nvr")          // stale address, not the current host
+        #expect(name("CAM.local:80", model: "RLN8") == "RLN8")
+        #expect(name("Front Door 5") == "Front Door 5")
+        #expect(name("Porch", host: "") == "Porch")
+        #expect(name("Front Camera", host: "cam") == "Front Camera")
+    }
+
+    @Test("without a configured snapshot token, no second token is accepted")
+    func unsetSnapshotToken() async {
+        let gateway = APIGateway(api: FakeCameraAPI.oneCamera, token: "secret")
+        #expect(responseOf(await gateway.handle(request("GET", "/v1/cameras", token: "snap")))?.status == 401)
+        #expect(responseOf(await gateway.handle(request("GET", "/v1/cameras", token: "")))?.status == 401)
+    }
+}
+
 @Suite("APIGateway — routing")
 struct GatewayRoutingTests {
     let gateway = APIGateway(api: FakeCameraAPI.oneCamera, token: "secret")
