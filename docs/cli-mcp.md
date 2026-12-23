@@ -78,8 +78,12 @@ reolens-cli --output text cameras list                   # human rendering
 
 Rules worth knowing:
 
-- `--camera` takes an id from `cameras list` or the exact display
-  name. `--channel` defaults to 0.
+- `--camera` takes an id or exact display name from `cameras list`, or
+  the exact name of one camera on a hub or NVR (from `channels`). A
+  `--channel` that disagrees with that name is an error. With only the
+  hub named, `--channel` defaults to 0.
+- `cameras show`, `channels`, `diagnostics`, and `reboot` act on the
+  whole device, so they don't accept the name of a camera on a hub.
 - JSON is the default: `{"ok":true,"command":"…","data":…}` on stdout,
   errors as `{"ok":false,…,"error":{"code","message"}}` on stderr.
   Branch on `error.code`, not message text.
@@ -112,8 +116,14 @@ Notes for agents and their operators:
 
 - The server speaks JSON-RPC 2.0 over stdio; one process per host
   session. Reolens for Mac must be running with the Local API enabled.
+- Use the camera's own name (`"camera": "Front Door"`), on a hub or NVR
+  too. That name is then what your client's approval prompt shows.
+- With only a hub or NVR named, tools that need one camera return an
+  error listing the names. They never fall back to channel 0.
 - Snapshots return MCP image content — they are personal data; treat
-  transcripts accordingly.
+  transcripts accordingly. They are at most 1920 pixels on the longest
+  side; pass `"fullSize": true` for the original. The CLI's `snapshot`
+  always saves the original.
 - `camera_reboot` requires `"confirm": true`.
 - Tool errors carry only the API's sanitized `code`/`message` — never
   hosts in raw transport text, never credentials.

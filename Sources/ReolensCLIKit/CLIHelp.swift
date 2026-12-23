@@ -20,6 +20,8 @@ public enum CLIHelp {
       reolens-cli [--api-url URL] [--token TOKEN] [--output json|text]
                   [--camera <id-or-name>] [--channel N] <command> [options]
 
+    On a hub or NVR, --camera also takes the name of one of its cameras.
+
     Environment:
       REOLENS_API_URL    API root (default http://127.0.0.1:8443)
       REOLENS_API_TOKEN  Bearer token (preferred over --token)

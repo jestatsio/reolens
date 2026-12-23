@@ -5,6 +5,26 @@ All notable changes to Reolens are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Use a camera's own name on a hub or NVR.** `--camera "Front Door"`
+  and the MCP `camera` argument now find the right channel, so an AI
+  agent's approval prompt shows the camera's name instead of an id and a
+  number. A channel number that disagrees with the name is an error.
+- **`fullSize` for the MCP `camera_snapshot` tool.**
+
+### Changed
+
+- **MCP snapshots are at most 1920 pixels on the longest side** unless
+  `fullSize` is true. Snapshots saved with the CLI stay full size.
+- **MCP tools no longer guess a camera.** Naming only a hub or NVR used
+  to mean channel 0; it now returns an error listing its cameras. The
+  CLI still defaults to channel 0.
+- **`reolens-cli events` exits 1 if the stream ends before any event.** It
+  used to exit 0, which hid a refused stream.
+
 ## [0.10.1] — 2026-12-22
 
 ### Changed

@@ -18,7 +18,8 @@ final class FakeAPI: CameraAPI, @unchecked Sendable {
         guard let cam = cams.first(where: { $0.id == id }) else { throw APIError.cameraNotFound(id) }
         return cam
     }
-    func channels(_ id: CameraID) async throws -> [ChannelResource] { try gate(); return [ChannelResource(id: 0, online: true)] }
+    var hubChannels: [CameraID: [ChannelResource]] = [:]
+    func channels(_ id: CameraID) async throws -> [ChannelResource] { try gate(); return hubChannels[id] ?? [ChannelResource(id: 0, online: true)] }
     func snapshot(_ id: CameraID, channel: Int) async throws -> ImagePayload { try gate(); return ImagePayload(bytes: Data([1, 2, 3])) }
     func streamRef(_ id: CameraID, channel: Int, quality: StreamQuality) async throws -> StreamRef { try gate(); return StreamRef(quality: quality) }
     func ptz(_ id: CameraID, channel: Int, _ command: PTZCommand) async throws {
@@ -184,6 +185,29 @@ struct CLIRunnerTests {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    @Test("--camera takes the name of a camera on a hub; naming the hub still means channel 0")
+    func hubCameraNames() async {
+        let fake = FakeAPI()
+        fake.cams.append(CameraResource(id: "HUB-1", displayName: "Hub", kind: .hub, channelCount: 2, online: true))
+        fake.hubChannels["HUB-1"] = [ChannelResource(id: 4, name: "Porch", online: true), ChannelResource(id: 7, name: "Garage", online: true)]
+        fake.eventList = [4, 7].map { EventResource(id: "E\($0)", cameraID: "HUB-1", channel: $0, kind: .ai, timestamp: Date(timeIntervalSince1970: 0)) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("reolens-cli-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        func run(_ command: CLICommand, camera: String, channel: Int? = nil) async -> CLIOutcome {
+            var camConfig = config
+            camConfig.camera = camera
+            camConfig.channel = channel ?? 0
+            camConfig.channelExplicit = channel != nil
+            return await CLIRunner().run(command, config: camConfig, api: fake)
+        }
+        #expect(await run(.snapshot(file: file.path), camera: "porch").stdout.contains(#""channel":4"#))
+        #expect(await run(.snapshot(file: file.path), camera: "Hub").stdout.contains(#""channel":0"#))
+        #expect(await run(.snapshot(file: file.path), camera: "Porch", channel: 7).exitCode == CLIExit.apiError)
+        #expect(await run(.reboot, camera: "Porch").exitCode == CLIExit.apiError)
+        let events = await run(.events(maxEvents: nil, detections: nil), camera: "Garage").stdout
+        #expect(events.contains("E7") && !events.contains("E4"))
+    }
+
     @Test("timed ptz jog moves then stops")
     func ptzJog() async {
         let fake = FakeAPI()
@@ -214,6 +238,13 @@ extension CLIRunnerTests {
         let outcome = await CLIRunner().run(.events(maxEvents: 1, detections: nil), config: config, api: fake)
         #expect(outcome.exitCode == 3)
         #expect(outcome.stderr.contains("unreachable"))
+    }
+
+    @Test("an event stream that ends before any event is an error (a refused one ends at once)")
+    func eventsRefused() async {
+        let outcome = await CLIRunner().run(.events(maxEvents: nil, detections: nil), config: config, api: FakeAPI())
+        #expect(outcome.exitCode == CLIExit.apiError)
+        #expect(outcome.stderr.contains("stream_ended"))
     }
 
     @Test("events with a bad token exit 1 instead of silent success")
