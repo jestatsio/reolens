@@ -115,6 +115,22 @@ public final class AppPreferences {
         }
     }
 
+    /// 0.11.0 — keep the Local API on this Mac (`127.0.0.1`) instead of the
+    /// LAN. On by default, except on a Mac that already ran the API before
+    /// this setting existed: other devices there may depend on it.
+    public var localAPIThisMacOnly: Bool {
+        didSet {
+            defaults.set(localAPIThisMacOnly, forKey: Self.localAPIThisMacOnlyKey)
+        }
+    }
+
+    /// 0.11.0 — let the snapshot-only token search and download recordings.
+    public var localAPISnapshotTokenRecordings: Bool {
+        didSet {
+            defaults.set(localAPISnapshotTokenRecordings, forKey: Self.localAPISnapshotTokenRecordingsKey)
+        }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.developerMode = defaults.bool(forKey: Self.developerModeKey)
@@ -127,6 +143,12 @@ public final class AppPreferences {
         self.runLocalAPI = defaults.bool(forKey: Self.runLocalAPIKey)
         let storedPort = defaults.integer(forKey: Self.localAPIPortKey)
         self.localAPIPort = storedPort == 0 ? 8443 : storedPort
+        if defaults.object(forKey: Self.localAPIThisMacOnlyKey) == nil {
+            // Saved right away, so turning the API on later can't change it.
+            defaults.set(!defaults.bool(forKey: Self.runLocalAPIKey), forKey: Self.localAPIThisMacOnlyKey)
+        }
+        self.localAPIThisMacOnly = defaults.bool(forKey: Self.localAPIThisMacOnlyKey)
+        self.localAPISnapshotTokenRecordings = defaults.bool(forKey: Self.localAPISnapshotTokenRecordingsKey)
     }
 
     // MARK: - Keys
@@ -141,6 +163,10 @@ public final class AppPreferences {
     /// Public so the macOS Settings "Local API" toggle can bind via `@AppStorage`.
     public static let runLocalAPIKey = "com.reolens.runLocalAPI"
     public static let localAPIPortKey = "com.reolens.localAPIPort"
+    /// Public so the macOS Settings "This Mac only" toggle can bind via `@AppStorage`.
+    public static let localAPIThisMacOnlyKey = "com.reolens.localAPIThisMacOnly"
+    /// Public so the macOS Settings "Also allow recordings" toggle can bind via `@AppStorage`.
+    public static let localAPISnapshotTokenRecordingsKey = "com.reolens.localAPISnapshotTokenRecordings"
 
     // MARK: - Non-isolated peeks
 

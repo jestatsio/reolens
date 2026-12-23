@@ -1,39 +1,47 @@
 import Foundation
 import Security
 
-/// Device-local storage + generation for the Local API bearer token.
+/// Device-local storage + generation for the Local API bearer tokens.
 ///
-/// The token is a credential (AGENTS.md §4), so it lives in the Keychain and
+/// A token is a credential (AGENTS.md §4), so it lives in the Keychain and
 /// is **never** synced (`kSecAttrSynchronizable: false`) — each Mac that runs
-/// the API has its own token. It's shown to the user once when generated and
-/// can be regenerated, which invalidates the old one on the next server start.
+/// the API has its own. Either can be regenerated without touching the other,
+/// which invalidates the old one on the next server start.
 ///
 /// Kept separate from the per-camera password store (`Keychain`, keyed by
-/// camera UUID): this is a single, app-scoped secret under its own service.
+/// camera UUID): these are app-scoped secrets under their own service.
 public enum LocalAPITokenStore {
     private static let service = "com.reolens.localAPIToken"
-    private static let account = "default"
+
+    /// Which token. The raw value is the Keychain account name, so changing one
+    /// would silently revoke tokens already in use.
+    public enum Kind: String, Sendable {
+        /// Everything the API can do.
+        case full = "default"
+        /// Health, camera and channel lists, and snapshots only.
+        case snapshotOnly = "snapshot-only"
+    }
 
     /// The current token, or nil if none has been generated yet.
-    public static func current() -> String? { read() }
+    public static func current(_ kind: Kind = .full) -> String? { read(kind) }
 
     /// Generate, persist, and return a fresh token, replacing any existing one.
     @discardableResult
-    public static func regenerate() -> String? {
+    public static func regenerate(_ kind: Kind = .full) -> String? {
         let token = generateToken()
-        return write(token) ? token : nil
+        return write(token, kind) ? token : nil
     }
 
     /// Return the existing token, generating one on first use.
     @discardableResult
-    public static func ensure() -> String? {
-        if let existing = read() { return existing }
-        return regenerate()
+    public static func ensure(_ kind: Kind = .full) -> String? {
+        if let existing = read(kind) { return existing }
+        return regenerate(kind)
     }
 
     /// Remove the stored token.
-    public static func clear() {
-        SecItemDelete(baseQuery() as CFDictionary)
+    public static func clear(_ kind: Kind = .full) {
+        SecItemDelete(baseQuery(kind) as CFDictionary)
     }
 
     /// 32 bytes of CSPRNG entropy, URL-safe base64 (no padding). Pure — safe
@@ -54,26 +62,26 @@ public enum LocalAPITokenStore {
 
     // MARK: - Keychain I/O
 
-    private static func baseQuery() -> [String: Any] {
+    private static func baseQuery(_ kind: Kind) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: kind.rawValue,
         ]
     }
 
-    private static func write(_ token: String) -> Bool {
+    private static func write(_ token: String, _ kind: Kind) -> Bool {
         guard let data = token.data(using: .utf8) else { return false }
-        clear()
-        var attrs = baseQuery()
+        clear(kind)
+        var attrs = baseQuery(kind)
         attrs[kSecAttrSynchronizable as String] = kCFBooleanFalse
         attrs[kSecValueData as String] = data
         attrs[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
         return SecItemAdd(attrs as CFDictionary, nil) == errSecSuccess
     }
 
-    private static func read() -> String? {
-        var query = baseQuery()
+    private static func read(_ kind: Kind) -> String? {
+        var query = baseQuery(kind)
         // Match only the device-local (non-synced) item we write — never an
         // iCloud-synced one (security review M3).
         query[kSecAttrSynchronizable as String] = kCFBooleanFalse

@@ -96,8 +96,9 @@ The full feature surface of Reolens. For a quick overview see the
 A clean, versioned `/v1` HTTP API — list cameras, pull snapshots, move
 PTZ, search recordings, watch a live MJPEG stream, and follow a live
 motion/AI event stream (SSE). Turn it on under **Settings → Advanced →
-Developer Mode → Local API**. It binds to your LAN only, is secured with
-a bearer token, is off by default, and adds no dependencies (no Reolens
+Developer Mode → Local API**. It stays on that Mac unless you open it to
+your LAN, is secured with bearer tokens (full access, or snapshot-only for
+AI agents), is off by default, and adds no dependencies (no Reolens
 server — it runs on your own Mac). Built for Home Assistant, Shortcuts,
 and scripts. Full contract in [docs/api/](api/README.md).
 
@@ -105,11 +106,11 @@ and scripts. Full contract in [docs/api/](api/README.md).
 
 - **`reolens-cli`** (0.10.0) — a native terminal client for the same
   contract: list cameras, save snapshots, timed PTZ jogs, recording
-  search, settings, reboot, a fleet-wide `doctor`, and a live event
+  search and download, settings, reboot, a fleet-wide `doctor`, and a live event
   follow mode. JSON envelopes by default, `--output text` for humans,
   scriptable exit codes. Ships as a universal binary on each GitHub
   Release; talks only to your Mac's Local API with its bearer token.
 - **MCP server** — `reolens-cli mcp-server` exposes typed tools
-  (`cameras_list`, `camera_snapshot`, `camera_ptz`, …) over stdio so
+  (`cameras_list`, `camera_snapshot`, `recordings_search`, …) over stdio so
   Claude Code, Codex, Cursor, and other MCP clients can drive your
   cameras in plain language. Setup in [cli-mcp.md](cli-mcp.md).

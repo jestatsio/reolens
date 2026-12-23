@@ -5,6 +5,54 @@ All notable changes to Reolens are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **A snapshot-only token for the Local API.** Settings → Local API now
+  has a second token that can list cameras and take snapshots, and
+  nothing else. It can't move or reboot a camera, change settings, or
+  see a camera's network address. Made for AI agents. Your current token
+  is unchanged.
+- **"Also allow recordings" for the snapshot-only token.** Off by
+  default. Lets that token search and download recordings, and still
+  nothing else.
+- **Recordings over MCP.** `recordings_search` searches every camera at
+  once, `camera_recording_frames` returns up to 8 stills from a clip, and
+  `camera_recording_download` saves the clip as an MP4 in
+  `~/Downloads/Reolens`. It never replaces a file.
+- **"This Mac only" for the Local API.** Closes the port to your network
+  instead of refusing devices after they connect. On by default, except
+  on a Mac already running the API when it updates.
+- **Use a camera's own name on a hub or NVR.** `--camera "Front Door"`
+  and the MCP `camera` argument now find the right channel, so an AI
+  agent's approval prompt shows the camera's name instead of an id and a
+  number. A channel number that disagrees with the name is an error.
+- **`fullSize` for the MCP `camera_snapshot` tool.**
+
+### Fixed
+
+- **Turning off the Local API or regenerating a token now ends live
+  streams that are already open.** They used to keep running until the
+  other device disconnected.
+- **Searching recordings across midnight.** The API now asks the camera
+  for one day at a time, the way the app does.
+
+### Changed
+
+- **Downloading a recording now gives you the recording.** The Local API
+  returns the MP4 and `reolens-cli recordings download` saves it in
+  `~/Downloads/Reolens`; both used to return only a description. A clip
+  has to be listed by a search of the same camera first, and one search
+  covers at most 31 days.
+- **MCP snapshots are at most 1920 pixels on the longest side** unless
+  `fullSize` is true. Snapshots saved with the CLI stay full size.
+- **MCP tools no longer guess a camera.** Naming only a hub or NVR used
+  to mean channel 0; it now returns an error listing its cameras. The
+  CLI still defaults to channel 0.
+- **`reolens-cli events` exits 1 if the stream ends before any event.** It
+  used to exit 0, which hid a refused stream.
+
 ## [0.10.1] — 2026-12-22
 
 ### Changed

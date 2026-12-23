@@ -11,7 +11,7 @@ info:
 
 servers:
   - url: "http://localhost:8443/v1"
-    description: Default loopback binding (port configurable in the app).
+    description: Default binding, this Mac only (port configurable in the app).
 
 security:
   - bearerAuth: []
@@ -225,6 +225,7 @@ paths:
     get:
       tags: [recordings]
       summary: Search recordings
+      description: The window can be at most 31 days.
       responses:
         "200":
           description: OK
@@ -247,14 +248,19 @@ paths:
     get:
       tags: [recordings]
       summary: Download a recording clip
+      description: >
+        `rid` is a recording's `id`, percent-encoded. It must have been
+        returned by a search of this same camera and channel since the API
+        started; anything else is a 404.
       responses:
         "200":
           description: Clip bytes
           content:
             video/mp4:
               schema: { type: string, format: binary }
-        "302": { description: Redirect to a download URL }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/Upstream" }
 
   /cameras/{id}/channels/{ch}/settings:
     parameters:
@@ -320,6 +326,12 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+      description: >
+        The full access token can call every operation. The snapshot-only
+        token can call getting health, cameras, one camera, its channels,
+        and a snapshot, plus searching and downloading recordings when the
+        user has turned on "Also allow recordings"; anything else is a 403.
+        Its responses omit `host` and never put the device address in a name.
 
   parameters:
     CameraId:
@@ -336,6 +348,13 @@ components:
   responses:
     Unauthorized:
       description: Missing or invalid token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Forbidden:
+      description: >
+        The snapshot-only token can't call this. Applies to every operation
+        that token isn't allowed to use.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }

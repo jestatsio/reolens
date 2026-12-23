@@ -16,8 +16,8 @@ consumers (Home Assistant, scripts, third-party apps) are both built on.
    firmware-shaped fields are mapped to clean resources before they reach a
    consumer. Detection categories use a normalized vocabulary (`person`,
    `pet`) — not Reolink's `people` / `dog_cat`.
-2. **Privacy-first, LAN-local.** The server is **inbound, LAN-bound, opt-in,
-   and off by default** — the user's own device, no cloud (AGENTS.md §5, same
+2. **Privacy-first, LAN-local.** The server is **inbound, never beyond your
+   LAN, opt-in, and off by default** — the user's own device, no cloud (AGENTS.md §5, same
    spirit as the Hub). Credentials never appear in responses by default.
 3. **Stable & versioned.** All routes live under `/v1`. Changes within `v1`
    are additive and backward-compatible (AGENTS.md §7); a breaking change mints
@@ -37,16 +37,31 @@ still proves the server is up):
 Authorization: Bearer <token>
 ```
 
-The token is generated in the app (Settings → Local API) and stored in
-the Keychain. It stays copyable there; Regenerate replaces it. It is
-compared in constant time. Requests from peers outside the loopback /
-RFC-1918 LAN are refused.
+Tokens are generated in the app (Settings → Local API) and stored in
+the Keychain. They stay copyable there; Regenerate replaces one without
+touching the other. They are compared in constant time.
+
+| Token | Can do |
+|---|---|
+| Full access | Everything in this contract |
+| Snapshot-only (0.11.0) | `GET` `/v1/health`, `/v1/cameras`, `/v1/cameras/{id}`, `/v1/cameras/{id}/channels`, and `…/channels/{ch}/snapshot` |
+| Snapshot-only, with **Also allow recordings** on | The same, plus `GET` `…/channels/{ch}/recordings` and `…/recordings/{rid}/download` |
+
+The snapshot-only token gets a `403 forbidden` for everything else. Its
+responses leave out `host`, and a name that contains the device's address
+is replaced with the model or device kind (or dropped, for a channel).
+Give it to anything that only needs to look, such as an AI agent.
+
+**This Mac only** (0.11.0) binds the API to `127.0.0.1`, so the port is
+closed to the network. It is on by default, except on a Mac that was
+already running the API when it updated. With it off, the API listens on
+the LAN and refuses peers outside loopback / RFC-1918.
 
 ## Conventions
 
 - **Envelope.** JSON resource endpoints return `{ "data": …, "meta": … }` on
   success and `{ "error": { "code", "message", "status" } }` on failure.
-  Binary endpoints (snapshot) and the SSE event stream are exceptions — they
+  Binary endpoints (snapshot, recording download) and the SSE event stream are exceptions — they
   emit raw bytes / bare event JSON.
 - **Errors.** Branch on the stable `error.code` (e.g. `camera_not_found`), not
   on `message` text. `message` never contains credentials or URLs with auth.
@@ -68,8 +83,8 @@ RFC-1918 LAN are refused.
 | `GET /v1/cameras/{id}/channels/{ch}/stream` | Stream references (mjpeg/rtsp/hls) |
 | `GET /v1/cameras/{id}/channels/{ch}/mjpeg` | Live MJPEG video (multipart) |
 | `POST /v1/cameras/{id}/channels/{ch}/ptz` | Pan/tilt/zoom |
-| `GET /v1/cameras/{id}/channels/{ch}/recordings` | Search recordings |
-| `GET /v1/cameras/{id}/channels/{ch}/recordings/{rid}/download` | Download a clip |
+| `GET /v1/cameras/{id}/channels/{ch}/recordings` | Search recordings, at most 31 days at a time |
+| `GET /v1/cameras/{id}/channels/{ch}/recordings/{rid}/download` | Download a clip as MP4. Percent-encode `rid`, and list the clip with a search of the same camera first |
 | `GET /v1/cameras/{id}/channels/{ch}/settings` | Read channel settings |
 | `PATCH /v1/cameras/{id}/channels/{ch}/settings` | Partial settings update |
 | `GET /v1/events` | Live motion/AI events (SSE) |
@@ -119,5 +134,5 @@ Shipping since 0.9.0 (macOS, opt-in): the in-process adapter (`LiveCameraAPI`),
 the HTTP facade (`ReolensServer`), and the Settings → Local API toggle.
 0.10.0 adds first-party consumers of this contract — the `reolens-cli`
 command-line tool and MCP server ([docs/cli-mcp.md](../cli-mcp.md)) — with no
-wire changes. HLS streaming, a server-side recording byte-relay, two-way
-audio, and the end-to-end-encrypted relay transport are later phases.
+wire changes. 0.11.0 returns recording clips as bytes. HLS streaming,
+two-way audio, and the end-to-end-encrypted relay transport are later phases.

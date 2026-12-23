@@ -20,23 +20,31 @@ public final class ReolensAPIServer: @unchecked Sendable {
     private let config: ServerConfig
     private let queue = DispatchQueue(label: "com.reolens.server.http", attributes: .concurrent)
     private var listener: NWListener?
+    private let lock = NSLock()
+    /// Open connections, guarded by `lock`, so `stop()` can end live streams.
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
 
-    public init(api: any CameraAPI, token: String?, config: ServerConfig = ServerConfig()) {
+    public init(
+        api: any CameraAPI, token: String?, snapshotToken: String? = nil,
+        snapshotTokenReadsRecordings: Bool = false, config: ServerConfig = ServerConfig()
+    ) {
         self.config = config
         // The facade owns its externally-visible base URL (used to fill MJPEG
         // stream references the adapter can't know).
         let base = "http://localhost:\(config.port)"
-        self.gateway = APIGateway(api: api, token: token, publicBaseURL: base)
+        self.gateway = APIGateway(
+            api: api, token: token, snapshotToken: snapshotToken,
+            snapshotTokenReadsRecordings: snapshotTokenReadsRecordings, publicBaseURL: base
+        )
     }
 
     /// Start listening. Resolves when the listener is ready (or throws on bind
     /// failure). Pass `ServerConfig(port: 0)` for an OS-assigned port (tests).
     public func start() async throws {
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
+        let params = Self.listenerParameters(for: config)
 
         let listener: NWListener
-        if config.port == 0 {
+        if config.port == 0 || params.requiredLocalEndpoint != nil {
             listener = try NWListener(using: params)
         } else {
             listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: config.port)!)
@@ -64,9 +72,26 @@ public final class ReolensAPIServer: @unchecked Sendable {
         }
     }
 
+    /// Loopback scope binds `127.0.0.1` itself, so the port is closed to the
+    /// network rather than open and refusing peers.
+    static func listenerParameters(for config: ServerConfig) -> NWParameters {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        if config.bindScope == .loopback {
+            params.requiredLocalEndpoint = .hostPort(
+                host: .ipv4(.loopback),
+                port: NWEndpoint.Port(rawValue: config.port) ?? .any
+            )
+        }
+        return params
+    }
+
+    /// Stop listening and end open connections. Live streams would otherwise
+    /// outlast a revoked token or a switch to loopback.
     public func stop() {
         listener?.cancel()
         listener = nil
+        lock.withLock { connections.values.forEach { $0.cancel() } }
     }
 
     /// The port actually bound (resolves an OS-assigned port). nil before ready.
@@ -80,11 +105,14 @@ public final class ReolensAPIServer: @unchecked Sendable {
             connection.cancel()
             return
         }
+        let id = ObjectIdentifier(connection)
+        lock.withLock { connections[id] = connection }
         connection.start(queue: queue)
         let box = ConnectionBox(connection: connection)
         let gateway = self.gateway
         Task {
             await Self.serve(box.connection, gateway: gateway)
+            _ = self.lock.withLock { self.connections.removeValue(forKey: id) }
         }
     }
 
@@ -94,7 +122,13 @@ public final class ReolensAPIServer: @unchecked Sendable {
             guard let request = try await readRequest(connection) else { return }
             switch await gateway.handle(request) {
             case .response(let response):
-                try await connection.sendData(response.serialized())
+                try await connection.sendData(response.serializedHead())
+                // In pieces, so a clip mapped from disk never sits in memory whole.
+                var rest = response.body[...]
+                while !rest.isEmpty {
+                    try await connection.sendData(Data(rest.prefix(maxBodyBytes)))
+                    rest = rest.dropFirst(maxBodyBytes)
+                }
             case .events(let stream):
                 try await streamEvents(connection, stream: stream)
             case .mjpeg(let stream):

@@ -56,7 +56,7 @@ struct GatewayTransport: HTTPTransport {
             .queryItems?
             .reduce(into: [String: String]()) { $0[$1.name] = $1.value ?? "" } ?? [:]
         let headers = Dictionary(uniqueKeysWithValues: request.headers.map { ($0.key.lowercased(), $0.value) })
-        return HTTPRequest(method: request.method, path: request.url.path, query: query, headers: headers, body: request.body)
+        return HTTPRequest(method: request.method, path: request.url.path(percentEncoded: true), query: query, headers: headers, body: request.body)
     }
 }
 
@@ -80,8 +80,9 @@ private struct IntegrationFake: CameraAPI {
     func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage {
         RecordingPage(items: [RecordingResource(id: "REC-1", start: query.from, end: query.to, triggers: query.types ?? [])], nextCursor: "next-1")
     }
-    func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef {
-        DownloadRef(url: URL(string: "http://camera.invalid/secret-token"), contentType: "video/mp4", sizeBytes: 10)
+    func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
+        guard recording != "missing" else { throw APIError.notFound("No such clip") }
+        try Data("\(id)|\(channel)|\(recording)|".utf8 + [UInt8](repeating: 7, count: 3_000_000)).write(to: destination)
     }
     func settings(_ id: CameraID, channel: Int) async throws -> ChannelSettings { ChannelSettings(name: "Cam") }
     func updateSettings(_ id: CameraID, channel: Int, _ patch: ChannelSettingsPatch) async throws -> ChannelSettings {
@@ -145,11 +146,45 @@ struct ClientGatewayIntegrationTests {
         #expect(page.nextCursor == "next-1")
     }
 
-    @Test("download references never carry the upstream URL through the gateway")
-    func downloadRedaction() async throws {
-        let ref = try await client().recordingDownload("CAM-1", "REC-1")
-        #expect(ref.url == nil)
-        #expect(ref.sizeBytes == 10)
+    /// Ids seen on real devices are file paths; none may be mangled on the way.
+    @Test("a clip arrives whole over a real connection, whatever its id looks like", arguments: [
+        "RecS04.mp4", "/mnt/sda/Mp4Record/2026-05-14/Rec S04.mp4", "a%2Fb?c#d&e+f/../g.mp4",
+    ])
+    func download(recording: String) async throws {
+        let server = ReolensAPIServer(api: IntegrationFake(), token: "tok", config: ServerConfig(port: 0, bindScope: .loopback))
+        try await server.start()
+        defer { server.stop() }
+        let port = try #require(server.boundPort)
+        let api = RemoteCameraAPI(baseURL: URL(string: "http://127.0.0.1:\(port)/")!, token: "tok")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await api.recordingDownload("CAM-1", channel: 4, recording, to: file)
+        let data = try Data(contentsOf: file)
+        let prefix = Data("CAM-1|4|\(recording)|".utf8)
+        #expect(data.starts(with: prefix))
+        #expect(data.count == prefix.count + 3_000_000)
+
+        // A refusal is the gateway's own error, and leaves nothing on disk.
+        let refused = file.appendingPathExtension("refused")
+        await #expect(throws: APIError.notFound("No such clip")) {
+            try await api.recordingDownload("CAM-1", channel: 4, "missing", to: refused)
+        }
+        #expect(!FileManager.default.fileExists(atPath: refused.path))
+    }
+
+    @Test("an app too old to send clips says so instead of saving its JSON answer as a video")
+    func downloadFromOldApp() async throws {
+        let stub = StubTransport()
+        stub.handler = { _ in ClientResponse(status: 200, headers: ["content-type": "application/json"], body: Data(#"{"data":{}}"#.utf8)) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        let api = RemoteCameraAPI(baseURL: URL(string: "http://127.0.0.1:8443")!, token: "tok", transport: stub)
+        do {
+            try await api.recordingDownload("CAM-1", channel: 0, "clip", to: file)
+            Issue.record("expected an error")
+        } catch let error as APIError {
+            #expect(error.code == "app_update_required")
+        }
+        #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test("settings PATCH and PTZ 202 agree end to end")
