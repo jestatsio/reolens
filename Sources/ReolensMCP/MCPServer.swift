@@ -171,25 +171,26 @@ extension MCPServer {
             let camera = try await resolve(arguments)
             return [Self.textContent(Self.encodeDTO(try await api.diagnostics(camera.id)))]
         case "camera_snapshot":
-            let camera = try await resolve(arguments)
-            let image = try await api.snapshot(camera.id, channel: channel(arguments))
+            let target = try await target(arguments)
+            let image = try await api.snapshot(target.id, channel: target.channel)
+            let smaller = arguments["fullSize"]?.boolValue == true ? nil : downscaledJPEG(image.bytes, maxPixels: snapshotMaxPixels)
             return [[
                 "type": "image",
-                "data": .string(image.bytes.base64EncodedString()),
-                "mimeType": .string(image.contentType),
+                "data": .string((smaller ?? image.bytes).base64EncodedString()),
+                "mimeType": .string(smaller == nil ? image.contentType : "image/jpeg"),
             ]]
         case "camera_stream":
-            let camera = try await resolve(arguments)
+            let target = try await target(arguments)
             let quality = try streamQuality(arguments)
-            let ref = try await api.streamRef(camera.id, channel: channel(arguments), quality: quality)
+            let ref = try await api.streamRef(target.id, channel: target.channel, quality: quality)
             return [Self.textContent(Self.encodeDTO(ref))]
         case "camera_ptz":
-            let camera = try await resolve(arguments)
+            let target = try await target(arguments)
             let command = try ptzCommand(arguments)
-            try await api.ptz(camera.id, channel: channel(arguments), command)
+            try await api.ptz(target.id, channel: target.channel, command)
             if let durationMs = arguments["durationMs"]?.intValue, durationMs > 0, command.op != .stop {
                 try await Task.sleep(for: .milliseconds(Int64(durationMs)))
-                try await api.ptz(camera.id, channel: channel(arguments), PTZCommand(op: .stop))
+                try await api.ptz(target.id, channel: target.channel, PTZCommand(op: .stop))
                 return [Self.textContent(#"{"accepted":true,"stopped":true}"#)]
             }
             return [Self.textContent(#"{"accepted":true}"#)]
@@ -201,24 +202,24 @@ extension MCPServer {
             try await api.reboot(camera.id)
             return [Self.textContent(#"{"accepted":true}"#)]
         case "camera_recordings":
-            let camera = try await resolve(arguments)
+            let target = try await target(arguments)
             let query = try recordingQuery(arguments)
-            let page = try await api.recordings(camera.id, channel: channel(arguments), query)
+            let page = try await api.recordings(target.id, channel: target.channel, query)
             return [Self.textContent(Self.encodeDTO(page))]
         case "camera_recording_download":
-            let camera = try await resolve(arguments)
+            let camera = try await api.resolveTarget(selector(arguments), channel: nil).camera
             guard let recording = arguments["recording"]?.stringValue, !recording.isEmpty else {
                 throw MCPToolFailure.invalid("recording id is required")
             }
             let ref = try await api.recordingDownload(camera.id, recording)
             return [Self.textContent(Self.encodeDTO(ref))]
         case "camera_settings_get":
-            let camera = try await resolve(arguments)
-            return [Self.textContent(Self.encodeDTO(try await api.settings(camera.id, channel: channel(arguments))))]
+            let target = try await target(arguments)
+            return [Self.textContent(Self.encodeDTO(try await api.settings(target.id, channel: target.channel)))]
         case "camera_settings_update":
-            let camera = try await resolve(arguments)
+            let target = try await target(arguments)
             let patch = settingsPatch(arguments)
-            let result = try await api.updateSettings(camera.id, channel: channel(arguments), patch)
+            let result = try await api.updateSettings(target.id, channel: target.channel, patch)
             return [Self.textContent(Self.encodeDTO(result))]
         default:
             throw MCPToolFailure.invalid("Unknown tool: \(name)")
@@ -227,15 +228,29 @@ extension MCPServer {
 
     // MARK: Argument helpers
 
-    private func resolve(_ arguments: [String: JSONValue]) async throws -> CameraResource {
+    private func selector(_ arguments: [String: JSONValue]) throws -> String {
         guard let selector = arguments["camera"]?.stringValue, !selector.isEmpty else {
-            throw MCPToolFailure.invalid("camera (id or exact display name) is required")
+            throw MCPToolFailure.invalid("camera (exact name or device id) is required")
         }
-        return try await api.resolveCamera(selector)
+        return selector
     }
 
-    private func channel(_ arguments: [String: JSONValue]) -> Int {
-        arguments["channel"]?.intValue ?? 0
+    /// The device, for tools that act on all of it. Doesn't accept the name of
+    /// a camera on a hub, so rebooting one can't take the whole hub down.
+    private func resolve(_ arguments: [String: JSONValue]) async throws -> CameraResource {
+        try await api.resolveCamera(selector(arguments))
+    }
+
+    /// The one camera a channel tool acts on. Never guesses: a device with
+    /// several cameras needs a camera name or a channel.
+    private func target(_ arguments: [String: JSONValue]) async throws -> (id: CameraID, channel: Int) {
+        let found = try await api.resolveTarget(selector(arguments), channel: arguments["channel"]?.intValue)
+        if let channel = found.channel { return (found.camera.id, channel) }
+        if found.camera.isSingleCamera { return (found.camera.id, 0) }
+        let channels = try await api.channels(found.camera.id)
+        guard channels.count > 1 else { return (found.camera.id, channels.first?.id ?? 0) }
+        let choices = channels.map { "\($0.name ?? "unnamed") (\($0.id))" }.joined(separator: ", ")
+        throw MCPToolFailure.invalid("This device has \(channels.count) cameras. Use one of these names as camera, or its number as channel: \(choices)")
     }
 
     private func streamQuality(_ arguments: [String: JSONValue]) throws -> StreamQuality {

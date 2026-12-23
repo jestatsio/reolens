@@ -24,11 +24,15 @@ public enum MCPTools {
 
     private static let cameraProp: JSONValue = [
         "type": "string",
-        "description": "Camera id or exact display name (see cameras_list).",
+        "description": "The camera's exact name, such as \"Front Door\". Works for a camera on a hub or NVR too (see camera_channels), and is preferred over an id because people approving the call can read it. A device id also works.",
+    ]
+    private static let deviceProp: JSONValue = [
+        "type": "string",
+        "description": "Device id or exact device name (see cameras_list). Not the name of one camera on a hub or NVR.",
     ]
     private static let channelProp: JSONValue = [
         "type": "integer",
-        "description": "Channel index on the device. Defaults to 0.",
+        "description": "Channel number on the device. Leave out when camera is a camera's own name. Required when camera is a hub or NVR.",
     ]
 
     private static func schema(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
@@ -49,20 +53,23 @@ public enum MCPTools {
              description: "Liveness and fleet summary for the Reolens instance (API version, camera/online counts, hub state).",
              inputSchema: schema([:])),
         Tool(name: "cameras_list",
-             description: "List configured cameras with id, display name, kind, model, and online state. Run this before camera-specific tools.",
+             description: "List configured devices with id, display name, kind, model, and online state. For the cameras on a hub or NVR, run camera_channels on it.",
              inputSchema: schema([:])),
         Tool(name: "camera_get",
-             description: "Fetch one camera by id or exact display name (connects on demand).",
-             inputSchema: schema(["camera": cameraProp], required: ["camera"])),
+             description: "Fetch one device by id or exact display name (connects on demand).",
+             inputSchema: schema(["camera": deviceProp], required: ["camera"])),
         Tool(name: "camera_channels",
-             description: "List a camera's channels, including per-channel capabilities (ptz, talk, ai categories) and battery state.",
-             inputSchema: schema(["camera": cameraProp], required: ["camera"])),
+             description: "List a device's channels: the name of each camera on a hub or NVR, with capabilities (ptz, talk, ai categories) and battery state.",
+             inputSchema: schema(["camera": deviceProp], required: ["camera"])),
         Tool(name: "camera_diagnostics",
              description: "Connection diagnostics for one camera: connection status, control transport (http/https/baichuan), online flag, event count, last error. Does not force a connect.",
-             inputSchema: schema(["camera": cameraProp], required: ["camera"])),
+             inputSchema: schema(["camera": deviceProp], required: ["camera"])),
         Tool(name: "camera_snapshot",
-             description: "Capture a current JPEG still from a channel. Returns image content. Treat snapshots as personal data.",
-             inputSchema: schema(["camera": cameraProp, "channel": channelProp], required: ["camera"])),
+             description: "Capture a current JPEG still from one camera. Returns image content, at most \(snapshotMaxPixels) pixels on the longest side unless fullSize is true. Treat snapshots as personal data.",
+             inputSchema: schema([
+                "camera": cameraProp, "channel": channelProp,
+                "fullSize": ["type": "boolean", "description": "Return the camera's original image. Only for fine detail; it is much larger."],
+             ], required: ["camera"])),
         Tool(name: "camera_stream",
              description: "Live-view references for a channel (Reolens-hosted MJPEG URL; direct RTSP with credentials is never exposed).",
              inputSchema: schema([
@@ -81,7 +88,7 @@ public enum MCPTools {
         Tool(name: "camera_reboot",
              description: "Reboot a camera (30-60s offline). Requires confirm: true.",
              inputSchema: schema([
-                "camera": cameraProp,
+                "camera": deviceProp,
                 "confirm": ["type": "boolean", "description": "Must be true to reboot."],
              ], required: ["camera", "confirm"])),
         Tool(name: "camera_recordings",
