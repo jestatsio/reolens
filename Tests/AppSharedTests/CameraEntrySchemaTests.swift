@@ -303,13 +303,30 @@ struct CameraEntrySchemaTests {
 
     @Test("Fields that only 0.10 uses survive being opened and saved here")
     func olderFieldsSurviveARewrite() throws {
-        let saved = try JSONEncoder().encode(CameraEntry(
-            displayName: "Porch", host: "10.0.0.5", username: "admin",
-            homeKitEnabled: true, uid: "9876543210ABCDEF"))
-        var entry = try JSONDecoder().decode(CameraEntry.self, from: saved)
+        // Literal 0.10 JSON, so renaming a key here fails the test.
+        let json = """
+        {
+            "id": "66666666-6666-6666-6666-666666666666",
+            "displayName": "Porch",
+            "host": "10.0.0.5",
+            "port": 80,
+            "username": "admin",
+            "useHTTPS": false,
+            "preferredCodec": "h264",
+            "channelStreamRotations": {},
+            "dualLensOverrides": [],
+            "gridPreset": "adaptive",
+            "channelOrder": [],
+            "hiddenAppBadgeChannels": [],
+            "homeKitEnabled": true,
+            "uid": "9876543210ABCDEF"
+        }
+        """.data(using: .utf8)!
+        var entry = try JSONDecoder().decode(CameraEntry.self, from: json)
         entry.displayName = "Front Porch"
-        let reopened = try JSONDecoder().decode(CameraEntry.self, from: JSONEncoder().encode(entry))
-        #expect(reopened.homeKitEnabled)
-        #expect(reopened.uid == "9876543210ABCDEF")
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
+        let keys = try #require(saved as? [String: Any])
+        #expect(keys["homeKitEnabled"] as? Bool == true)
+        #expect(keys["uid"] as? String == "9876543210ABCDEF")
     }
 }

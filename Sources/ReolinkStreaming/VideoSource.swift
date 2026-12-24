@@ -35,10 +35,10 @@ import CoreMedia
 ///
 /// ## Conformance contract
 ///
-/// - `start()` brings the underlying transport up — RTSP
-///   handshake, or remote-transport hole-punch — and begins
-///   yielding samples on `samples` / `audio`. Throws if the
-///   source can't be started.
+/// - `start()` brings the underlying transport up — for
+///   example the RTSP handshake — and begins yielding samples
+///   on `samples` / `audio`. Throws if the source can't be
+///   started.
 /// - `stop()` is idempotent. After `stop()`, both streams
 ///   finish; further callers iterating the streams exit
 ///   their `for await` loops cleanly.

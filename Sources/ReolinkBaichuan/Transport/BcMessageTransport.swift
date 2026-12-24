@@ -59,11 +59,10 @@ import Foundation
 ///   lives in `BcHeader` and is the caller's concern, not the
 ///   transport's.
 public protocol BcMessageTransport: Sendable {
-    /// Bring the transport up. For LAN this opens TCP/9000;
-    /// for remote this drives discovery + hole punching to
-    /// completion. Throws if the connection cannot be
-    /// established. Idempotent: calling `connect()` twice is a
-    /// no-op when the transport is already up.
+    /// Bring the transport up. `LANTransport` opens TCP/9000.
+    /// Throws if the connection cannot be established.
+    /// Idempotent: calling `connect()` twice is a no-op when
+    /// the transport is already up.
     func connect() async throws
 
     /// Tear down the transport. Closes the underlying socket(s)

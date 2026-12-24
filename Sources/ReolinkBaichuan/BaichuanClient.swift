@@ -62,10 +62,9 @@ public struct BaichuanCredentials: Sendable {
 ///   MD5'd nonce hashes; kept here so consumers that already
 ///   read `client.credentials` continue to work.
 ///
-/// Pre-3c instances created via `init(credentials:)` get a
-/// `LANTransport` for free, preserving every call site in the
-/// codebase. The `lan(credentials:)` factory is the new
-/// preferred entry point; `remote(...)` lands with Phase 3d.
+/// `init(credentials:)` and `lan(credentials:)` do the same
+/// thing. Both use `LANTransport`, the only transport the app
+/// has.
 public actor BaichuanClient {
 
     public let credentials: BaichuanCredentials
@@ -79,9 +78,9 @@ public actor BaichuanClient {
     }
 
     /// Designated init taking an explicit transport. Use the
-    /// `lan(...)` / `remote(...)` factories rather than calling
-    /// this directly unless you have a custom transport (tests
-    /// inject scripted transports through this surface).
+    /// `lan(...)` factory rather than calling this directly
+    /// unless you have a custom transport (tests inject
+    /// scripted transports through this surface).
     public init(credentials: BaichuanCredentials, transport: any BcMessageTransport) {
         self.credentials = credentials
         self.transport = transport

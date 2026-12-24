@@ -384,7 +384,7 @@ public final class LiveVideoPlayer {
         // Apple deprecated in macOS 15 / iOS 17 to the
         // `sampleBufferRenderer` shim. Same runtime behavior; same
         // compositor; just the supported surface. Our deployment
-        // floor is macOS 26 / iOS 26 so the new accessor is
+        // floor is macOS 27 / iOS 27 so the new accessor is
         // unconditionally available.
         let renderer = displayLayer.sampleBufferRenderer
         if renderer.status == .failed {
