@@ -46,6 +46,8 @@ package final class ICloudCameraStorage {
     private var joined: Set<KeptList> = []
     /// The versions that iCloud was asked for, see `requestVersion(at:)`.
     private var requested: Set<URL> = []
+    /// Not the main queue: that one may be waiting for the same file in `read()` or `inOneStep(_:)`.
+    private let backgroundQueue = OperationQueue()
     private var metadataQuery: NSMetadataQuery?
     private var remoteChangeHandler: (@MainActor () -> Void)?
     private var observers: [any NSObjectProtocol] = []
@@ -160,18 +162,18 @@ package final class ICloudCameraStorage {
             } discard: {
                 version.isResolved = true
                 // Otherwise it stays in iCloud and uses the person's storage.
-                do { try version.remove() } catch { self.logUndiscarded(error) }
+                do { try version.remove() } catch { Self.logUndiscarded(error) }
             }
         }
         // Two devices that each created the list don't get versions. iCloud
         // renames one to "cameras 2.json" (Apple's Technical Note TN2336).
         let renamed = filesInICloud.filter { $0.lastPathComponent.wholeMatch(of: /cameras \d+\.json/) != nil }.compactMap { file in
-            let list = KeptList(url: file, date: savedDate(of: file))
+            let list = KeptList(url: file, date: Self.savedDate(of: file))
             return kept(list) { try self.requireDownloaded(file) } discard: { self.delete(list) }
         }
         guard !(versions + renamed).isEmpty else { return nil }
         return .init(
-            fileDate: savedDate(of: currentURL),
+            fileDate: Self.savedDate(of: currentURL),
             isSettled: downloadStatus(of: currentURL).map { $0 == .current } ?? true,
             versions: versions + renamed)
     }
@@ -194,19 +196,17 @@ package final class ICloudCameraStorage {
     /// check and the deletion.
     private func delete(_ list: KeptList) {
         let intent = NSFileAccessIntent.writingIntent(with: list.url, options: .forDeleting)
-        NSFileCoordinator().coordinate(with: [intent], queue: .main) { error in
-            MainActor.assumeIsolated {
-                if let error { return self.logUndiscarded(error) }
-                // iCloud moved it while we waited. It can be the list itself now.
-                guard intent.url.pathComponents.suffix(2) == list.url.pathComponents.suffix(2) else { return }
-                // Changed since we read it: it stays and is joined again.
-                guard let date = list.date, self.savedDate(of: intent.url) == date else { return }
-                do { try FileManager.default.removeItem(at: intent.url) } catch { self.logUndiscarded(error) }
-            }
+        NSFileCoordinator().coordinate(with: [intent], queue: backgroundQueue) { @Sendable error in
+            if let error { return Self.logUndiscarded(error) }
+            // iCloud moved it while we waited. It can be the list itself now.
+            guard intent.url.pathComponents.suffix(2) == list.url.pathComponents.suffix(2) else { return }
+            // Changed since we read it: it stays and is joined again.
+            guard let date = list.date, Self.savedDate(of: intent.url) == date else { return }
+            do { try FileManager.default.removeItem(at: intent.url) } catch { Self.logUndiscarded(error) }
         }
     }
 
-    private func logUndiscarded(_ error: any Error) {
+    nonisolated private static func logUndiscarded(_ error: any Error) {
         log.error("Couldn't remove a joined camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
     }
 
@@ -215,8 +215,9 @@ package final class ICloudCameraStorage {
     /// has the list read again when the version is here.
     func requestVersion(at url: URL) {
         guard requested.insert(url).inserted else { return }
-        NSFileCoordinator().coordinate(with: [.readingIntent(with: url)], queue: .main) { error in
-            MainActor.assumeIsolated {
+        NSFileCoordinator().coordinate(with: [.readingIntent(with: url)], queue: backgroundQueue) { @Sendable error in
+            // The handler takes hold of the list, so the hold on the version has to end first.
+            Task { @MainActor in
                 if let error {
                     log.error("Couldn't get a kept camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                     self.requested.remove(url)
@@ -227,7 +228,7 @@ package final class ICloudCameraStorage {
         }
     }
 
-    private func savedDate(of file: URL) -> Date? {
+    nonisolated private static func savedDate(of file: URL) -> Date? {
         var file = file
         file.removeAllCachedResourceValues()
         return NSFileVersion.currentVersionOfItem(at: file)?.modificationDate

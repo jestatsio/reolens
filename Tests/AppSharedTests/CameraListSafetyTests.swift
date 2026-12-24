@@ -294,6 +294,22 @@ struct CameraListSafetyTests {
         #expect(store.cameras == [hall])
     }
 
+    /// The person adds a camera that is in a list this device has, but hasn't looked at.
+    @Test("A camera added just after another device added it is there once, and has the password", arguments: [true, false])
+    func addedOnBoth(hasOther: Bool) throws {
+        let store = launch()
+        if hasOther { #expect(store.add(garage, password: "secret")) }
+        var theirs = yard
+        theirs.tlsFingerprint = "yard"
+        try storage.replace(with: [porch, theirs])
+        #expect(store.add(CameraEntry(displayName: "Again", host: yard.host, username: "admin"), password: "yard"))
+        #expect(store.cameras == [porch, theirs] + (hasOther ? [garage] : []))
+        #expect(try storage.cameras == store.cameras)
+        #expect(store.selection == .device(yard.id))
+        #expect(passwords.stored[yard.id.uuidString] == "yard")
+        #expect(passwords.stored.count == (hasOther ? 2 : 1))
+    }
+
     @Test("New device: it stays protected when the app starts again", arguments: [1, 3])
     func listShowsUpAfterRestart(restarts: Int) throws {
         #expect(launch().add(garage, password: "secret"))
@@ -779,6 +795,8 @@ struct CameraListSafetyTests {
         let neighbor = Neighbor(of: second) { neighbor in
             let iCloud = NSFileCoordinator(filePresenter: neighbor)
             iCloud.coordinate(writingItemAt: second, options: .forMoving, writingItemAt: file, options: .forReplacing, error: nil) {
+                // We are asked again for every later writer.
+                guard FileManager.default.fileExists(atPath: $0.path) else { return }
                 try? FileManager.default.removeItem(at: $1)
                 try? FileManager.default.moveItem(at: $0, to: $1)
                 iCloud.item(at: $0, didMoveTo: $1)
@@ -787,6 +805,7 @@ struct CameraListSafetyTests {
         NSFileCoordinator.addFilePresenter(neighbor)
         defer { NSFileCoordinator.removeFilePresenter(neighbor) }
         #expect(launch(FileBackend(storage: storage)).cameras == [porch, yard])
+        _ = try storage.read()  // the main thread waits for the file while the deletion is on its way
         await othersAreDone(with: second)
         await othersAreDone(with: file)
         #expect(!exists(second))
@@ -884,6 +903,8 @@ struct CameraListSafetyTests {
         var changes = 0
         storage.observeRemoteChanges {
             changes += 1
+            // Would wait forever if the request still held the version.
+            NSFileCoordinator().coordinate(writingItemAt: version, options: [], error: nil) { _ in }
             storage.requestVersion(at: version)  // it still isn't here
         }
         storage.requestVersion(at: version)

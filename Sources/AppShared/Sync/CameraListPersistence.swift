@@ -79,6 +79,8 @@ public final class CameraListPersistence {
     /// Whether the last try to read failed. The hub tries every minute, and the
     /// error log has room for 500 entries.
     private var readFailed = false
+    /// The same for a joined or old local list that couldn't be saved.
+    private var joinFailed = false
 
     public init(backend: any Backend, errors: AppErrorRecorder = .shared) {
         self.backend = backend
@@ -170,19 +172,21 @@ public final class CameraListPersistence {
         let newestFirst = newer.flatMap(\.cameras) + file + lists.dropFirst(newer.count).flatMap(\.cameras)
         var list = file
         for camera in newestFirst where !list.contains(where: {
-            $0.id == camera.id || $0.isAt(host: camera.host, port: camera.port, username: camera.username)
+            $0.id == camera.id || $0.isAt(camera)
         }) { list.append(camera) }
         saved.list = list.map { camera in
-            let states = newestFirst.filter { $0.id == camera.id }
-            var newest = states.first ?? camera
+            var newest = newestFirst.first { $0.id == camera.id } ?? camera
             // Without a fingerprint, the next connection would trust any certificate.
-            newest.tlsFingerprint = newest.tlsFingerprint ?? states.first {
-                $0.tlsFingerprint != nil && $0.host == newest.host && $0.port == newest.port
+            // It belongs to the address, so one from a camera that was left out counts, too.
+            newest.tlsFingerprint = newest.tlsFingerprint ?? newestFirst.first {
+                $0.tlsFingerprint != nil && $0.isAt(host: newest.host, port: newest.port, username: $0.username)
             }?.tlsFingerprint
             return newest
         }
         // The same bytes are the same save: ours lost, and the list that won isn't here yet.
-        saved.isSettled = fileData != nil && conflict.isSettled && !lists.contains { $0.data == fileData }
+        // Only empty lists are the same without that.
+        saved.isSettled = fileData != nil && conflict.isSettled
+            && !lists.contains { $0.data == fileData && !$0.cameras.isEmpty }
     }
 
     private func legacyList() throws -> [CameraEntry]? {
@@ -231,9 +235,11 @@ public final class CameraListPersistence {
                 for version in saved.joined { version.markResolved() }
                 log.info("Joined \(saved.joined.count, privacy: .public) kept camera lists with the current one")
             }
+            joinFailed = false
             return entries
         } catch {
-            if !readFailed {
+            if !readFailed, isChange || !joinFailed {
+                if !isChange { joinFailed = true }
                 log.error("Couldn't save the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 Task { await errors.record(.persistence(.write(path: "cameras.json")), context: "cameraList.save") }
             }
@@ -251,9 +257,7 @@ public extension CameraListPersistence.Backend {
 
 // MARK: - Production backend
 
-/// Forwards reads / writes to the existing `ICloudCameraStorage`
-/// singleton so the migration is byte-for-byte equivalent to the
-/// pre-Slice-15c behaviour.
+/// Forwards everything to the `ICloudCameraStorage` singleton.
 @MainActor
 public struct ICloudCameraStorageBackend: CameraListPersistence.Backend {
     public static let shared = ICloudCameraStorageBackend()

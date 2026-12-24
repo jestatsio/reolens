@@ -259,6 +259,38 @@ struct CameraListConflictTests {
         #expect(try device.cameras == store.cameras)
     }
 
+    @Test("The fingerprint of a camera that is left out goes to the one that stays", arguments: [true, false])
+    func fingerprintOfLeftOut(hasVersion: Bool) throws {
+        var again = CameraEntry(displayName: "Again", host: porch.host, username: "admin")
+        let store = launch()
+        #expect(store.add(again, password: "secret"))
+        store.recordTLSFingerprint("porch", for: again.id)
+        again.tlsFingerprint = "porch"
+        try device.replace(with: [porch, yard])
+        if hasVersion { try device.keepBeside([again]) }
+        device.remoteChange()
+        var trusted = porch
+        trusted.tlsFingerprint = "porch"
+        #expect(store.cameras == [trusted, yard])
+        #expect(try device.cameras == store.cameras)
+    }
+
+    @Test("A change made here doesn't drop a fingerprint that another device just saved, but clearing it does")
+    func fingerprintAndChange() throws {
+        try device.replace(with: [porch])
+        let store = launch()
+        var trusted = porch
+        trusted.tlsFingerprint = "porch"
+        try device.replace(with: [trusted])
+        store.rename(porch.id, to: "Front")
+        #expect(store.cameras == [renamed(trusted, "Front")])
+
+        try device.replace(with: [renamed(trusted, "Elsewhere")])
+        store.clearTLSFingerprint(for: porch.id)
+        #expect(store.cameras == [renamed(porch, "Front")])
+        #expect(try device.cameras == store.cameras)
+    }
+
     @Test("A camera that was added a second time isn't added again, whichever list has it")
     func sameLogin() throws {
         func camera(_ name: String, _ host: String, port: Int = 80, user: String = "admin", _ transport: ControlTransport? = nil) -> CameraEntry {
@@ -306,6 +338,14 @@ struct CameraListConflictTests {
         try device.replace(with: [porch, yard])
         try device.keepBeside([yard])
         #expect(launch().cameras == [porch, yard])
+        #expect(device.events == [.resolved(1)])
+    }
+
+    @Test("Two devices removed their last camera at once: the empty version is marked")
+    func bothEmpty() throws {
+        try device.replace(with: [])
+        try device.keepBeside([])
+        #expect(launch().cameras.isEmpty)
         #expect(device.events == [.resolved(1)])
     }
 
@@ -522,6 +562,17 @@ struct CameraListConflictTests {
         device.refusesWrites = false
         #expect(launch().cameras == [yard])
         #expect(try device.cameras == [yard])
+    }
+
+    @Test("The old local list can't be copied: that is recorded once, not on every try")
+    func refusedLegacyCopyRecordedOnce() async throws {
+        device.legacy = try JSONEncoder().encode([yard])
+        device.refusesWrites = true
+        let store = launch()
+        for _ in 0..<5 { store.reloadFromStorageIfChanged() }
+        await errors.record(.persistence(.write(path: "last")))
+        for _ in 0..<500 where await errors.snapshot().count <= 2 { await Task.yield() }
+        #expect(await errors.snapshot().count == 2)
     }
 
     // MARK: - The file is missing

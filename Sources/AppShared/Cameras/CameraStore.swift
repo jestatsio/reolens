@@ -523,8 +523,14 @@ public final class CameraStore {
             cameras = committed
             return false
         }
-        keychainStore.set(password: password, for: entry.id)
-        selection = .device(entry.id)
+        // Another device can have added the same camera a moment ago. Then theirs is in the list.
+        let isOurs = cameras.contains { $0.id == entry.id }
+        let id = isOurs ? entry.id : cameras.first { $0.isAt(entry) }?.id ?? entry.id
+        if let withoutPassword = sessions.removeValue(forKey: id) {
+            Task { await withoutPassword.disconnect() }
+        }
+        keychainStore.set(password: password, for: id)
+        selection = .device(id)
         return true
     }
 
@@ -987,18 +993,20 @@ public final class CameraStore {
 
     /// `stored` with what changed here since we last read it. If both sides
     /// changed a camera, ours wins; one that either side removed stays removed.
-    /// Cameras entered again here while a late list was on its way aren't added twice.
+    /// A camera that both sides added isn't there twice: theirs stays.
     private func merged(into stored: [CameraEntry]) -> [CameraEntry] {
-        let isLate = isLateList(stored)
-        let base = isLate ? [] : saved ?? []
-        return stored.compactMap { theirs in
+        let base = isLateList(stored) ? [] : saved ?? []
+        let added = cameras.filter { ours in !(stored + base).contains { $0.id == ours.id } }
+        let list = stored.compactMap { theirs -> CameraEntry? in
             let old = base.first { $0.id == theirs.id }
-            guard let ours = cameras.first(where: { $0.id == theirs.id }) else { return old == nil ? theirs : nil }
-            return ours == old ? theirs : ours
-        } + cameras.filter { ours in
-            !(stored + base).contains { $0.id == ours.id }
-                && !(isLate && stored.contains { $0.isAt(host: ours.host, port: ours.port, username: ours.username) })
+            guard let ours = cameras.first(where: { $0.id == theirs.id }) else {
+                return old == nil ? theirs.trusting(added.first { $0.isAt(theirs) }) : nil
+            }
+            guard ours != old else { return theirs }
+            // Ours has none because the person cleared it, or because we never saw theirs.
+            return old?.tlsFingerprint == nil ? ours.trusting(theirs) : ours
         }
+        return list + added.filter { ours in !list.contains { $0.isAt(ours) } }
     }
 
     private func write() throws {

@@ -140,4 +140,16 @@ extension CameraEntry {
             && self.port == port
             && self.username.caseInsensitiveCompare(username) == .orderedSame
     }
+
+    func isAt(_ other: CameraEntry) -> Bool {
+        isAt(host: other.host, port: other.port, username: other.username)
+    }
+
+    /// With the certificate fingerprint of the same camera in another list, if
+    /// this one has none. Without one, the next connection would trust any certificate.
+    func trusting(_ other: CameraEntry?) -> CameraEntry {
+        var camera = self
+        camera.tlsFingerprint = tlsFingerprint ?? other?.tlsFingerprint
+        return camera
+    }
 }
