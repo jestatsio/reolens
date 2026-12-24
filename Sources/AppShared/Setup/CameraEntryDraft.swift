@@ -163,7 +163,8 @@ extension CameraEntry {
         host == other.host && port == other.port && username == other.username && useHTTPS == other.useHTTPS
     }
 
-    /// Takes over where the other one is and how it is reached.
+    /// Takes over where the other one is and how it is reached. An entry from the
+    /// form doesn't know how yet, and then the next connection finds out.
     mutating func move(to other: CameraEntry) {
         host = other.host
         port = other.port

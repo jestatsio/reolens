@@ -559,8 +559,6 @@ public final class CameraStore {
     public func changeAddress(of id: CameraEntry.ID, to new: CameraEntry) -> Bool {
         guard let i = cameras.firstIndex(where: { $0.id == id }) else { return false }
         cameras[i].move(to: new)
-        // How to reach it belongs to the old address. The next connection finds out.
-        cameras[i].controlTransport = nil
         return save()
     }
 

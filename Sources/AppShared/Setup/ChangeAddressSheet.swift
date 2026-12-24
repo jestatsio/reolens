@@ -21,21 +21,19 @@ struct ChangeAddressSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Host or IP", text: $draft.host)
+                    textField("Host or IP", text: $draft.host, field: .host)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         #endif
-                        .focused($focusedField, equals: .host)
                         .onChange(of: draft.host) { errors[.host] = nil }
                         .onSubmit(save)
                     error(.host)
-                    TextField("Port", text: $draft.port)
+                    textField("Port", text: $draft.port, field: .port)
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif
-                        .focused($focusedField, equals: .port)
                         .onChange(of: draft.port) { errors = [:] }
                         .onSubmit(save)
                     error(.port)
@@ -63,6 +61,22 @@ struct ChangeAddressSheet: View {
         }
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 300)
+        #endif
+    }
+
+    /// The Mac shows the name in front of the field. iOS shows it only while the
+    /// field is empty, and these are always filled in.
+    private func textField(_ name: LocalizedStringKey, text: Binding<String>, field: CameraEntryDraft.Field) -> some View {
+        #if os(iOS)
+        LabeledContent(name) {
+            TextField(name, text: text)
+                .multilineTextAlignment(.trailing)
+                .focused($focusedField, equals: field)
+                .accessibilityLabel(name)
+        }
+        #else
+        TextField(name, text: text)
+            .focused($focusedField, equals: field)
         #endif
     }
 
