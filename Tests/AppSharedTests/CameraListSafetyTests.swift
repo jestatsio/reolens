@@ -716,8 +716,8 @@ struct CameraListSafetyTests {
         let tenth = try folder.save([hall], as: "cameras 10.json", date: 5)
         let broken = try folder.save([], as: "cameras 3.json", date: 5)
         try Data("[{".utf8).write(to: broken)
-        let outdated = try folder.save([garage, CameraEntry(displayName: "Removed", host: "192.0.2.5", username: "admin")],
-                                       as: "cameras 4.json", date: -31 * 86_400)
+        let attic = CameraEntry(displayName: "Attic", host: "192.0.2.5", username: "admin")
+        let monthOld = try folder.save([garage, attic], as: "cameras 4.json", date: -31 * 86_400)
         let others = try ["cameras.json 2.json", "cameras old.json", "my cameras 2.json", "cameras 2.json.txt", "Old/cameras 2.json"]
             .map { try folder.save([CameraEntry(displayName: $0, host: "192.0.2.9", username: "admin")], as: $0, date: 30) }
 
@@ -725,21 +725,21 @@ struct CameraListSafetyTests {
         let store = launch(FileBackend(storage: storage))
         #expect(store.cameras == [garage, porch])  // iCloud hasn't named the others yet
         let search = Search()
-        search.names = [file, second, tenth, broken, outdated] + others
+        search.names = [file, second, tenth, broken, monthOld] + others
         storage.observe(search)
         NotificationCenter.default.post(name: .NSMetadataQueryDidFinishGathering, object: search)
 
-        #expect(store.cameras == [garage, newerPorch, yard, hall])
+        #expect(store.cameras == [garage, newerPorch, yard, hall, attic])
         #expect(try JSONDecoder().decode([CameraEntry].self, from: Data(contentsOf: file)) == store.cameras)
-        for joined in [second, tenth] {
+        for joined in [second, tenth, monthOld] {
             await othersAreDone(with: joined)
             #expect(!exists(joined))
         }
-        for other in others + [broken, outdated] { #expect(exists(other)) }
+        for other in others + [broken] { #expect(exists(other)) }
 
         store.remove(yard.id)
         NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)  // still names the deleted one
-        #expect(store.cameras == [garage, newerPorch, hall])
+        #expect(store.cameras == [garage, newerPorch, hall, attic])
         #expect(!store.listSaveFailed)
     }
 
