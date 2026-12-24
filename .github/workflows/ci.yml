@@ -333,19 +333,22 @@ jobs:
       # crashes the app at launch.
       - name: Run iPhone UI tests
         run: |
-          DEST=$(xcrun simctl list devices available \
-            | awk '/iPhone [0-9]+/ {print $0; exit}' \
-            | sed 's/^[[:space:]]*//' \
-            | awk -F' \\(' '{print $1}')
-          if [ -z "$DEST" ]; then
+          # The first iPhone of the newest iOS.
+          DEVICE=$(xcrun simctl list devices available \
+            | awk '/^-- /{seen=0} /iPhone [0-9]+/ && !seen {seen=1; line=$0} END {print line}' \
+            | sed -nE 's/.*\(([0-9A-F-]{36})\).*/\1/p')
+          if [ -z "$DEVICE" ]; then
             echo "No iPhone simulator available, so the UI tests can't run." >&2
             exit 1
           fi
+          # A first boot can take minutes here. Finish it before the tests, or
+          # the first app launch times out.
+          xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild test \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensiOS \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,name=$DEST" \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
             -only-testing:ReolensiOSUITests \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
 
