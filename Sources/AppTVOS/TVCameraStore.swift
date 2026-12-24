@@ -25,6 +25,7 @@ final class TVCameraStore {
     enum State: Equatable { case loading, noAccount, unavailable, nothingShared, failed, ready }
 
     private(set) var state = State.loading
+    private(set) var isLoading = false
 
     /// Sorted by name. Only cameras that came with their details.
     private var shared: [CameraCredential] = []
@@ -63,6 +64,8 @@ final class TVCameraStore {
     func load() async {
         latestLoad += 1
         let thisLoad = latestLoad
+        isLoading = true
+        defer { if thisLoad == latestLoad { isLoading = false } }
 
         let account = await accountStatus()
         guard thisLoad == latestLoad else { return }

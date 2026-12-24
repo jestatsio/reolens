@@ -1,3 +1,4 @@
+import CloudKit
 import SwiftUI
 import ReolinkAPI
 import ReolinkStreaming
@@ -19,21 +20,22 @@ public struct TVRootView: View {
             TVCameraGridView(store: store)
                 .navigationTitle("Reolens")
                 .navigationDestination(for: TVTile.self) { tile in
-                    if let credential = store.credential(for: tile.cameraID) {
-                        TVLiveFullscreenView(tile: tile, credential: credential)
-                    } else {
-                        ContentUnavailableView("This camera was removed", systemImage: "video.slash")
-                    }
+                    TVLiveFullscreenView(tile: tile, store: store)
                 }
         }
-        // Keep looking until cameras arrive, so they appear by themselves
-        // after sharing is turned on.
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .CKAccountChanged).map({ _ in }) {
+                // Not awaited: a second change can't wait for slow cameras.
+                Task { await store.accountChanged() }
+            }
+        }
+        // Keep looking while there are no cameras, so they appear by
+        // themselves after sharing is turned on.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            while !Task.isCancelled {
-                await store.load()
-                if store.state == .ready { return }
-                try? await Task.sleep(for: .seconds(10))
+            await store.load()
+            while (try? await Task.sleep(for: .seconds(10))) != nil {
+                if store.state != .ready { await store.load() }
             }
         }
     }
@@ -47,7 +49,7 @@ struct TVCameraGridView: View {
     var body: some View {
         switch store.state {
         case .loading:
-            ProgressView()
+            ProgressView("Loading cameras…")
                 .controlSize(.large)
         case .noAccount:
             problem(
@@ -88,6 +90,7 @@ struct TVCameraGridView: View {
         TVProblemView(title: title, icon: icon, text: text, button: "Check Again") {
             Task { await store.load() }
         }
+        .disabled(store.isLoading)
     }
 }
 
@@ -120,6 +123,7 @@ struct TVCameraCard: View {
             Image(systemName: "video.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             Text(name)
                 .font(.headline)
                 .lineLimit(1)
@@ -134,46 +138,67 @@ struct TVCameraCard: View {
 /// the shared camera and its password — no `CameraSession` needed.
 struct TVLiveFullscreenView: View {
     let tile: TVTile
-    let credential: CameraCredential
+    let store: TVCameraStore
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var player: LiveVideoPlayer?
 
     var body: some View {
+        let credential = store.credential(for: tile.cameraID)
         ZStack {
             Color.black.ignoresSafeArea()
-            if let player {
+            if credential == nil {
+                ContentUnavailableView("This camera was removed", systemImage: "video.slash")
+            } else if case .failed = player?.state {
                 // The text inside `.failed` lists addresses, so it isn't shown.
-                if case .failed = player.state {
-                    TVProblemView(
-                        title: "Can't reach this camera", icon: "video.slash",
-                        text: "Check that the camera is on, and that this Apple TV is on the same network.",
-                        button: "Try Again"
-                    ) {
-                        stop()
-                        start()
-                    }
-                } else {
+                TVProblemView(
+                    title: "Can't reach this camera", icon: "video.slash",
+                    text: "Check that the camera is on, and that this Apple TV is on the same network.",
+                    button: "Try Again"
+                ) {
+                    restart()
+                    // The password or address may have changed on the iPhone.
+                    Task { await store.load() }
+                }
+            } else {
+                if let player {
                     LiveVideoView(player: player)
                         .ignoresSafeArea()
                 }
-            } else {
-                ProgressView()
-                    .controlSize(.large)
+                if player?.state != .playing {
+                    ProgressView("Connecting…")
+                        .controlSize(.large)
+                }
             }
         }
+        // The background is always black, so the text has to be light.
+        .environment(\.colorScheme, .dark)
         .navigationTitle(tile.name)
-        .onAppear {
-            setIdleTimerDisabled(true)
-            start()
-        }
+        .onAppear { restart() }
         .onDisappear {
             stop()
             setIdleTimerDisabled(false)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                stop()
+            } else if phase == .active, player == nil {
+                restart()
+            }
+        }
+        .onChange(of: credential) { restart() }
+        .onChange(of: player?.state == .playing) { _, isPlaying in
+            setIdleTimerDisabled(isPlaying)
+        }
     }
 
-    private func start() {
-        guard player == nil, let camera = credential.camera else { return }
+    /// Starts over with the camera's current address and password.
+    private func restart() {
+        stop()
+        guard scenePhase != .background,
+              let credential = store.credential(for: tile.cameraID),
+              let camera = credential.camera
+        else { return }
         let creds = CameraCredentials(
             host: camera.host,
             port: camera.port,

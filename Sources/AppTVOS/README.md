@@ -22,10 +22,11 @@ camera list and the passwords come from CloudKit:
    fields.
 2. `TVCloud.fetch` reads every record.
 3. `TVCameraStore` keeps them **in memory only** (AGENTS.md §4) and decides
-   what the screen shows. A record from 0.10 has a password but no camera
+   what the screen shows. It clears them when the user signs out of iCloud
+   or changes accounts. A record from 0.10 has a password but no camera
    details, so it isn't shown.
-4. `TVCloud.channels` asks each Home Hub or NVR for its cameras, so each
-   gets its own tile.
+4. `TVCloud.channels` signs in to every shared camera to learn whether it's a
+   Home Hub or NVR. If it is, each of its cameras gets its own tile.
 5. `TVLiveFullscreenView` plays live video with
    `ReolinkStreaming.LiveVideoPlayer`.
 
@@ -36,6 +37,6 @@ password. They start once the `camera` field is in CloudKit Production
 
 ## Testing
 
-`swift test --filter TVCameraStoreTests` runs on a Mac, with no iCloud
-account and no network. `TVCloud` and the screens need a real Apple TV. The
-app target is `ReolensTVOS`, generated from `AppiOS/project.yml` by XcodeGen.
+`swift test --filter AppTVOSTests` runs on a Mac, with no iCloud account and
+no network. The iCloud and camera requests in `TVCloud`, and the screens, need
+a real Apple TV. The app target is `ReolensTVOS`, generated from `AppiOS/project.yml` by XcodeGen.

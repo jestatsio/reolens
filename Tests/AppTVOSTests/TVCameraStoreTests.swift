@@ -191,9 +191,11 @@ struct TVCameraStoreTests {
         try await icloud.wait(for: 1)
         let newer = Task { await store.load() }
         try await icloud.wait(for: 2)
+        #expect(store.isLoading)
 
         icloud.answer(1, [shared(porch, "Garden")])
         await newer.value
+        #expect(!store.isLoading)
         icloud.answer(0, [shared(porch, "Porch"), shared(hub, "Removed")])
         await older.value
         #expect(store.tiles.map(\.name) == ["Garden"])
@@ -231,6 +233,38 @@ struct TVCameraStoreTests {
         #expect(store.state == .noAccount)
         #expect(store.tiles.isEmpty)
         #expect(store.credential(for: porch) == nil)
+    }
+
+    @Test("A late failure or a late account answer doesn't clear newer cameras", .timeLimit(.minutes(1)), arguments: [true, false])
+    func lateFailure(accountAnswersLate: Bool) async throws {
+        let accounts = Held<CKAccountStatus>()
+        let icloud = Held<Result<[CameraCredential], any Error>>()
+        let store = TVCameraStore(
+            accountStatus: { await accounts.call() },
+            fetch: { (try await icloud.call().get(), []) },
+            channels: { _ in [] }
+        )
+        let older = Task { await store.load() }
+        try await accounts.wait(for: 1)
+        if !accountAnswersLate {
+            accounts.answer(0, .available)
+            try await icloud.wait(for: 1)
+        }
+        let newer = Task { await store.load() }
+        try await accounts.wait(for: 2)
+        accounts.answer(1, .available)
+        try await icloud.wait(for: accountAnswersLate ? 1 : 2)
+        icloud.answer(accountAnswersLate ? 0 : 1, .success([shared(porch, "Porch")]))
+        await newer.value
+
+        if accountAnswersLate {
+            accounts.answer(0, .noAccount)
+        } else {
+            icloud.answer(0, .failure(CKError(.notAuthenticated)))
+        }
+        await older.value
+        #expect(store.state == .ready)
+        #expect(store.tiles.map(\.name) == ["Porch"])
     }
 
     @Test("A record iCloud can't send keeps its camera, and other changes still show")
