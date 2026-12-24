@@ -33,7 +33,10 @@ extension EndToEndTests {
 
             let suite = FileManager.default.temporaryDirectory.appending(path: "search-\(UUID().uuidString)").path
             let defaults = try #require(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
+            defer {
+                defaults.removePersistentDomain(forName: suite)
+                try? FileManager.default.removeItem(atPath: suite + ".plist")
+            }
             let store = CameraStore(listPersistence: CameraListPersistence(backend: MemoryBackend()), preferences: AppPreferences(defaults: defaults))
             let entry = CameraEntry(displayName: "Porch", host: "192.0.2.60", port: 80, username: "admin", useHTTPS: false)
             store.cameras = [entry]

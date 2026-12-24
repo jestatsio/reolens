@@ -81,6 +81,6 @@ docs/                    — reolens.io landing page (GitHub Pages),
                            + iOS XCUITest job
   release.yml            — on tag push: archive + upload iOS & macOS
                            to App Store Connect / TestFlight, build the
-                           Apple silicon reolens-cli tarball, publish the
+                           Apple silicon reolens-cli tarball, create a draft
                            GitHub Release
 ```

@@ -14,7 +14,7 @@ struct RelayDiagnosticsTests {
     /// state between cases.
     private static func makeFresh() async -> RelayDiagnostics {
         let key = "com.reolens.relayDiagnostics.test.\(UUID().uuidString)"
-        let diag = RelayDiagnostics(suiteName: nil, storageKey: key)
+        let diag = RelayDiagnostics(suiteName: ThrowawayDefaults.path("relay-diagnostics"), storageKey: key)
         // Defensive: a brand-new actor with a unique key has no prior
         // state, but reset() also clears any leftover UserDefaults
         // entry from a previous crashed test run.

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Zoom into live video on the Mac,** up to 4x, as on iPhone and iPad.
+  VoiceOver has zoom actions on every device.
+- **Move Earlier and Move Later in a camera's menu,** to rearrange the grid
+  without dragging.
+- **More on iPhone and iPad:** a Rotate button, and a header with the model,
+  firmware, motion and detections of a camera opened from the grid.
+- **More on the Mac:** you can hide the camera controls, and a slow connection
+  shows "Still connecting…" with Try Again.
+
 ### Changed
 
 - **Reolens needs macOS 27, iOS 27 or iPadOS 27.** Devices on version 26
@@ -15,15 +26,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   on-device model, which could say nothing happened on a busy day.
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
+- **Mac, iPhone and iPad share one camera screen and one grid.** Live,
+  Recordings and Settings are a picker at the top. The second tab bar on
+  iPhone and iPad is gone. On the Mac, the grid's controls are in the toolbar.
+- **A failed connection shows its reason** with Update Password and Try Again
+  on every device.
+- **⌘R is only in the menu bar,** where it refreshes every camera.
 
 ### Removed
 
 - **The HomeKit switch.** It never added a camera to the Home app.
 
+### Fixed
+
+- **Opening a camera stops the tiles behind it,** on iPhone, iPad and the
+  Mac's fullscreen grid. Hubs drop streams when too many run at once. Closing
+  it no longer starts a second stream for a moment.
+- **Alerts open the right screen.** An alert for the camera already on screen
+  opens its recording, and a live alert switches from Recordings or Settings
+  to live video. On iPhone, an alert for a hub's camera opens that camera when
+  the app wasn't running.
+- **Alerts no longer end in "Couldn't load recordings"** when the camera's
+  recordings are on screen or you tap two alerts quickly. If the hub is busy,
+  Reolens waits a moment and asks once more. Tapping the same alert again
+  plays its clip again.
+- **Battery cameras play in fullscreen on iPhone and iPad.**
+- **A camera in its own window connects by itself.**
+- **VoiceOver says whether a camera in the grid is offline, asleep, not
+  available, or sees motion.**
+- **A tile dragged from another hub's window no longer moves a camera of this
+  hub.**
+- **Bookmarks and Refresh are visible in Recordings on iPhone and iPad.**
+- **On iPhone, a tile no longer stays dimmed after you open its menu.**
+
+## [0.10.5] — 2026-12-24
+
+Three fixes for the Mac app. iPhone and iPad work as in 0.10.4.
+
+### Fixed
+
+- **The Mac app can save snapshots to your Pictures folder.** It had no
+  permission for that folder, so Save Snapshot failed.
+- **A malformed request to the Local API no longer crashes Reolens.** Any
+  program that could reach the API was able to do this, even without a token.
+- **A program that leaves many Local API connections open no longer cuts
+  Reolens off from its cameras.** At most 64 stay open at once, and a request
+  has to arrive within ten seconds.
+
 ## [0.10.4] — 2026-12-24
 
-The last 0.10 release. It stops password sharing and search from losing
-things, and tells people on version 26 that the next Reolens needs 27.
+Password sharing and search no longer lose things, and people on version 26
+learn that the next Reolens needs 27.
 
 ### Added
 
@@ -2449,6 +2502,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.5]: https://github.com/jestatsio/reolens/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2

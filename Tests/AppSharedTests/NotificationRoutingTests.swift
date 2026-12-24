@@ -79,9 +79,9 @@ struct NotificationRoutingTests {
     func consumePendingDrainsOnce() async {
         // Run under an ephemeral suite name so we don't disturb the
         // default UserDefaults the app uses on the same machine.
-        let suiteName = "com.reolens.tests.routing.\(UUID().uuidString)"
+        let suiteName = ThrowawayDefaults.path("routing")
         let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { ThrowawayDefaults.remove(suiteName) }
 
         // We can't easily inject UserDefaults into AppIntentFocus
         // (it reads `.standard`), so this test just pins the
@@ -101,6 +101,15 @@ struct NotificationRoutingTests {
 
 @Suite("PendingRecordingScroll")
 struct PendingRecordingScrollTests {
+
+    @Test("an alert's time is only for its own camera")
+    func timeForOneCamera() {
+        let (hub, otherHub, at) = (UUID(), UUID(), Date(timeIntervalSince1970: 1_800_000_000))
+        let alert = PendingRecordingScroll(deviceID: hub, channel: 1, at: at)
+        #expect(alert.time(deviceID: hub, channel: 1) == at)
+        #expect(alert.time(deviceID: hub, channel: 2) == nil)
+        #expect(alert.time(deviceID: otherHub, channel: 1) == nil)
+    }
 
     @Test("Equatable matches on all three fields")
     func equatable() {

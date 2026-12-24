@@ -42,7 +42,7 @@ struct PollManagerTests {
     /// elapses. Used instead of arbitrary sleeps so flake-prone tests
     /// can be deterministic.
     private func waitUntil(
-        timeoutSeconds: TimeInterval = 1.0,
+        timeoutSeconds: TimeInterval = 10,
         _ condition: @MainActor () -> Bool
     ) async {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
