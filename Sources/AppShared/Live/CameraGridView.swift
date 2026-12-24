@@ -76,6 +76,7 @@ struct CameraGridView: View {
         #if os(macOS)
         .fullscreenVideo(isPresented: $isFullscreen, isCovered: $isCovered) {
             CameraGridView(session: session)
+                .cameraListSaveAlert(for: store)
         }
         .sheet(isPresented: $showsAllRecordings) {
             AllRecordingsView(sessions: store.orderedCameras().compactMap { store.session(for: $0.id) })
@@ -300,6 +301,7 @@ private struct OpenedCameraPresenter: ViewModifier {
     @Binding var channel: ChannelStatus?
     /// As in `fullscreenVideo`.
     @Binding var isCovered: Bool
+    @Environment(CameraStore.self) private var store
 
     func body(content: Content) -> some View {
         #if os(macOS)
@@ -336,6 +338,7 @@ private struct OpenedCameraPresenter: ViewModifier {
             // The header has the name.
             .toolbar(removing: .title)
         }
+        .cameraListSaveAlert(for: store)
         // An alert opens its camera on the main screen, which closes this one.
         .environment(\.opensAlerts, false)
         .onAppear { isCovered = true }

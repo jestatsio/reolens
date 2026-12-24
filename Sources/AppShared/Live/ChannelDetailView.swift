@@ -92,6 +92,7 @@ struct ChannelDetailView: View {
         }
         .fullscreenVideo(isPresented: $isFullscreen, isCovered: $isCovered) {
             FullscreenLiveView(session: session, channel: channel)
+                .cameraListSaveAlert(for: store)
         }
         // Also when this camera was on screen already. The alert stays in the
         // store until `RecordingsView` has it, because the app may be about to
