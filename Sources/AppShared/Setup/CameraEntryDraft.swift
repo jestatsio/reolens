@@ -99,13 +99,11 @@ public struct CameraEntryDraft: Sendable {
         // Duplicate check only when the address fields are otherwise valid.
         if errors[.host] == nil, errors[.username] == nil, let portValue {
             let isDuplicate = existing.contains { entry in
-                entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .caseInsensitiveCompare(trimmedHost) == .orderedSame
+                entry.isAt(host: trimmedHost, port: portValue, username: trimmedUser)
                     // `.https` on a draft means the scan, which tries HTTP first, got no
                     // Reolink answer on port 80, so a port 80 entry is this camera (saved
                     // by hand or by an older Mac before the fallback to HTTPS).
-                    && (entry.port == portValue || (controlTransport == .https && entry.port == 80))
-                    && entry.username.caseInsensitiveCompare(trimmedUser) == .orderedSame
+                    || (controlTransport == .https && entry.isAt(host: trimmedHost, port: 80, username: trimmedUser))
             }
             if isDuplicate {
                 errors[.host] = Self.alreadyAdded
@@ -125,5 +123,28 @@ public struct CameraEntryDraft: Sendable {
             controlTransport: controlTransport
         )
         return .valid(entry)
+    }
+}
+
+extension CameraEntry {
+    /// Whether this is the camera at that address, with that user. Adding it
+    /// again, by hand or by joining two lists, would make a duplicate.
+    func isAt(host: String, port: Int, username: String) -> Bool {
+        self.host.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare(host.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+            && self.port == port
+            && self.username.caseInsensitiveCompare(username) == .orderedSame
+    }
+
+    func isAt(_ other: CameraEntry) -> Bool {
+        isAt(host: other.host, port: other.port, username: other.username)
+    }
+
+    /// With the certificate fingerprint of the same camera in another list, if
+    /// this one has none. Without one, the next connection would trust any certificate.
+    func trusting(_ other: CameraEntry?) -> CameraEntry {
+        var camera = self
+        camera.tlsFingerprint = tlsFingerprint ?? other?.tlsFingerprint
+        return camera
     }
 }
