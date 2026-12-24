@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   on-device model, which could say nothing happened on a busy day.
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
+- **A new app icon.** A clearer camera lens on every device. On iPhone and
+  iPad it now fills the whole icon, without a dark edge.
 
 ### Removed
 
