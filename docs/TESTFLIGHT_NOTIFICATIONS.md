@@ -216,7 +216,8 @@ can use them:
 
 - **`HubStatus`** — the Hub-offline heartbeat
   (`Sources/AppShared/Alerts/HubStatusRelay.swift`). Fields: `hubDeviceID`,
-  `hubDeviceName`, `lastSeen`, `appVersion`, `relayPublisherEnabled`.
+  `hubDeviceName`, `lastSeen`, `appVersion`, `relayPublisherEnabled`,
+  `canDescribe` (0.11).
   Receivers fetch all records, so it needs the `recordName` **Queryable**
   index.
 - **`CameraCredential`** — encrypted camera passwords for the Apple TV

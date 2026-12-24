@@ -144,6 +144,19 @@ struct AlertLimitsTests {
         #expect(!drivewayMotion.isCancelled)
     }
 
+    // `notify` reports an AI event twice: when it comes, and again once its picture is there.
+    @Test("A motion alert that starts waiting while the AI event's picture loads is dropped too")
+    @MainActor
+    func aiCancelsMotionHeldMeanwhile() {
+        let motion = Task { @MainActor in }
+        var merge = MotionRelayMerge()
+        merge.aiRelayed(from: frontDoor, at: now)
+        merge.holdMotion(motion, from: frontDoor)
+        merge.aiRelayed(from: frontDoor, at: now.addingTimeInterval(4))
+        #expect(motion.isCancelled)
+        #expect(merge.aiCoversMotion(from: frontDoor, at: now.addingTimeInterval(6)))
+    }
+
     @Test("A new motion alert replaces the one its camera is waiting to send")
     @MainActor
     func newMotionReplacesWaitingOne() {

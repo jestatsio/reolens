@@ -169,3 +169,55 @@ struct RefusedDescriptionTests {
         #expect(await send(described, as: burst, refusals: [.networkFailure]).tries.count == 1)
     }
 }
+
+@Suite("From the first save to the late text")
+struct SendingAlertTests {
+    let event = MotionEvent(
+        cameraID: UUID(), channel: 0, detection: "people", timestamp: Date(timeIntervalSince1970: 1_800_000_000),
+        cameraName: "Porch", aiDescription: "Person standing by a door"
+    )
+
+    /// What happened, in order: "alert" and "late" are saves, "sent" is the report that the alert is out.
+    func send(
+        _ decision: MotionEventRateLimiter.Decision = .allow, late: String? = "Person walking on path",
+        isOn: Bool = true, refusals: Int = 0
+    ) async -> [String] {
+        var steps: [String] = []
+        let record = decision == .allow
+            ? CloudKitMotionEventPublisher.makeDedupedRecord(for: event)
+            : CloudKitMotionEventPublisher.makeBurstRecord(for: event, suppressed: 3)
+        do {
+            try await CloudKitMotionEventPublisher.send(
+                record, for: event, decision: decision, lateDescription: Task { late }, isOn: { isOn }
+            ) {
+                let isLate = $0.encryptedValues["aiDescription"] as? String == "Person walking on path"
+                steps.append(isLate ? "late" : "alert")
+                if steps.count <= refusals { throw CKError(.invalidArguments) }
+                return $0
+            } sent: {
+                steps.append($0 == nil ? "sent" : "sent without")
+            }
+        } catch {
+            steps.append("failed")
+        }
+        return steps
+    }
+
+    @Test("the alert counts as sent before anyone waits for late text, which then goes onto the same record")
+    func late() async {
+        #expect(await send() == ["alert", "sent", "late"])
+        #expect(await send(late: nil) == ["alert", "sent"])
+    }
+
+    @Test("no late text after iCloud refused one, on a summary of many events, or once turned off")
+    func noLateText() async {
+        #expect(await send(refusals: 1) == ["alert", "alert", "sent without"])
+        #expect(await send(.burstSummary(suppressedSinceLast: 3)) == ["alert", "sent"])
+        #expect(await send(isOn: false) == ["alert", "sent"])
+    }
+
+    @Test("an alert that didn't go out isn't reported as sent and gets no late text")
+    func failed() async {
+        #expect(await send(refusals: 2) == ["alert", "alert", "failed"])
+    }
+}

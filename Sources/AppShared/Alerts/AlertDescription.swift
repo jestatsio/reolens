@@ -1,5 +1,13 @@
 import Foundation
 import ReolinkAPI
+import ReolinkBaichuan
+
+extension EventDescriber {
+    /// The app's only one, so the model gets one picture at a time.
+    public static let shared = EventDescriber(reader: OnDeviceModel()) {
+        DescriptionSwitch.isOnNow && OnDeviceModel.availability == .available
+    }
+}
 
 /// The description an alert goes out with, or the one that may follow.
 public struct AlertDescription: Sendable {
@@ -11,6 +19,37 @@ public struct AlertDescription: Sendable {
 
     /// The longest an alert may wait.
     static let limit: Duration = .seconds(3)
+
+    /// The description for one alert, which is also saved on this device, now
+    /// or once it comes. Returns at once when there is nothing to wait for.
+    static func of(
+        _ event: BaichuanEvent,
+        jpeg: Data?,
+        cameraID: UUID,
+        cameraName: String,
+        receivedAt: Date,
+        isOn: Bool = DescriptionSwitch.isOnNow,
+        writtenHere: Bool,
+        describer: EventDescriber = .shared,
+        saved: EventDescriptions = .shared,
+        limit: Duration = limit
+    ) async -> AlertDescription {
+        guard isOn, writtenHere, let jpeg, case .ai(let tag) = event.kind,
+              let detection = DetectionType.fromReolinkString(tag),
+              DescriptionRule.promptTag(for: detection) != nil else { return AlertDescription() }
+        let description = await wait(for: jpeg, detection: detection, describer: describer, limit: limit)
+        Task {
+            var text = description.text
+            if text == nil { text = await description.late?.value }
+            guard let text else { return }
+            // Drops it if descriptions were turned off meanwhile.
+            await saved.add([EventDescription(
+                cameraID: cameraID, channel: Int(event.channelID), cameraName: cameraName,
+                detection: detection, time: receivedAt, text: text
+            )])
+        }
+        return description
+    }
 
     /// Never takes longer than `limit`. The work goes on after that, in `late`.
     static func wait(
@@ -25,6 +64,12 @@ public struct AlertDescription: Sendable {
         }
         let text = await Deadline.value(of: work, within: limit)
         return AlertDescription(text: text, late: text == nil ? work : nil)
+    }
+
+    /// The text for what goes out right now: nil if descriptions were turned
+    /// off during the wait.
+    func textNow(isOn: Bool = DescriptionSwitch.isOnNow) -> String? {
+        isOn ? text : nil
     }
 
     /// The alert's text: the camera name, and the description on its own line.

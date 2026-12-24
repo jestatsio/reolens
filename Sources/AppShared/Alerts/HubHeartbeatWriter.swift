@@ -64,7 +64,8 @@ public final class HubHeartbeatWriter {
             hubDeviceName: Host.current().localizedName ?? "Mac",
             lastSeen: Date(),
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            relayPublisherEnabled: publisherEnabled
+            relayPublisherEnabled: publisherEnabled,
+            canDescribe: OnDeviceModel.availability == .available
         )
     }
 }

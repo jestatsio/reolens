@@ -3,22 +3,23 @@ import Foundation
 import ImageIO
 import Testing
 import ReolinkAPI
+import ReolinkBaichuan
 @testable import AppShared
+
+/// A 1 pixel JPEG.
+private let jpeg: Data = {
+    let data = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, onePixel, nil)
+    CGImageDestinationFinalize(destination)
+    return data as Data
+}()
 
 @Suite("A description in time for the alert")
 struct AlertDescriptionTests {
-    /// A 1 pixel JPEG.
-    let jpeg: Data = {
-        let data = NSMutableData()
-        let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)!
-        CGImageDestinationAddImage(destination, onePixel, nil)
-        CGImageDestinationFinalize(destination)
-        return data as Data
-    }()
-
-    func wait(_ reader: FakeReader, limit: Duration, jpeg: Data? = nil) async -> AlertDescription {
+    func wait(_ reader: FakeReader, limit: Duration, jpeg: Data = jpeg) async -> AlertDescription {
         await AlertDescription.wait(
-            for: jpeg ?? self.jpeg, detection: .person, describer: EventDescriber(reader: reader, isOn: { true }), limit: limit
+            for: jpeg, detection: .person, describer: EventDescriber(reader: reader, isOn: { true }), limit: limit
         )
     }
 
@@ -55,5 +56,81 @@ struct AlertDescriptionTests {
     func body() {
         #expect(AlertDescription.body(cameraName: "Porch", description: nil) == "Porch")
         #expect(AlertDescription.body(cameraName: "Porch", description: "Person standing by a door") == "Porch\nPerson standing by a door")
+    }
+}
+
+@Suite("Which alerts wait for a description", .timeLimit(.minutes(1)))
+struct DescribedAlertTests {
+    let porch = UUID(), receivedAt = Date()
+    let saved = EventDescriptions(file: nil, isOn: { true })
+
+    func describe(
+        _ reader: FakeReader, kind: BaichuanEvent.Kind = .ai("people"),
+        jpeg: Data? = jpeg, isOn: Bool = true, writtenHere: Bool = true, limit: Duration = .seconds(60)
+    ) async -> AlertDescription {
+        await AlertDescription.of(
+            BaichuanEvent(channelID: 2, kind: kind, raw: ""), jpeg: jpeg, cameraID: porch, cameraName: "Porch",
+            receivedAt: receivedAt, isOn: isOn, writtenHere: writtenHere,
+            describer: EventDescriber(reader: reader, isOn: { true }), saved: saved, limit: limit
+        )
+    }
+
+    /// The model here would never answer, so an alert that asks it is caught.
+    @Test("while off, the alert goes out at once as it always did: no model, no text, nothing that follows")
+    func off() async {
+        let stuck = FakeReader(open: false)
+        let description = await describe(stuck, isOn: false)
+        #expect(description.text == nil)
+        #expect(description.late == nil)
+        #expect(await stuck.calls == 0)
+        #expect(AlertDescription.body(cameraName: "Porch", description: description.textNow(isOn: false)) == "Porch")
+    }
+
+    @Test("nor does an alert wait without a picture, for another Mac's text, or for something that is never described")
+    func nothingToWaitFor() async {
+        let stuck = FakeReader(open: false)
+        for description in [
+            await describe(stuck, jpeg: nil),
+            await describe(stuck, writtenHere: false),
+            await describe(stuck, kind: .motionStart),
+            await describe(stuck, kind: .ai("package")),
+            await describe(stuck, kind: .ai("something new")),
+        ] {
+            #expect(description.text == nil)
+            #expect(description.late == nil)
+        }
+        #expect(await stuck.calls == 0)
+    }
+
+    var expected: EventDescription {
+        EventDescription(
+            cameraID: porch, channel: 2, cameraName: "Porch", detection: .person, time: receivedAt, text: "Person standing by a door"
+        )
+    }
+
+    @Test("ready in time, it goes into the alert and is saved with the time the event came")
+    func inTime() async {
+        #expect(await describe(FakeReader()).textNow(isOn: true) == "Person standing by a door")
+        await waitUntil { await !saved.all().isEmpty }
+        #expect(await saved.all() == [expected])
+    }
+
+    @Test("too late, the alert goes without it, and the text is saved once it comes")
+    func late() async {
+        let slow = FakeReader(open: false)
+        let description = await describe(slow, limit: .zero)
+        #expect(description.text == nil)
+        #expect(description.late != nil)
+        #expect(await saved.all().isEmpty)
+        await slow.open()
+        await waitUntil { await !saved.all().isEmpty }
+        #expect(await saved.all() == [expected])
+    }
+
+    @Test("turned off after the text was ready, the alert goes without it")
+    func turnedOffMeanwhile() async {
+        let description = await describe(FakeReader())
+        #expect(description.text != nil)
+        #expect(description.textNow(isOn: false) == nil)
     }
 }

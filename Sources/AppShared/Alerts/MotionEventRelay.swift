@@ -345,21 +345,17 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         let container = CKContainer(identifier: containerID)
         let db = container.privateCloudDatabase
         do {
-            let (saved, refusal) = try await Self.saveAlert(recordToSave, for: event) { try await db.save($0) }
-            if let refusal {
-                log.warning("Alert sent without its description (error \((refusal as NSError).code))")
-            }
-            log.info("Relayed motion event for channel \(event.channel) (detection \(event.detection, privacy: .public))")
-            if let enrolledHash {
-                CloudKitAccountIdentityGuard.enroll(hash: enrolledHash)
-            }
-            await RelayDiagnostics.shared.recordPublisherSave(outcome: outcomeOnSuccess)
-            // Not after a refusal: iCloud just turned the field down.
-            if decision == .allow, refusal == nil {
-                await Self.addLate(lateDescription, to: saved) {
-                    // It may have been turned off while the alert was being saved.
-                    if DescriptionSwitch.isOnNow { _ = try await db.save($0) }
+            try await Self.send(recordToSave, for: event, decision: decision, lateDescription: lateDescription) {
+                try await db.save($0)
+            } sent: { [log] refusal in
+                if let refusal {
+                    log.warning("Alert sent without its description (error \((refusal as NSError).code))")
                 }
+                log.info("Relayed motion event for channel \(event.channel) (detection \(event.detection, privacy: .public))")
+                if let enrolledHash {
+                    CloudKitAccountIdentityGuard.enroll(hash: enrolledHash)
+                }
+                await RelayDiagnostics.shared.recordPublisherSave(outcome: outcomeOnSuccess)
             }
         } catch let error as CKError where error.code == .serverRecordChanged {
             // Already published (e.g. retry after partial success or
@@ -378,6 +374,28 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
                 outcome: .failed,
                 errorMessage: error.localizedDescription
             )
+        }
+    }
+
+    /// Saves the alert, reports it with `sent`, and only then waits for a late
+    /// description. `sent` gets the first error if iCloud refused the alert's
+    /// own description.
+    static func send(
+        _ record: CKRecord,
+        for event: MotionEvent,
+        decision: MotionEventRateLimiter.Decision,
+        lateDescription: Task<String?, Never>?,
+        isOn: () -> Bool = { DescriptionSwitch.isOnNow },
+        save: (CKRecord) async throws -> CKRecord,
+        sent: ((any Error)?) async -> Void
+    ) async throws {
+        let (saved, refusal) = try await saveAlert(record, for: event, save: save)
+        await sent(refusal)
+        // Not on a summary of many events, and not after a refusal: iCloud just turned the field down.
+        guard decision == .allow, refusal == nil else { return }
+        await addLate(lateDescription, to: saved) {
+            // It may have been turned off while the alert was being saved.
+            if isOn() { _ = try await save($0) }
         }
     }
 

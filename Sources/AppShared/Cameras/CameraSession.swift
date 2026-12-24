@@ -731,7 +731,8 @@ public final class CameraSession {
                 event: event,
                 cameraID: cameraID,
                 cameraName: cameraName,
-                snapshotURL: snap
+                snapshotURL: snap,
+                receivedAt: entry.timestamp
             )
         }
     }
