@@ -108,7 +108,13 @@ public actor CloudKitCameraCredentialPublisher {
             // listed cameras are deleted whether or not the query finds them.
             var ids = Set(cameraIDs.map { CKRecord.ID(recordName: CameraCredential.recordName(for: $0)) })
             let query = CKQuery(recordType: CameraCredential.recordType, predicate: NSPredicate(value: true))
-            var page = try await db.records(matching: query, desiredKeys: [])
+            var page: (matchResults: [(CKRecord.ID, Result<CKRecord, any Error>)], queryCursor: CKQueryOperation.Cursor?)
+            do {
+                page = try await db.records(matching: query, desiredKeys: [])
+            } catch let error as CKError where error.code == .unknownItem {
+                // iCloud doesn't know this record type, so nothing was ever stored.
+                return true
+            }
             ids.formUnion(page.matchResults.map { $0.0 })
             while let cursor = page.queryCursor {
                 page = try await db.records(continuingMatchFrom: cursor, desiredKeys: [])
@@ -121,9 +127,6 @@ public actor CloudKitCameraCredentialPublisher {
                 throw error
             }
             log.info("Removed \(ids.count, privacy: .public) camera credential(s) from CloudKit")
-            return true
-        } catch let error as CKError where error.code == .unknownItem {
-            // iCloud doesn't know this record type, so nothing was ever stored.
             return true
         } catch {
             log.warning("Credential delete failed: \(error.localizedDescription, privacy: .public)")
