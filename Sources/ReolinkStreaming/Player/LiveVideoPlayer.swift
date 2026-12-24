@@ -84,8 +84,9 @@ public final class LiveVideoPlayer {
     /// The VT session used to populate `latestPixelBuffer`. Created
     /// lazily on the first sample whose format description we see;
     /// recreated whenever the format changes (rare — only on stream
-    /// restart). Nil when no samples have flowed through yet, or
-    /// after `removePicture()`.
+    /// restart), and at the next keyframe after the system took it
+    /// away. Nil when no samples have flowed through yet, or after
+    /// `removePicture()`.
     @ObservationIgnored
     private(set) var snapshotSession: VTDecompressionSession?
     @ObservationIgnored
@@ -100,6 +101,8 @@ public final class LiveVideoPlayer {
     /// an authentication error, we try the next. Useful for "try main as H.265, fall back
     /// to H.264 if camera doesn't speak it" patterns.
     private let urls: [URL]
+    /// A file to play over and over instead of `urls`.
+    private let loop: URL?
     private let username: String
     private let password: String
     private var client: RTSPClient?
@@ -110,9 +113,20 @@ public final class LiveVideoPlayer {
         self.init(urls: [url], username: username, password: password)
     }
 
-    public init(urls: [URL], username: String, password: String, rotationDegrees: Int = 0) {
+    public convenience init(urls: [URL], username: String, password: String, rotationDegrees: Int = 0) {
         precondition(!urls.isEmpty, "at least one URL is required")
+        self.init(urls: urls, loop: nil, username: username, password: password, rotationDegrees: rotationDegrees)
+    }
+
+    /// Plays a short video file over and over, as if it were a camera. Plays
+    /// until `stop()`. Letting go of the player doesn't end it.
+    public convenience init(looping file: URL, rotationDegrees: Int = 0) {
+        self.init(urls: [], loop: file, username: "", password: "", rotationDegrees: rotationDegrees)
+    }
+
+    private init(urls: [URL], loop: URL?, username: String, password: String, rotationDegrees: Int) {
         self.urls = urls
+        self.loop = loop
         self.username = username
         self.password = password
         let layer = AVSampleBufferDisplayLayer()
@@ -135,6 +149,7 @@ public final class LiveVideoPlayer {
         guard task == nil else { return }
         state = .connecting
         let urls = self.urls
+        let loop = self.loop
         let user = self.username
         let pass = self.password
 
@@ -149,7 +164,11 @@ public final class LiveVideoPlayer {
         )
 
         task = Task { [weak self] in
-            await self?.runSession(urls: urls, username: user, password: pass)
+            if let loop {
+                await self?.runLoop(loop)
+            } else {
+                await self?.runSession(urls: urls, username: user, password: pass)
+            }
         }
     }
 
@@ -176,6 +195,43 @@ public final class LiveVideoPlayer {
         snapshotSession = nil
         snapshotFormatDescription = nil
         latestPixelBuffer = nil
+    }
+
+    /// Needs no watchdog: the frames are in memory, and a layer that fails is
+    /// handled in `enqueue`.
+    private func runLoop(_ url: URL) async {
+        do {
+            let file = try await LoopingFile.samples(of: url)
+            try Task.checkCancellation()
+            enqueuedSampleCount = 0
+            droppedSampleCount = 0
+            didSetTimebase = false
+            state = .playing
+            var start = ContinuousClock.now
+            for index in 0... {
+                let frame = try file.frame(index)
+                let due = start + .seconds(frame.presentationTimeStamp.seconds)
+                try await Task.sleep(until: due, clock: .continuous)
+                // The wait can end just before `stop()` is called.
+                try Task.checkCancellation()
+                let late = ContinuousClock.now - due
+                if late > .seconds(1) {
+                    // The Mac or the app slept. Go on from here: the layer's
+                    // clock stood still, and the missed frames would rush by.
+                    start += late
+                    didSetTimebase = false
+                }
+                enqueue(frame)
+            }
+        } catch {
+            // `stop()` has set the state, and a new session may own it now.
+            if Task.isCancelled { return }
+            removePicture()
+            // The error itself can hold the file's path.
+            let nsError = error as NSError
+            log.error("Looping a file failed: \(nsError.domain, privacy: .public) \(nsError.code)")
+            state = .failed("The video file can't be played.")
+        }
     }
 
     private func runSession(urls: [URL], username: String, password: String) async {
@@ -492,10 +548,15 @@ public final class LiveVideoPlayer {
     /// (or whenever the format description changes — rare).
     private func snapshotDecode(_ sample: CMSampleBuffer) {
         guard let fd = CMSampleBufferGetFormatDescription(sample) else { return }
-        if snapshotSession == nil || snapshotFormatDescription !== fd {
+        // A lost decoder is replaced at a keyframe, the only place where a new
+        // one can start. Making one takes several milliseconds, so one that is
+        // lost again at once must not be replaced for every frame.
+        let isKeyframe = sample.sampleAttachments.first?[.notSync] as? Bool != true
+        if snapshotFormatDescription !== fd || (snapshotSession == nil && isKeyframe) {
             createSnapshotSession(formatDescription: fd)
         }
         guard let session = snapshotSession else { return }
+        let decoder = ObjectIdentifier(session)
         let generation = pictureGeneration
         var infoFlagsOut = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(
@@ -504,6 +565,9 @@ public final class LiveVideoPlayer {
             flags: [._EnableAsynchronousDecompression],
             infoFlagsOut: &infoFlagsOut
         ) { [weak self] status, _, imageBuffer, _, _ in
+            if status == kVTInvalidSessionErr {
+                Task { @MainActor [weak self] in self?.forgetSnapshotDecoder(decoder) }
+            }
             // Callback fires on a private VT queue. Hop to MainActor
             // to update `latestPixelBuffer`, which @Observable expects
             // to be touched on the same isolation as the rest of the
@@ -519,9 +583,20 @@ public final class LiveVideoPlayer {
                 latestPixelBuffer = boxed.buffer
             }
         }
+        if status == kVTInvalidSessionErr { forgetSnapshotDecoder(decoder) }
         if status != noErr && enqueuedSampleCount <= 5 {
             log.debug("VT decode frame status=\(status) sample#=\(self.enqueuedSampleCount)")
         }
+    }
+
+    /// The system took the decoder away, as iOS does in the background. Its
+    /// last picture isn't live any more. Does nothing if `decoder` was already
+    /// replaced.
+    private func forgetSnapshotDecoder(_ decoder: ObjectIdentifier) {
+        guard let session = snapshotSession, ObjectIdentifier(session) == decoder else { return }
+        pictureGeneration += 1
+        snapshotSession = nil
+        latestPixelBuffer = nil
     }
 
     private func createSnapshotSession(formatDescription: CMFormatDescription) {
@@ -529,6 +604,8 @@ public final class LiveVideoPlayer {
             VTDecompressionSessionInvalidate(existing)
             snapshotSession = nil
         }
+        // Kept even if this fails, so the next try is at a keyframe.
+        snapshotFormatDescription = formatDescription
         // 32BGRA is the friendliest format for downstream CIImage →
         // CGImage conversion. The IOSurface attribute lets the
         // hardware decoder write directly into a Metal-compatible
@@ -548,7 +625,6 @@ public final class LiveVideoPlayer {
         )
         guard status == noErr, let session else {
             log.error("VTDecompressionSessionCreate failed: \(status)")
-            snapshotFormatDescription = nil
             return
         }
         // Don't insist on real-time playback — if the device is
@@ -556,6 +632,5 @@ public final class LiveVideoPlayer {
         // layer's primary decode path is independent.
         VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanFalse)
         snapshotSession = session
-        snapshotFormatDescription = formatDescription
     }
 }
