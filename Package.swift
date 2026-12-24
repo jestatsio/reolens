@@ -1,15 +1,12 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
     name: "Reolens",
     platforms: [
-        // 0.5.0 raises the floor to macOS 26 / iOS 26 to adopt Liquid Glass
-        // and the ActivityKit + ControlWidget APIs that ship in those
-        // releases. Users on macOS 14 / iOS 18 receive security-only
-        // backports against the 0.4.x track per SECURITY.md.
-        .macOS(.v26),
-        .iOS(.v26),
+        // 0.11 requires macOS 27 / iOS 27. Older systems stay on 0.10.
+        .macOS(.v27),
+        .iOS(.v27),
         // 0.6.4 adds the AppWatch product (companion watchOS target).
         // Setting the floor at watchOS 11 lets the watch app run on
         // Series 6+ — the iOS/macOS floors are only consulted when
@@ -17,22 +14,13 @@ let package = Package(
         // affect the main app's deployment target.
         .watchOS(.v11),
         // 0.7.0 adds the AppTVOS product (Apple TV living-room viewer).
-        // tvOS 26 to match the iOS/macOS SDK floor.
+        // Stays on tvOS 26: the Apple TV app hasn't been released.
         .tvOS(.v26)
     ],
     products: [
         .library(name: "ReolinkAPI", targets: ["ReolinkAPI"]),
         .library(name: "ReolinkStreaming", targets: ["ReolinkStreaming"]),
         .library(name: "ReolinkBaichuan", targets: ["ReolinkBaichuan"]),
-        // 0.7.0 — Reolink UDP P2P wire format. Pure value-type
-        // codec; transport / discovery / NAT-traversal layers
-        // sit on top in later phases. See
-        // `docs/remote-connectivity.md`.
-        .library(name: "ReolinkBcUdp", targets: ["ReolinkBcUdp"]),
-        // 0.7.0 Phase 2 — discovery client + transport surface
-        // for the Reolink P2P service. Depends on ReolinkBcUdp
-        // for the wire codec.
-        .library(name: "ReolinkP2P", targets: ["ReolinkP2P"]),
         // 0.8.x — ReolensCore: the clean, Reolink-agnostic public API
         // contract (resource DTOs + the `CameraAPI` protocol). Zero deps;
         // the in-process implementation lives in AppShared and the HTTP
@@ -65,12 +53,6 @@ let package = Package(
         // mirroring the AppWatch precedent. See Sources/AppTVOS/README.md.
         .library(name: "AppTVOS", targets: ["AppTVOS"]),
         .executable(name: "Reolens", targets: ["Reolens"]),
-        // 0.7.0 — small diagnostic CLI for end-to-end smoke
-        // tests of the remote-connectivity stack against a real
-        // Reolink camera. Not shipped to users; lives in the
-        // package so `REOLENS_SMOKE_PASSWORD=… swift run RemoteSmoke <uid> <user>`
-        // works from a checkout.
-        .executable(name: "RemoteSmoke", targets: ["RemoteSmoke"]),
         // 0.10.0 — user-facing CLI + MCP server (`reolens-cli`), a client
         // of the Mac app's Local API. See docs/cli-mcp.md.
         .executable(name: "reolens-cli", targets: ["ReolensCLI"])
@@ -109,43 +91,6 @@ let package = Package(
                 // enabling it explicitly is rejected by the toolchain.
                 // Keep ExistentialAny as an opt-in until the codebase is
                 // fully migrated.
-                .enableUpcomingFeature("ExistentialAny")
-            ]
-        ),
-        .target(
-            // 0.7.0 Phase 1 (remote connectivity) — BcUdp wire
-            // codec. Pure value-type encode/decode of the three
-            // packet kinds (Disc / Data / Ack) Reolink uses when
-            // the camera is reached over UDP via their P2P
-            // service. No networking, no actors, no transport.
-            // See `docs/remote-connectivity.md`.
-            name: "ReolinkBcUdp",
-            path: "Sources/ReolinkBcUdp",
-            swiftSettings: [
-                .enableUpcomingFeature("ExistentialAny")
-            ]
-        ),
-        .target(
-            // 0.7.0 Phase 2 (remote connectivity) — discovery
-            // client + BcUdp transport protocol. Depends on the
-            // pure-codec ReolinkBcUdp module for the wire shapes;
-            // adds the actor + state machine that looks a camera
-            // up by UID via the `p2p*.reolink.com` cluster.
-            // Concrete NWConnection-backed transport lands in a
-            // follow-up; this phase ships the actor with a stub-
-            // able transport surface so the fallback / retry
-            // logic is fully testable today.
-            name: "ReolinkP2P",
-            // 0.7.0 Phase 3d — `RemoteTransport` conforms to
-            // `BcMessageTransport` from ReolinkBaichuan, so the
-            // P2P module gains a Baichuan dependency. The
-            // direction is "Baichuan defines the control-plane
-            // protocol; P2P provides a transport that satisfies
-            // it" — kept acyclic by leaving Baichuan unaware of
-            // the concrete remote-transport type.
-            dependencies: ["ReolinkBcUdp", "ReolinkBaichuan"],
-            path: "Sources/ReolinkP2P",
-            swiftSettings: [
                 .enableUpcomingFeature("ExistentialAny")
             ]
         ),
@@ -251,18 +196,6 @@ let package = Package(
                 .enableUpcomingFeature("ExistentialAny")
             ]
         ),
-        .executableTarget(
-            // 0.7.0 — diagnostic CLI for end-to-end smoke
-            // tests of `RemoteTransport` against a real
-            // Reolink camera. Run as:
-            //   REOLENS_SMOKE_PASSWORD=… swift run RemoteSmoke <uid> <username>
-            name: "RemoteSmoke",
-            dependencies: ["ReolinkP2P", "ReolinkBaichuan", "ReolinkBcUdp"],
-            path: "Sources/RemoteSmoke",
-            swiftSettings: [
-                .enableUpcomingFeature("ExistentialAny")
-            ]
-        ),
         .target(
             // 0.10.0 — HTTP client half of the contract. Foundation-only;
             // the transport is injectable so tests need no sockets.
@@ -317,23 +250,6 @@ let package = Package(
             name: "ReolinkBaichuanTests",
             dependencies: ["ReolinkBaichuan", "ReolinkAPI"],
             path: "Tests/ReolinkBaichuanTests"
-        ),
-        .testTarget(
-            // 0.7.0 Phase 1 — BcUdp codec round-trips. Pinned
-            // by structural property tests (encode → decode is
-            // identity) plus byte-layout tests that assert each
-            // field lives at the documented offset.
-            name: "ReolinkBcUdpTests",
-            dependencies: ["ReolinkBcUdp"],
-            path: "Tests/ReolinkBcUdpTests"
-        ),
-        .testTarget(
-            // 0.7.0 Phase 2 — discovery client fallback /
-            // redirect / timeout behavior, driven by a stub
-            // transport so the suite runs offline.
-            name: "ReolinkP2PTests",
-            dependencies: ["ReolinkP2P", "ReolinkBcUdp"],
-            path: "Tests/ReolinkP2PTests"
         ),
         .testTarget(
             // 0.8.x — ReolensCore contract round-trips. The DTOs are a

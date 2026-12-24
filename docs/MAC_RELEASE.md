@@ -91,7 +91,7 @@ git tag v0.10.0 && git push origin v0.10.0
 ```
 
 fires `release.yml` → `mac-testflight` + `ios-testflight` + `cli` run in
-parallel (the apps upload to the one record; `cli` builds the universal
+parallel (the apps upload to the one record; `cli` builds the Apple silicon
 `reolens-cli` tarball); `github-release` then publishes the GitHub Release
 with the CLI tarball attached.
 The job stamps `CURRENT_PROJECT_VERSION` with `${{ github.run_number }}`, and

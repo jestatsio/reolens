@@ -81,7 +81,7 @@ struct ReolensiOSApp: App {
                     // 0.7.0 — if Apple TV credential sync is on, re-publish
                     // the encrypted credentials so the TV picks up password
                     // changes made on this device.
-                    TVCredentialSync.republishIfEnabled(store: store)
+                    TVCredentialSync.syncAtLaunch(store: store)
                 }
                 .onContinueUserActivity(CameraContinuity.cameraDetailActivityType) { activity in
                     if CameraContinuity.handle(activity: activity) {
@@ -240,9 +240,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // ActivityKit itself). Without this the bridge stays nil and NO
         // Live Activity — local OR relayed — ever starts; this closes
         // that latent gap and is the prerequisite for the relay path.
-        if #available(iOS 26.0, *) {
-            EventNotifier.liveActivityBridge = MotionEventActivityBridge()
-        }
+        EventNotifier.liveActivityBridge = MotionEventActivityBridge()
         return true
     }
 
@@ -505,9 +503,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // server-free "Live Activity relay": the Hub already published
         // the MotionEvent; we update the activity locally here (a true
         // ActivityKit push would need a provider server — AGENTS.md §5).
-        if #available(iOS 26.0, *) {
-            await LiveActivityRelayUpdater.apply(event)
-        }
+        await LiveActivityRelayUpdater.apply(event)
     }
 
     /// 0.6.11 — check whether the Notification Service Extension

@@ -19,12 +19,10 @@ app — a few rules upfront save us all time.
 
 Tooling:
 
-- Xcode 26 (both platforms). 0.5.0 raised the deployment floor to
-  macOS 26 / iOS 26 to adopt Liquid Glass + ActivityKit + WidgetKit
-  desktop widgets; 0.5.1 leans on the same floor for
-  `FoundationModels`; 0.6.0 keeps it. The macOS app builds through
-  SwiftPM; iOS uses an xcodegen-managed Xcode project.
-- Swift 6.2 (strict concurrency on by default).
+- Xcode 27 (both platforms). 0.11 requires macOS 27 / iOS 27. The
+  macOS app builds through SwiftPM; iOS uses an xcodegen-managed Xcode
+  project.
+- Swift 6.4 (strict concurrency on by default).
 - An Apple Developer account for code signing iOS builds locally;
   unsigned macOS dev builds run fine via `./Scripts/build-app.sh run`.
 
@@ -70,7 +68,7 @@ the diagram. The short version:
 | RTSP / VideoToolbox / sample buffer / H.264 + H.265 decode | `Sources/ReolinkStreaming/` |
 | CGI commands, Codable models, URL building, `MaskSettings` | `Sources/ReolinkAPI/` |
 | Baichuan (port 9000, talkback, push, `findAlarmVideo`, XML helpers) | `Sources/ReolinkBaichuan/` |
-| State, persistence, iCloud, Keychain, App Intents, EventNotifier, SharedContainer, DigestScheduler, ThumbnailCache, ClipExporter, RecordingBookmarkStore, PrivacyZoneEditor*, ReolensGlass, ScrubberView, MotionEventActivityAttributes, ReolensScene, AllRecordingsView, AllRecordingsLoader, RecordingsCache, CameraFilterBar, HubExpansionStore, CameraNotificationPreferences, PerCameraNotificationsSection, BookmarkAutoDownloader, BackgroundDownloadPreferences, EventSummarizer, LiveActivityPushTokenRegistry, **RecordingsLoader, RecordingIndex, RecordingNLSearcher, PollManager, AppPreferences, CameraKeychainStore, CameraListPersistence, RecordingsScreenHeader, WeeklyScheduleEditor, NotificationHistory, RelayDiagnostics, CameraNotificationHealth, AdaptivePollSchedule, HomeKitBridge** | `Sources/AppShared/` |
+| State, persistence, iCloud, Keychain, App Intents, EventNotifier, SharedContainer, DigestScheduler, ThumbnailCache, ClipExporter, RecordingBookmarkStore, PrivacyZoneEditor*, ReolensGlass, ScrubberView, MotionEventActivityAttributes, ReolensScene, AllRecordingsView, AllRecordingsLoader, RecordingsCache, CameraFilterBar, HubExpansionStore, CameraNotificationPreferences, PerCameraNotificationsSection, BookmarkAutoDownloader, BackgroundDownloadPreferences, EventSummarizer, LiveActivityPushTokenRegistry, **RecordingsLoader, RecordingIndex, RecordingNLSearcher, PollManager, AppPreferences, CameraKeychainStore, CameraListPersistence, RecordingsScreenHeader, WeeklyScheduleEditor, NotificationHistory, RelayDiagnostics, CameraNotificationHealth, AdaptivePollSchedule** | `Sources/AppShared/` |
 | macOS SwiftUI views | `App/Views/` |
 | macOS menu-bar item + Recent-events popover | `App/MenuBar/` |
 | macOS desktop widgets (extension target) | `App/Widgets/` |

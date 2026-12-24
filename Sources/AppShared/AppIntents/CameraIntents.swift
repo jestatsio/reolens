@@ -20,7 +20,6 @@ private let log = Logger(subsystem: "com.reolens.app", category: "intents")
 /// The intent never receives or stores credentials. If the user's
 /// chosen camera has no Keychain password on the running device, the
 /// app surfaces the standard `EnterPasswordSheet` flow once focused.
-@available(iOS 16, macOS 13, *)
 public struct CameraEntity: AppEntity, Identifiable {
     public static var typeDisplayRepresentation: TypeDisplayRepresentation {
         "Camera"
@@ -41,7 +40,6 @@ public struct CameraEntity: AppEntity, Identifiable {
     }
 }
 
-@available(iOS 16, macOS 13, *)
 public struct CameraEntityQuery: EntityQuery {
     public init() {}
 
@@ -69,7 +67,6 @@ public struct CameraEntityQuery: EntityQuery {
     }
 }
 
-@available(iOS 16, macOS 13, *)
 public struct OpenCameraIntent: AppIntent {
     public static let title: LocalizedStringResource = "Open Camera"
     public static let description = IntentDescription("Opens Reolens with a specific camera focused for live view.")
@@ -182,7 +179,6 @@ public enum AppIntentFocus {
 /// optionally filtered to a specific camera. The intent itself only
 /// writes the focus target; the running app consumes it via
 /// `AppIntentFocus.consumePending()` on foreground.
-@available(iOS 16, macOS 13, *)
 public struct ShowTodayEventsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Show Today's Events"
     public static let description = IntentDescription("Opens Reolens to today's recordings. Optionally filter to a specific camera.")
@@ -222,7 +218,6 @@ public struct ShowTodayEventsIntent: AppIntent {
 /// 0.5.1 — "Mute (or unmute) <camera> notifications" — flips the
 /// per-camera notification preference. Effects sync to the user's
 /// other Apple devices via `NSUbiquitousKeyValueStore`.
-@available(iOS 16, macOS 13, *)
 public struct MuteCameraNotificationsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Mute Camera Notifications"
     public static let description = IntentDescription("Stop notifications from a specific camera. Run again (or set Enabled to true) to re-enable.")
@@ -251,7 +246,6 @@ public struct MuteCameraNotificationsIntent: AppIntent {
     }
 }
 
-@available(iOS 16, macOS 13, *)
 public struct ReolensShortcuts: AppShortcutsProvider {
     @AppShortcutsBuilder
     public static var appShortcuts: [AppShortcut] {

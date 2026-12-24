@@ -159,13 +159,7 @@ public struct SettingsBackgroundBucket: View {
 // MARK: - 5. Privacy & Sync
 
 public struct SettingsPrivacyBucket: View {
-    /// 0.6.0 — HomeKit bridge instance, owned at this level so the
-    /// `@Bindable` in `HomeKitSection` works.
-    @State private var homeKitBridge: HomeKitBridge
-
-    public init(homeKitBridge: HomeKitBridge? = nil) {
-        _homeKitBridge = State(initialValue: homeKitBridge ?? HomeKitBridge())
-    }
+    public init() {}
 
     public var body: some View {
         Group {
@@ -173,9 +167,6 @@ public struct SettingsPrivacyBucket: View {
             // Shown only to people who already turned it on, until the
             // Apple TV app ships.
             CameraCredentialSyncSection()
-            #if os(iOS)
-            HomeKitSection(bridge: homeKitBridge)
-            #endif
         }
     }
 }

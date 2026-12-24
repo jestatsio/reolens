@@ -51,11 +51,9 @@ In scope:
 - Local-network attacks against the app itself (e.g. malformed RTSP
   packets crashing the player, certificate-validation bypasses).
 - Privilege escalation on the host OS via the app's entitlements.
-- Tampering with the Sparkle update channel (signature bypass,
-  appcast spoofing) or the App Store distribution.
+- Tampering with the App Store distribution.
 - Privacy regressions: Reolens making network calls to anywhere other
-  than your Reolink devices, iCloud, the Sparkle appcast, or Apple's
-  own services.
+  than your Reolink devices, iCloud, or Apple's own services.
 - iCloud sync schema regressions that would expose camera passwords
   to other devices.
 - **App Group container leakage (0.5.0).** Widgets and the Live
@@ -120,16 +118,18 @@ report alleging any of them is broken is automatically in scope:
    payload other than RTSP/HTTP authentication to the specific
    Reolink device. The user can opt in to one exception, off by
    default: iCloud Keychain sync, which shares passwords with their
-   other Apple devices. Versions before 0.10.4 also offered "Stream on
+   other Apple devices. Turning it off keeps new passwords on the device
+   and leaves the shared copies in iCloud Keychain. Versions before 0.10.4 also offered "Stream on
    Apple TV", which stores them encrypted in the user's private iCloud
    (CloudKit) database. It can no longer be turned on, and turning it
-   off removes them.
+   off removes them. Any left by an older version are removed at
+   launch, on the device that turned it off.
 2. **iCloud sync carries metadata only.** `cameras.json` contains
    display name, host, port, username, grid layout, channel order,
    rotations — never a password.
 3. **No third-party analytics, no remote crash reporting.** The app
-   talks to your Reolink devices, iCloud, the Sparkle appcast
-   (macOS), and Apple's TestFlight / App Store — that's it.
+   talks to your Reolink devices, iCloud, and Apple's TestFlight /
+   App Store — that's it.
 4. **Drag and intent payloads carry IDs, never credentials.** The
    `com.reolens.channelDrag`, `com.reolens.deviceDrag`, and App
    Intents `OpenCameraIntent` paths all transport only UUIDs / channel
@@ -177,7 +177,5 @@ Once a fix is released:
 | other   | various                        | End of life. No backports.                                                              |
 
 The 0.5.0 deployment-floor bump exists so the app can adopt Liquid Glass plus the ActivityKit / WidgetKit / ControlWidget APIs Apple shipped in iOS 26 / macOS 26. Users who can't upgrade their OS should stay on the 0.4.x track. Any security fix that applies to both tracks will land on `main` (which targets 0.10.x) and be cherry-picked to the `release/0.4.x` branch for backport.
-
-**HomeKit bridge (added in 0.6.0):** the bridge is scaffolding pending Apple MFi certification — the stub `registerAccessoryIfNeeded(for:)` has no live attack surface today. Any security finding would apply to the completed implementation; report it the same way regardless.
 
 Outside this support matrix, we will not backport.

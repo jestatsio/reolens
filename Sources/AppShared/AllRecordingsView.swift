@@ -40,8 +40,7 @@ public struct AllRecordingsView: View {
     @State private var nowPlaying: PlayableRecording?
     @State private var bookmarkToast: String?
     /// 0.5.1 — `EventSummarizer`-produced digest of the day's events.
-    /// Recomputed after every reload; falls back to a count-based
-    /// summary on devices without Apple Intelligence.
+    /// Recomputed after every reload.
     @State private var digest: EventSummarizer.DailyDigest?
     /// 0.5.1 — Feed mode toggle. When `false` (the default), the
     /// list shows recordings for the selected day. When `true`, the

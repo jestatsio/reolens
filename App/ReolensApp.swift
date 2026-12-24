@@ -50,7 +50,7 @@ struct ReolensApp: App {
                     // 0.7.0 — if Apple TV credential sync is on, re-publish
                     // the encrypted credentials so the TV picks up any
                     // password changes made on this Mac.
-                    TVCredentialSync.republishIfEnabled(store: store)
+                    TVCredentialSync.syncAtLaunch(store: store)
                     // 0.5.0 Theme A5 — reconcile the daily overnight
                     // digest with the user's current settings. Idle
                     // until the user opts in; then a single

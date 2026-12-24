@@ -46,8 +46,7 @@ public struct BaichuanCredentials: Sendable {
 ///
 /// As of Phase 3c, `BaichuanClient` is a thin wrapper that
 /// delegates the wire-level work to an `any BcMessageTransport`.
-/// The transport — `LANTransport` for the TCP/9000 path,
-/// `RemoteTransport` for the future BcUdp-over-hole-punch path —
+/// The transport — `LANTransport` for the TCP/9000 path —
 /// owns the socket, the receive loop, the reply-slot map, the
 /// rolling message-num counter, and the negotiated cipher.
 ///
@@ -63,10 +62,9 @@ public struct BaichuanCredentials: Sendable {
 ///   MD5'd nonce hashes; kept here so consumers that already
 ///   read `client.credentials` continue to work.
 ///
-/// Pre-3c instances created via `init(credentials:)` get a
-/// `LANTransport` for free, preserving every call site in the
-/// codebase. The `lan(credentials:)` factory is the new
-/// preferred entry point; `remote(...)` lands with Phase 3d.
+/// `init(credentials:)` and `lan(credentials:)` do the same
+/// thing. Both use `LANTransport`, the only transport the app
+/// has.
 public actor BaichuanClient {
 
     public let credentials: BaichuanCredentials
@@ -80,9 +78,9 @@ public actor BaichuanClient {
     }
 
     /// Designated init taking an explicit transport. Use the
-    /// `lan(...)` / `remote(...)` factories rather than calling
-    /// this directly unless you have a custom transport (tests
-    /// inject scripted transports through this surface).
+    /// `lan(...)` factory rather than calling this directly
+    /// unless you have a custom transport (tests inject
+    /// scripted transports through this surface).
     public init(credentials: BaichuanCredentials, transport: any BcMessageTransport) {
         self.credentials = credentials
         self.transport = transport

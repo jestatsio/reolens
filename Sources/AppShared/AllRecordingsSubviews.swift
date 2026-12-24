@@ -17,12 +17,8 @@ private let log = Logger(subsystem: "com.reolens.app", category: "all-recordings
 /// original; here they're declared `internal` so the parent file can
 /// reference them across the module boundary. No behavior change.
 /// 0.5.1 — Inline digest row shown at the top of `AllRecordingsView`
-/// when the current day is being browsed. Tries on-device
-/// FoundationModels first; falls back to a deterministic count-based
-/// summary otherwise. Either way, this is purely on-device — no
-/// network calls. The `source` chip lets the user see at a glance
-/// whether they're looking at the AI-generated text or the basic
-/// fallback.
+/// when the current day is being browsed. The icon shows whether the
+/// text was written by a model or from the counts.
 internal struct TodayDigestRow: View {
     let digest: EventSummarizer.DailyDigest
 

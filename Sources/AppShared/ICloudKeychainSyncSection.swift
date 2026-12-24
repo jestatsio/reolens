@@ -48,7 +48,7 @@ public struct ICloudKeychainSyncSection: View {
     private var rationaleCopy: String {
         store.iCloudKeychainSyncEnabled
             ? "Your camera passwords sync to your other Apple devices through iCloud Keychain. Reolens never sees your passwords — Apple encrypts them end-to-end."
-            : "Off by default. Camera passwords stay on this device. Other Apple devices signed in to the same iCloud account see the camera list and have to re-enter the password locally."
+            : "Off by default. New camera passwords stay on this device. Other Apple devices signed in to the same iCloud account see the camera list and have to re-enter the password locally."
     }
 
     private var reversibilityCopy: String {

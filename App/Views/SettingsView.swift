@@ -183,25 +183,21 @@ struct SettingsView: View {
                         MenuBarController.shared.uninstall()
                         if launchAtLogin {
                             launchAtLogin = false
-                            if #available(macOS 13.0, *) {
-                                MenuBarController.shared.setLaunchAtLogin(false)
-                            }
+                            MenuBarController.shared.setLaunchAtLogin(false)
                         }
                     }
                 }
             Text("New in 0.4.0. Closing the window keeps Reolens running in the menu bar so motion notifications keep firing. Quit from the menu bar item to fully stop the app.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if #available(macOS 13.0, *) {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .disabled(!menuBarMode)
-                    .onChange(of: launchAtLogin) { _, newValue in
-                        MenuBarController.shared.setLaunchAtLogin(newValue)
-                    }
-                Text("Reolens starts in the menu bar at login so events from the moment you sit down at the Mac aren't missed.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
+            Toggle("Launch at login", isOn: $launchAtLogin)
+                .disabled(!menuBarMode)
+                .onChange(of: launchAtLogin) { _, newValue in
+                    MenuBarController.shared.setLaunchAtLogin(newValue)
+                }
+            Text("Reolens starts in the menu bar at login so events from the moment you sit down at the Mac aren't missed.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
         }
     }
 

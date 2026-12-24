@@ -65,11 +65,9 @@ the release if they diverge (AGENTS.md §13). Edit, regenerate, verify:
 - [ ] `App/Info.plist` → `CFBundleShortVersionString` (the reference) and
   `App/Widgets/Info.plist`.
 - [ ] `AppiOS/project.yml` → every `MARKETING_VERSION` (iOS, Widgets,
-  Notification Service, tvOS, `ReolensMac`) **and** the iOS targets'
+  Notification Service, tvOS, `ReolensMac`, Watch) **and** every literal
   `info.properties.CFBundleShortVersionString`.
-- [ ] `AppiOS/ci_scripts/add_watch_target.rb` → `MARKETING_VERSION`; and
-  `AppiOS/Watch/Info.plist` → `CFBundleShortVersionString`.
-- [ ] Regenerate the committed iOS plists: `cd AppiOS && xcodegen generate`.
+- [ ] Regenerate the committed plists: `cd AppiOS && xcodegen generate`.
 - [ ] `bash Scripts/check-versions.sh` → green.
 - [ ] **CHANGELOG.md** — add the new version section + the compare-link at the
   bottom.
@@ -93,7 +91,7 @@ four jobs:
    uploads via `xcrun altool --type macos`.
 2. **`ios-testflight`** — archives `ReolensiOS`, exports a signed `.ipa`,
    uploads to TestFlight.
-3. **`cli`** (0.10.0) — builds the universal `reolens-cli` tarball via
+3. **`cli`** (0.10.0) — builds the Apple silicon `reolens-cli` tarball via
    `Scripts/build-cli.sh` (ad-hoc signed until a Developer ID cert exists).
 4. **`github-release`** — after all three succeed, publishes the GitHub
    Release for the tag with the CLI tarball attached (the apps themselves
@@ -108,7 +106,7 @@ four jobs:
 - [ ] When ready for the public App Store, submit the build for review from the
   App Store tab (separate from TestFlight).
 - [ ] Confirm the GitHub Release for `vX.Y.Z` published, with the
-  `reolens-cli-X.Y.Z-macos-universal.tar.gz` asset attached.
+  `reolens-cli-X.Y.Z-macos-arm64.tar.gz` asset attached.
 
 ## Rolling back
 

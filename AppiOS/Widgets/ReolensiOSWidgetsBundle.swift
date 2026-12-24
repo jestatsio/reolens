@@ -10,7 +10,7 @@ import SwiftUI
 ///     snapshot.
 ///   - `LastMotionWidget` — Lock Screen accessory family.
 ///   - `MotionDigestWidget` — Home Screen, daily-digest summary.
-///   - `OpenCameraControlWidget` — Control Center (iOS 26+).
+///   - `OpenCameraControlWidget` — Control Center.
 ///   - `MotionEventActivityWidget` — in-flight motion event Live
 ///     Activity (Lock Screen + Dynamic Island).
 ///
@@ -24,9 +24,7 @@ struct ReolensiOSWidgetsBundle: WidgetBundle {
         CameraSnapshotWidget()
         LastMotionWidget()
         MotionDigestWidget()
-        if #available(iOS 26.0, *) {
-            OpenCameraControlWidget()
-            MotionEventActivityWidget()
-        }
+        OpenCameraControlWidget()
+        MotionEventActivityWidget()
     }
 }

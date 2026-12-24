@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
   workflow_dispatch:
 
 # Single concurrency group per ref — when a new commit lands on a PR we
@@ -30,8 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 0.5.0 floor: Package.swift declares `swift-tools-version: 6.2`
-      # plus `.macOS(.v26)` / `.iOS(.v26)`, so we need Xcode 26 or later.
+      # Package.swift declares `swift-tools-version: 6.4` plus
+      # `.macOS(.v27)` / `.iOS(.v27)`, so we need Xcode 27 or later.
       # CI uses the same Xcode 27 as release.yml, which Apple requires for
       # iPhone and iPad uploads from April 2027. The runner image rotates
       # point releases, so glob for the newest released 27.x.
@@ -239,14 +239,14 @@ jobs:
           path: Reolens.app
           if-no-files-found: error
 
-  # iOS app build. The `.xcodeproj` for the iPad/iPhone app is xcodegen-
-  # generated from `AppiOS/project.yml` (only the spec is committed),
-  # so CI regenerates it then runs an unsigned Simulator build.
+  # The App Store apps. The `.xcodeproj` is xcodegen-generated from
+  # `AppiOS/project.yml` (only the spec is committed), so CI regenerates it,
+  # builds each app unsigned and runs the iPhone UI tests.
   # Signing/TestFlight upload lives in release.yml on tag push.
   ios-build:
-    name: Build iOS app (Simulator)
+    name: Build apps
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 40
     needs: build-test
 
     steps:
@@ -287,42 +287,8 @@ jobs:
         working-directory: AppiOS
         run: xcodegen generate
 
-      # 0.5.0 — the iOS-build job is INFORMATIONAL on CI.
-      # 0.6.2 — re-evaluated, still informational. The runner-image
-      # constraints below haven't resolved on GitHub's macos-26
-      # image yet. Promoting this step to required (the original
-      # 0.6.2 plan) is deferred to 0.6.3; docs/ROADMAP.md tracks the
-      # dependency.
-      #
-      # macos-26 image quirks pile up:
-      #   * Stable Xcode 26.3 lacks the iOS 26.5 device-platform
-      #     bits that `generic/platform=iOS` resolves to ("iOS 26.5
-      #     is not installed. Please download and install the
-      #     platform from Xcode > Settings > Components").
-      #   * Beta Xcode 26.5 has the SDK but lacks the matching
-      #     simulator runtime, breaking actool ("No simulator
-      #     runtime version from [...] available to use with
-      #     iphonesimulator SDK version 23F5054d").
-      #   * `xcodebuild -downloadPlatform iOS` historically times
-      #     out on this runner with "Unable to connect to
-      #     simulator" (see comment in release.yml).
-      #
-      # The actual iOS build that ships to TestFlight is done by
-      # `release.yml` on tag push — that workflow runs the same
-      # Xcode 26.3 with the maintainer's certs + provisioning
-      # profiles, and exercises the full archive → IPA → TestFlight
-      # path. CI's role here is the early-warning compile signal,
-      # and `swift build` already covers it (the iOS target's Swift
-      # code is the same set of files SPM compiles for `swift build`
-      # via `.iOS(.v26)` in Package.swift).
-      #
-      # We still attempt the iOS build for visibility, but the job
-      # is `continue-on-error: true`. Flipping back to enforced is
-      # a one-line workflow change once the runner image settles.
-      - name: Attempt iOS build (best-effort, informational)
-        continue-on-error: true
+      - name: Build iPhone and iPad app
         run: |
-          set -x
           xcodebuild \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensiOS \
@@ -331,16 +297,20 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      # 0.7.0 — tvOS viewer compile check, best-effort (the tvOS
-      # platform/runtime is intermittently absent on the macos-26 runner
-      # image, same constraint as the iOS step above). The AppTVOS
-      # library's Swift is also compiled by `swift build` on the host via
-      # `.tvOS(.v26)` in Package.swift, so this is an extra signal, not
-      # the only one. Flip to enforced once the runner image settles.
-      - name: Attempt tvOS build (best-effort, informational)
-        continue-on-error: true
+      # The App Store Mac target has dependencies `swift build` never
+      # exercises. The first 0.9.0 tag failed here.
+      - name: Build Mac app
         run: |
-          set -x
+          xcodebuild \
+            -project AppiOS/ReolensiOS.xcodeproj \
+            -scheme ReolensMac \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build-mac \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Build Apple TV app
+        run: |
           xcodebuild \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensTVOS \
@@ -349,28 +319,27 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      # 0.6.0 plan §D — iOS simulator XCUITest job.
-      # Drives the high-risk navigation journeys (Cold launch →
-      # Settings → Notifications, Notification log push) against
-      # an iOS Simulator. Best-effort because runner image
-      # simulator runtime availability varies. The journey count
-      # is small (3 tests, ~30s total runtime); growing this is
-      # tracked in the release plan §D.
-      - name: Run iOS XCUITest journeys (best-effort)
-        continue-on-error: true
+      - name: Build Watch app
         run: |
-          set -x
-          # Pick the first available iPhone simulator runtime so
-          # the job survives image rotation without a config
-          # change. `xcrun simctl list devices available` returns
-          # something like "iPhone 17 (UUID) (Shutdown)".
-          DEST=$(xcrun simctl list devices available 2>/dev/null \
+          xcodebuild \
+            -project AppiOS/ReolensiOS.xcodeproj \
+            -scheme ReolensWatch \
+            -destination 'generic/platform=watchOS' \
+            -derivedDataPath build-watch \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      # Signed locally ("-"), not unsigned: without entitlements CloudKit
+      # crashes the app at launch.
+      - name: Run iPhone UI tests
+        run: |
+          DEST=$(xcrun simctl list devices available \
             | awk '/iPhone [0-9]+/ {print $0; exit}' \
             | sed 's/^[[:space:]]*//' \
-            | awk -F' \\(' '{print $1}' || true)
+            | awk -F' \\(' '{print $1}')
           if [ -z "$DEST" ]; then
-            echo "No iPhone simulator runtime available; skipping XCUITest job."
-            exit 0
+            echo "No iPhone simulator available, so the UI tests can't run." >&2
+            exit 1
           fi
           xcodebuild test \
             -project AppiOS/ReolensiOS.xcodeproj \
@@ -378,7 +347,7 @@ jobs:
             -sdk iphonesimulator \
             -destination "platform=iOS Simulator,name=$DEST" \
             -only-testing:ReolensiOSUITests \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
 
       - name: Validate iOS app icons (best-effort)
         continue-on-error: true

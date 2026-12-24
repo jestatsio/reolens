@@ -32,15 +32,32 @@ public enum TVCredentialSync {
         defer { removing = false }
         await publishing?.value
         guard await remove(cameraIDs) else { return false }
-        defaults.set(false, forKey: enabledKey)
+        defaults.removeObject(forKey: enabledKey)
         return true
     }
 
-    /// Re-publish all credentials if the opt-in is on. Call on launch and
-    /// after a password add/change so the Apple TV stays current.
-    public static func republishIfEnabled(store: CameraStore) {
-        guard isEnabled, !removing else { return }
-        republish(store: store)
+    /// Call on launch. Re-publishes all credentials if the opt-in is on, so
+    /// the Apple TV stays current, and finishes an older version's turn-off.
+    public static func syncAtLaunch(store: CameraStore) {
+        let ids = store.cameras.map(\.id)
+        if !isEnabled {
+            Task { await removeLeftovers(cameraIDs: ids) }
+        } else if !removing {
+            republish(store: store)
+        }
+    }
+
+    /// Before 0.10.4, turning the opt-in off saved `false` even when iCloud
+    /// kept the passwords. A saved `false` means they still need removing.
+    package static func removeLeftovers(
+        cameraIDs: [UUID],
+        defaults: UserDefaults = .standard,
+        remove: @MainActor ([UUID]) async -> Bool = {
+            await CloudKitCameraCredentialPublisher().deleteAll(cameraIDs: $0)
+        }
+    ) async {
+        guard defaults.object(forKey: enabledKey) != nil, !defaults.bool(forKey: enabledKey) else { return }
+        _ = await turnOff(cameraIDs: cameraIDs, defaults: defaults, remove: remove)
     }
 
     private static func republish(store: CameraStore) {

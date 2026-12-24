@@ -36,8 +36,6 @@
 		<string>_http._tcp</string>
 		<string>_rtsp._tcp</string>
 	</array>
-	<key>NSHomeKitUsageDescription</key>
-	<string>Reolens can expose your Reolink cameras as HomeKit cameras so they appear alongside other HomeKit accessories in the Home app.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Reolens connects to Reolink cameras on your local Wi-Fi network for live view and recordings.</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -55,8 +53,6 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
-	<key>UIRequiresFullScreen</key>
-	<false/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

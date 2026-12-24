@@ -167,9 +167,8 @@ final class MenuBarController {
         NSApp.sendAction(#selector(NSApplication.newWindowForTab(_:)), to: nil, from: nil)
     }
 
-    // MARK: - Launch at login (macOS 13+)
+    // MARK: - Launch at login
 
-    @available(macOS 13.0, *)
     func setLaunchAtLogin(_ enabled: Bool) {
         let service = SMAppService.mainApp
         do {

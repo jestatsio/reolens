@@ -77,29 +77,12 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
     /// it on. Added in 0.4.1; forward-compatible decode-and-ignore.
     public var hiddenAppBadgeChannels: Set<Int> = []
 
-    /// 0.6.0 Slice B2 — per-camera opt-in to HomeKit exposure.
-    /// Stored on the entry so the choice round-trips through
-    /// `cameras.json` to other Apple devices. Default OFF so the
-    /// `HomeKitBridge` only attempts to register accessories the
-    /// user explicitly chose. Forward-compatible decode-and-ignore
-    /// when older Reolens builds read a newer cameras.json.
+    /// Unused since 0.11. Kept because devices on 0.10 share this file.
     public var homeKitEnabled: Bool = false
 
-    /// 0.7.0 Phase 4b (remote connectivity) — Reolink camera UID,
-    /// fetched on first successful LAN login via the Baichuan
-    /// `msg_id=114` exchange (see
-    /// `Sources/ReolinkBaichuan/BaichuanUID.swift`). The UID is
-    /// the only key needed to look the camera up through Reolink's
-    /// P2P discovery cluster when the LAN endpoint is unreachable
-    /// (user is away from home, on cellular, etc.). nil means
-    /// "not yet captured" — the next successful LAN session will
-    /// populate it. Forward-compatible decode-and-ignore for
-    /// older Reolens builds reading a newer cameras.json.
-    ///
-    /// The UID is **never** shown to the user. It exists to
-    /// preserve the zero-config UX contract: the user adds a
-    /// camera on LAN, Reolens silently remembers the UID, and
-    /// remote access "just works" later without any extra step.
+    /// Reolink camera UID, captured on a successful Baichuan login.
+    /// Nothing uses it since 0.11; it stays so the synced
+    /// `cameras.json` keeps its shape. Never shown to the user.
     public var uid: String? = nil
 
     /// 0.9.0 A4 — control plane the session should use to reach this camera.
@@ -157,8 +140,8 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
              channelOrder,
              tlsFingerprint,           // 0.4.1: TOFU TLS pinning
              hiddenAppBadgeChannels,   // 0.4.1: per-channel "hide app badges"
-             homeKitEnabled,           // 0.6.0 Slice B2: HomeKit exposure opt-in
-             uid,                      // 0.7.0 Phase 4b: Reolink P2P identifier
+             homeKitEnabled,           // unused since 0.11, kept for 0.10 devices
+             uid,                      // 0.7.0 Phase 4b: Reolink camera UID
              controlTransport          // 0.9.0 A4: persisted control plane (skip web-API re-probe)
     }
 
@@ -205,11 +188,7 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
         // cameras.json without the field decodes cleanly. Per
         // AGENTS.md §7's forward-compatible-decode rule.
         self.homeKitEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .homeKitEnabled)) ?? false
-        // 0.7.0 Phase 4b — optional, decode-and-ignore. Older
-        // Reolens builds reading a newer cameras.json silently
-        // drop the field; the user keeps LAN-only behavior on
-        // those installs while the newer install has remote
-        // access available.
+        // Optional: files from before 0.7.0 don't have it.
         self.uid = try? c.decodeIfPresent(String.self, forKey: .uid)
         // 0.9.0 A4 — optional + `try?` so an absent key (legacy cameras.json)
         // OR an unrecognized future transport string both decode to nil rather
@@ -582,18 +561,6 @@ public final class CameraStore {
     /// through this public surface. `migrateKeychainSync` sets it.
     public var iCloudKeychainSyncEnabled: Bool { keychainStore.iCloudSyncEnabled }
 
-    /// 0.6.0 Slice B2 — update a camera's HomeKit-exposure flag.
-    /// Mirrors the existing per-entry write helpers (e.g.
-    /// `setRotation`) — locates the entry, flips the field, persists
-    /// via `save()` so the change rides the iCloud sync to other
-    /// Apple devices.
-    public func setHomeKitEnabled(_ enabled: Bool, for id: CameraEntry.ID) {
-        guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }
-        guard cameras[i].homeKitEnabled != enabled else { return }
-        cameras[i].homeKitEnabled = enabled
-        save()
-    }
-
     /// Turn iCloud Keychain sync on or off: move every known camera
     /// password to the requested side, then set
     /// `iCloudKeychainSyncEnabled`. Turning sync on moves passwords to
@@ -845,12 +812,12 @@ public final class CameraStore {
         save()
     }
 
-    /// 0.7.0 Phase 4b — persist the Reolink P2P UID observed
+    /// 0.7.0 Phase 4b — persist the Reolink UID observed
     /// during the camera's first successful Baichuan login.
     /// Idempotent: writing the same UID is a no-op, so the
     /// CameraSession hook can call it on every login without
     /// thrashing iCloud sync. The UID is never shown to the user
-    /// — see `CameraEntry.uid` for the rationale.
+    /// — see `CameraEntry.uid`.
     public func recordUID(_ uid: String, for id: CameraEntry.ID) {
         guard !uid.isEmpty else { return }
         guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }
