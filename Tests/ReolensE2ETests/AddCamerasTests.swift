@@ -13,13 +13,18 @@ extension EndToEndTests {
         private final class List: CameraListPersistence.Backend {
             var data: Data?
             var refusesWrites = false
+            /// Another device's list, which comes in just before the next write.
+            var arriving: Data?
             func read() -> Data? { data }
             func write(_ data: Data) throws {
                 if refusesWrites { throw CocoaError(.fileWriteOutOfSpace) }
                 self.data = data
             }
             func conflict() -> CameraListPersistence.Conflict? { nil }
-            func inOneStep(_ body: () throws -> Void) throws { try body() }
+            func inOneStep(_ body: () throws -> Void) throws {
+                if let arriving { (data, self.arriving) = (arriving, nil) }
+                try body()
+            }
         }
 
         private final class Passwords: KeychainItems {
@@ -329,6 +334,43 @@ extension EndToEndTests {
             await baichuan.answer()
             #expect(await adding.value == nil)
             #expect(store.cameras.isEmpty && passwords.stored.isEmpty && !model.isSigningIn)
+        }
+
+        /// What another device saved, without its password.
+        private func listOfAnotherDevice(_ camera: CameraEntry) throws -> Data {
+            let list = List()
+            let other = CameraStore(
+                listPersistence: CameraListPersistence(backend: list, errors: AppErrorRecorder(storeURL: nil)),
+                preferences: preferences,
+                keychainStore: CameraKeychainStore(items: Passwords())
+            )
+            #expect(other.add(camera, password: "x"))
+            return try #require(list.data)
+        }
+
+        @Test("a camera that another device adds during the sign-in is there once, with this password", arguments: [true, false])
+        func addedElsewhere(beforeSaving: Bool) async throws {
+            let theirs = CameraEntry(displayName: "Theirs", host: Self.porchHost, port: 80, username: "admin")
+            let data = try listOfAnotherDevice(theirs)
+            let baichuan = BaichuanLogins(accepted: .max, answers: false)
+            use(baichuan)
+            await choose(found(Self.porchHost, "Porch", .baichuan))
+            let adding = Task { await add() }
+            await wait { await baichuan.count == 1 }
+            if beforeSaving {
+                list.data = data
+                store.reloadFromStorageIfChanged()
+                #expect(store.cameras.map(\.id) == [theirs.id])
+            } else {
+                list.arriving = data
+            }
+            await baichuan.answer()
+            #expect(await adding.value == .allAdded)
+            #expect(store.cameras.map(\.id) == [theirs.id])
+            #expect(model.added == [theirs.id])
+            #expect(store.selection?.deviceID == theirs.id)
+            #expect(passwords.stored.count == 1)
+            #expect(CameraKeychainStore(items: passwords).password(for: theirs.id) == "hunter2")
         }
 
         @Test("a list that can't be saved keeps the camera chosen")
