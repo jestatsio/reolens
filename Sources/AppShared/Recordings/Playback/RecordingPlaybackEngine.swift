@@ -219,6 +219,7 @@ public final class RecordingPlaybackEngine {
         loaderPollTask?.cancel()
         loaderPollTask = Task { [weak self] in
             var stuck = 0
+            var receivedBefore: Int64 = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 guard let loader = await self.loader else { return }
@@ -234,7 +235,8 @@ public final class RecordingPlaybackEngine {
                 // Once a clip plays, AVPlayer doesn't report a piece that failed to load.
                 // It waits, and may ask again. After 2 seconds of that, it's an error.
                 let hasFailed = await loader.engine.hasFailed
-                if !self.waitsForVideo { stuck = 0 } else if hasFailed { stuck += 1 }
+                if !self.waitsForVideo || received > receivedBefore { stuck = 0 } else if hasFailed { stuck += 1 }
+                receivedBefore = received
                 if stuck == 8, self.player?.currentItem?.status != .failed, !Task.isCancelled {
                     self.teardown()
                     self.status = .failed("This recording stopped loading. Close it and open it again.")
@@ -244,8 +246,10 @@ public final class RecordingPlaybackEngine {
         }
     }
 
-    /// Whether the player should be playing but has nothing to show.
+    /// Whether the player should be playing, or waits on its first picture, but has
+    /// nothing to show.
     private var waitsForVideo: Bool {
+        if status == .loading { return true }
         guard let player, let item = player.currentItem else { return false }
         switch player.timeControlStatus {
         case .paused: return false

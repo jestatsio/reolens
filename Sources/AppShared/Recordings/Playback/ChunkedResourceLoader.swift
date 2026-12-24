@@ -243,7 +243,8 @@ public actor StreamingEngine {
     func useStoredClip() {
         guard !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL, camera: camera) else { return }
         let size = (try? FileManager.default.attributesOfItem(atPath: cached.path)[.size] as? Int64) ?? 0
-        if size > 0 {
+        // Of another length, it isn't what the player was told about.
+        if size > 0, totalBytes == nil || totalBytes == size {
             if let scratchURL { try? FileManager.default.removeItem(at: scratchURL) }
             totalBytes = size
             bytesReceived = size
@@ -385,7 +386,7 @@ public actor StreamingEngine {
         try await ensureScratch()
         // Again and again, because a camera can send less than was asked for.
         while let missing = missingRanges(within: range).first {
-            // The clip that was stored meanwhile is shorter.
+            // Never with a stored clip. Without this, it would ask forever.
             if isComplete { throw MissingPiece() }
             let failedBefore = hasFailed
             do {

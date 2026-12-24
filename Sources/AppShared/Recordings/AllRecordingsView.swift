@@ -1039,7 +1039,7 @@ public struct AllRecordingsView: View {
         Task {
             let url: URL
             do {
-                url = try await session.recordingURL(source: file.name)
+                url = try await session.recordingURL(of: file)
             } catch {
                 showLoginProblem(error)
                 return

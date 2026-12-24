@@ -69,6 +69,9 @@ public actor CGIClient {
         let rest = refusal.map { $0.until - now() } ?? .zero
         return rest > .zero ? rest : Self.firstRest
     }
+    /// After a new login failed that wasn't needed yet. Two in a row could end a
+    /// session that still works.
+    private var earlyLoginRests: ContinuousClock.Instant?
     private var turnTaken = false
     private var turnWaiters: [CheckedContinuation<Void, any Error>] = []
     private var transportBusy = false
@@ -121,16 +124,19 @@ public actor CGIClient {
     }
 
     /// A login that lasts at least `duration`, for an address that is used that
-    /// long, such as a recording's. If the camera gives shorter ones, half of
-    /// theirs is enough. The one before stays open on the camera until it runs
-    /// out, because others may still use it. If there is no new one, it has to do.
+    /// long, such as a recording's. If the camera gives shorter ones, one that is
+    /// less than ten minutes old is enough, or has half its time left. The one
+    /// before stays open on the camera until it runs out, because others may still
+    /// use it. If there is no new one, it has to do, for the next five minutes too.
     public func login(lasting duration: TimeInterval) async throws -> Token {
         let current = try await login()
-        guard current.isExpiring(within: min(duration, current.leaseTime / 2)) else { return current }
+        let enough = min(duration, max(current.leaseTime / 2, current.leaseTime - 600))
+        guard current.isExpiring(within: enough), earlyLoginRests.map({ now() >= $0 }) ?? true else { return current }
         do {
             return try await newLogin()
         } catch {
             try Task.checkCancellation()
+            earlyLoginRests = now() + Self.firstRest
             return current
         }
     }
