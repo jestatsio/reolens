@@ -66,17 +66,40 @@ enum TVCloud {
         return items
     }
 
+    /// Asks up to three times. After one missed answer, a hub would show as
+    /// a single camera until the next load.
+    static func retrying<Answer>(pause: Duration = .seconds(2), _ ask: () async throws -> Answer) async -> Answer? {
+        var triesLeft = 3
+        while true {
+            do {
+                return try await ask()
+            } catch {
+                guard !Task.isCancelled else { return nil }
+                triesLeft -= 1
+                // Cameras lock an account after a few refused sign-ins.
+                if case ReolinkClientError.loginFailed = error { triesLeft = 0 }
+                guard triesLeft > 0 else {
+                    // Not `String(describing:)`: a URLError lists the address.
+                    log.warning("Camera didn't list its channels: \(error.localizedDescription, privacy: .public)")
+                    return nil
+                }
+                guard (try? await Task.sleep(for: pause)) != nil else { return nil }
+            }
+        }
+    }
+
     @Sendable static func channels(_ credential: CameraCredential) async -> [ChannelStatus] {
         guard let camera = credential.camera else { return [] }
         let client = CGIClient(
             credentials: CameraCredentials(host: camera.host, port: camera.port, username: camera.username, password: credential.password, useHTTPS: camera.useHTTPS),
             tlsPolicy: TLSPinningPolicy(expectedFingerprint: camera.tlsFingerprint, onObserved: { _ in }, onMismatch: { _, _ in }))
-        var found: [ChannelStatus] = []
-        if let info = try? await client.send(Commands.getDevInfo(), as: DeviceInfoEnvelope.self), info.DevInfo.isNVR,
-           let status = try? await client.send(Commands.getChannelStatus(), as: ChannelStatusEnvelope.self) {
-            found = status.status
+        let found = await retrying {
+            let info = try await client.send(Commands.getDevInfo(), as: DeviceInfoEnvelope.self)
+            guard info.DevInfo.isNVR else { return [ChannelStatus]() }
+            return try await client.send(Commands.getChannelStatus(), as: ChannelStatusEnvelope.self).status
         }
-        await client.logout()
-        return found
+        // In its own task, so leaving the app during a load still signs out.
+        await Task { await client.logout() }.value
+        return found ?? []
     }
 }

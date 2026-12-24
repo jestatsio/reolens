@@ -29,3 +29,53 @@ struct TVCloudRecordTests {
         #expect(try TVCloud.decode([]).credentials.isEmpty)
     }
 }
+
+@Suite("Apple TV asks a camera again")
+struct TVCloudRetryTests {
+    @Test("A camera that answers the third time still shows its channels")
+    func thirdTime() async {
+        var asked = 0
+        let answer = await TVCloud.retrying(pause: .zero) {
+            asked += 1
+            if asked < 3 { throw URLError(.timedOut) }
+            return "channels"
+        }
+        #expect(answer == "channels")
+    }
+
+    @Test("A camera that never answers is asked three times")
+    func givesUp() async {
+        var asked = 0
+        let answer: String? = await TVCloud.retrying(pause: .zero) {
+            asked += 1
+            throw URLError(.timedOut)
+        }
+        #expect(answer == nil)
+        #expect(asked == 3)
+    }
+
+    @Test("A refused password isn't sent again, because cameras lock the account")
+    func refused() async {
+        var asked = 0
+        let answer: String? = await TVCloud.retrying(pause: .zero) {
+            asked += 1
+            throw ReolinkClientError.loginFailed(nil)
+        }
+        #expect(answer == nil)
+        #expect(asked == 1)
+    }
+
+    @Test("Leaving the app stops the asking", .timeLimit(.minutes(1)))
+    func canceled() async {
+        let task = Task {
+            var asked = 0
+            let _: String? = await TVCloud.retrying(pause: .seconds(3600)) {
+                asked += 1
+                throw URLError(.cancelled)
+            }
+            return asked
+        }
+        task.cancel()
+        #expect(await task.value == 1)
+    }
+}
