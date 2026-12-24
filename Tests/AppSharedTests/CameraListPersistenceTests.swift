@@ -18,6 +18,8 @@ struct CameraListPersistenceTests {
         var buffer: Data?
         func read() -> Data? { buffer }
         func write(_ data: Data) { buffer = data }
+        func conflict() -> CameraListPersistence.Conflict? { nil }
+        func inOneStep(_ body: () throws -> Void) throws { try body() }
     }
 
     private func makeEntry(name: String) -> CameraEntry {

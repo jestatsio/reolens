@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Long recordings start after about a second.** Reolens used to load the
   whole clip first and could give up on a slow connection.
 - **A recording that stops loading says so** instead of waiting forever.
+- **Cameras no longer disappear when two of your devices save the camera list
+  at the same time.** Reolens now joins both lists. A camera you removed just
+  before may come back once.
 
 ## [0.10.5] — 2026-12-24
 
