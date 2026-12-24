@@ -308,10 +308,14 @@ extension MCPServer {
                 return kind
             }
         }
+        if let text = arguments["text"], !text.isNull, text.stringValue == nil {
+            throw MCPToolFailure.invalid("text must be a string")
+        }
         return RecordingQuery(
             from: from, to: to, types: types,
             cursor: arguments["cursor"]?.stringValue,
-            limit: arguments["limit"]?.intValue
+            limit: arguments["limit"]?.intValue,
+            text: arguments["text"]?.stringValue
         )
     }
 

@@ -139,7 +139,7 @@ public struct LiveTile: View {
             // Some paired cameras (Argus 4 Pro) don't report two lenses, but
             // their frames give it away.
             if LiveTileRules.isDualLens(size), !session.isDualLens(channel: channel.channel) {
-                store.setDualLensOverride(true, deviceID: session.entry.id, channel: channel.channel)
+                store.recordDualLens(deviceID: session.entry.id, channel: channel.channel)
             }
         }
         .onChange(of: paused) { _, isPaused in

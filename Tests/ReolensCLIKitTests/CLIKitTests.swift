@@ -111,12 +111,13 @@ struct CLIParseTests {
 
     @Test("recordings --since resolves against the injected now")
     func recordingsSince() {
-        guard case .run(_, .recordingsList(let query)) = parse(["--camera", "C", "recordings", "list", "--since", "24h", "--types", "person,vehicle"]) else {
+        guard case .run(_, .recordingsList(let query)) = parse(["--camera", "C", "recordings", "list", "--since", "24h", "--types", "person,vehicle", "--text", "red truck"]) else {
             Issue.record("expected recordings run"); return
         }
         #expect(query.to == Date(timeIntervalSince1970: 1_000_000))
         #expect(query.from == Date(timeIntervalSince1970: 1_000_000 - 86400))
         #expect(query.types == [.person, .vehicle])
+        #expect(query.text == "red truck")
     }
 
     @Test("settings set requires a field; mcp-server and bad output parse distinctly")
@@ -234,6 +235,38 @@ struct CLIRunnerTests {
         let outcome = await CLIRunner().run(.ptz(PTZCommand(op: .left), durationMs: 1), config: camConfig, api: fake)
         #expect(outcome.exitCode == 0)
         #expect(fake.ptzOps == [.left, .stop])
+    }
+
+    @Test("text output ends a clip's line with its description")
+    func recordingLines() {
+        let start = Date(timeIntervalSince1970: 0), end = Date(timeIntervalSince1970: 30)
+        let clips = [
+            RecordingResource(id: "a", start: start, end: end, triggers: [.person], description: "Person standing by a door"),
+            RecordingResource(id: "b", start: start, end: end, triggers: [.vehicle]),
+        ]
+        #expect(TextRender.recordings(RecordingPage(items: clips)) == """
+            1970-01-01T00:00:00Z  a  30s  person  Person standing by a door
+            1970-01-01T00:00:00Z  b  30s  vehicle
+            """)
+        // From an app that ignores --text: no match on this page, but maybe on the next.
+        #expect(TextRender.recordings(RecordingPage(items: [], nextCursor: "abc")) == "next: --cursor abc")
+        #expect(TextRender.recordings(RecordingPage(items: [])) == "No recordings in window")
+    }
+
+    @Test("a described event shows its sentence in place of the detection, and counts toward --max-events")
+    func describedEvent() async {
+        let fake = FakeAPI()
+        fake.eventList = [(EventKind.ai, nil), (.described, "Person standing by a door"), (.motionStop, nil)].map {
+            EventResource(id: "E", cameraID: "CAM-1", channel: 0, kind: $0.0, detection: .person, timestamp: Date(timeIntervalSince1970: 0), description: $0.1)
+        }
+        var text = config
+        text.output = .text
+        let outcome = await CLIRunner().run(.events(maxEvents: 2, detections: nil), config: text, api: fake)
+        #expect(outcome.stdout == """
+            1970-01-01T00:00:00Z  CAM-1 ch0  person
+            1970-01-01T00:00:00Z  CAM-1 ch0  Person standing by a door
+
+            """)
     }
 
     @Test("events honor --max-events")

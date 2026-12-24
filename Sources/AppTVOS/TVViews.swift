@@ -29,24 +29,16 @@ public struct TVRootView: View {
                 Task { await store.accountChanged() }
             }
         }
-        // Keep looking while there are no cameras, so they appear by
-        // themselves after sharing is turned on.
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            await store.load()
-            while (try? await Task.sleep(for: .seconds(10))) != nil {
-                if store.state != .ready { await store.load() }
-            }
+        // Also while a picture is open. Control Center makes the app inactive,
+        // and must not end this: a new start asks every camera again.
+        .task(id: scenePhase == .background) {
+            if scenePhase != .background { await store.keepLooking() }
         }
     }
 }
 
 struct TVCameraGridView: View {
     let store: TVCameraStore
-
-    /// Only for a check the user started. The 10 second repeat must not take
-    /// the remote's focus from the only button.
-    @State private var isChecking = false
 
     private let columns = [GridItem(.adaptive(minimum: 340), spacing: 48)]
 
@@ -66,9 +58,11 @@ struct TVCameraGridView: View {
                 "iCloud isn't available on this Apple TV right now. Try again in a few minutes."
             )
         case .restricted:
+            // No setting to name: tvOS 27.3 lists nothing about iCloud under
+            // Restrictions, and a device management profile can do it too.
             problem(
-                "Can't reach iCloud", icon: "icloud.slash",
-                "iCloud is restricted on this Apple TV. Check Settings > Profiles and Accounts."
+                "iCloud is restricted", icon: "icloud.slash",
+                "This Apple TV doesn't let Reolens use iCloud."
             )
         case .nothingShared:
             problem(
@@ -96,14 +90,10 @@ struct TVCameraGridView: View {
     }
 
     private func problem(_ title: String, icon: String, _ text: String) -> some View {
+        // Never disabled: the button would lose the remote's focus.
         TVProblemView(title: title, icon: icon, text: text, button: "Check Again") {
-            isChecking = true
-            Task {
-                await store.load()
-                isChecking = false
-            }
+            Task { await store.checkAgain() }
         }
-        .disabled(isChecking)
     }
 }
 
@@ -122,6 +112,8 @@ struct TVProblemView: View {
             Text(text)
         } actions: {
             Button(button, action: action)
+                // VoiceOver starts here, not on the text above.
+                .accessibilityHint("\(title). \(text)")
         }
     }
 }
@@ -131,6 +123,10 @@ struct TVProblemView: View {
 struct TVCameraCard: View {
     let name: String
 
+    @Environment(\.isFocused) private var isFocused
+    /// Room for two lines of the name at every text size.
+    @ScaledMetric(relativeTo: .headline) private var nameHeight = 96
+
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "video.fill")
@@ -139,11 +135,49 @@ struct TVCameraCard: View {
                 .accessibilityHidden(true)
             Text(name)
                 .font(.headline)
-                .lineLimit(1)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
         }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .frame(height: 220)
+        .frame(height: 144 + nameHeight)
         .background(.regularMaterial, in: .rect(cornerRadius: 24))
+        // In light appearance the focused tile is white, like the others.
+        .overlay {
+            if isFocused { RoundedRectangle(cornerRadius: 24).strokeBorder(.primary, lineWidth: 6) }
+        }
+    }
+}
+
+/// What the live view shows for a player's state.
+enum TVLiveStatus: Hashable {
+    case connecting, playing, refused, failed
+
+    /// `details` is the camera's `connection`, and `refused` the one a camera
+    /// last refused. Without a player, a refused password stays refused.
+    init(_ state: LivePlayerState?, details: Int? = nil, refused: Int? = nil) {
+        switch state {
+        case nil where refused != nil && refused == details: self = .refused
+        case .playing: self = .playing
+        case .failed(let text):
+            // The player gives only a text, with the error of every address
+            // it tried. So ask the errors for their own words.
+            let refusals: [RTSPError] = [.authenticationFailed, .status(401)]
+            self = refusals.contains { text.contains($0.description) } ? .refused : .failed
+        default: self = .connecting
+        }
+    }
+
+    /// Starts over 10 seconds after a failure. Never after a refused password:
+    /// cameras lock an account after a few.
+    @MainActor
+    func startOver(
+        inFront: Bool,
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        _ restart: () -> Void
+    ) async {
+        guard self == .failed, inFront, (try? await sleep(.seconds(10))) != nil, !Task.isCancelled else { return }
+        restart()
     }
 }
 
@@ -155,43 +189,66 @@ struct TVLiveFullscreenView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: LiveVideoPlayer?
+    /// Goes up with every start, so each failure gets its own wait.
+    @State private var starts = 0
+    /// The details the camera refused. They outlive the player, which stops
+    /// when the person leaves or iCloud reports another account.
+    @State private var refused: Int?
+
+    private var details: Int? { store.credential(for: tile.cameraID)?.connection }
+    private var status: TVLiveStatus { TVLiveStatus(player?.state, details: details, refused: refused) }
 
     var body: some View {
-        let credential = store.credential(for: tile.cameraID)
         ZStack {
             Color.black.ignoresSafeArea()
-            if credential == nil {
+            if details == nil {
                 if store.state == .ready || store.state == .nothingShared {
-                    ContentUnavailableView("This camera was removed", systemImage: "video.slash")
+                    ContentUnavailableView(
+                        "This camera was removed", systemImage: "video.slash",
+                        description: Text("Press Back to see your other cameras.")
+                    )
                 } else {
                     // The list itself is missing, and the grid says why.
                     TVCameraGridView(store: store)
                 }
-            } else if case .failed = player?.state {
+            } else if status == .refused {
+                problem(
+                    "The camera refuses the password", icon: "lock",
+                    "Correct it in Reolens on your iPhone or Mac. The picture starts here by itself."
+                )
+            } else if status == .failed {
                 // The text inside `.failed` is technical, so it isn't shown.
-                TVProblemView(
-                    title: "Can't reach this camera", icon: "video.slash",
-                    text: "Check that the camera is on, and that this Apple TV is on the same network.",
-                    button: "Try Again"
-                ) {
-                    restart()
-                    // The password or address may have changed on the iPhone.
-                    Task { await store.load() }
-                }
+                problem(
+                    "Can't reach this camera", icon: "video.slash",
+                    "Check that the camera is on, and that this Apple TV is on the same network."
+                )
             } else {
                 if let player {
                     LiveVideoView(player: player)
                         .ignoresSafeArea()
+                        .accessibilityElement()
+                        .accessibilityLabel(tile.name)
+                        .accessibilityHidden(status != .playing)
                 }
-                if player?.state != .playing {
+                if status != .playing {
                     ProgressView("Connecting…")
                         .controlSize(.large)
                 }
             }
         }
+        // Not `.navigationTitle`: tvOS draws that in gray, or in black in
+        // light appearance, and this background is always black.
+        .overlay(alignment: .top) {
+            if status != .playing {
+                Text(tile.name)
+                    .font(.title2.bold())
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
         // The background is always black, so the text has to be light.
         .environment(\.colorScheme, .dark)
-        .navigationTitle(tile.name)
         .onAppear { restart() }
         .onDisappear {
             stop()
@@ -201,13 +258,36 @@ struct TVLiveFullscreenView: View {
             if phase == .background {
                 stop()
             } else if phase == .active, player == nil {
-                restart()
+                startUnlessRefused()
             }
         }
-        .onChange(of: credential) { restart() }
-        .onChange(of: player?.state == .playing) { _, isPlaying in
-            setIdleTimerDisabled(isPlaying)
+        .onChange(of: details) {
+            stop()
+            startUnlessRefused()
         }
+        .onChange(of: status) {
+            if status == .refused { refused = details }
+        }
+        // The player says "playing" before it has a picture.
+        .onChange(of: status == .playing && player?.naturalSize != nil) { _, hasPicture in
+            setIdleTimerDisabled(hasPicture)
+        }
+        .task(id: [starts, status, scenePhase] as [AnyHashable]) {
+            await status.startOver(inFront: scenePhase == .active) { restart() }
+        }
+    }
+
+    private func problem(_ title: String, icon: String, _ text: String) -> some View {
+        TVProblemView(title: title, icon: icon, text: text, button: "Try Again") {
+            restart()
+            // The password or address may have changed on the iPhone.
+            Task { await store.load() }
+        }
+    }
+
+    /// For starts without a press.
+    private func startUnlessRefused() {
+        if status != .refused { restart() }
     }
 
     /// Starts over with the camera's current address and password.
@@ -233,8 +313,12 @@ struct TVLiveFullscreenView: View {
             preferredCodec: camera.preferredCodec
         )
         let newPlayer = LiveVideoPlayer(urls: urls, username: camera.username, password: credential.password)
+        // The whole picture, also of a doorbell or a camera with two lenses.
+        newPlayer.displayLayer.videoGravity = .resizeAspect
         newPlayer.start()
         player = newPlayer
+        refused = nil
+        starts += 1
     }
 
     private func stop() {

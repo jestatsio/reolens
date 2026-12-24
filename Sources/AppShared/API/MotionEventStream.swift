@@ -22,6 +22,8 @@ public actor MotionEventStream {
             case motionStop
             /// AI classification with the raw Reolink tag (e.g. "people").
             case ai(String)
+            /// The saved description of an `ai` event's picture.
+            case described(tag: String, text: String)
         }
         public let cameraID: UUID
         public let channel: Int

@@ -33,7 +33,8 @@ public struct ICloudKeychainSyncSection: View {
                     )
                 }
             ))
-            Text(rationaleCopy)
+            .disabled(store.camerasAreMissing)
+            Text(store.camerasAreMissing ? UnreadableCameraListView.message : rationaleCopy)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             if let lastMigration {

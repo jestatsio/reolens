@@ -39,6 +39,8 @@ targets:
       - path: Sources
       - path: Resources/Assets.xcassets
         buildPhase: resources
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../Resources/DemoHome
         type: folder
         buildPhase: resources

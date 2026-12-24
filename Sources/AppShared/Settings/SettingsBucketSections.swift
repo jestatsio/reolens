@@ -19,9 +19,13 @@ public struct SettingsCamerasBucket: View {
 
     public var body: some View {
         Section("Cameras") {
-            LabeledContent("Configured", value: "\(store.cameras.count)")
+            if !store.camerasAreMissing {
+                LabeledContent("Configured", value: "\(store.cameras.count)")
+            }
             if store.cameras.isEmpty {
-                Text("Add a camera in the Devices tab. The list syncs to your other Apple devices via iCloud.")
+                Text(store.camerasAreMissing
+                    ? UnreadableCameraListView.message
+                    : "Add a camera in the Devices tab. The list syncs to your other Apple devices via iCloud.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -78,7 +78,7 @@ struct DigestBuilderTests {
 struct OvernightDigestSettingsTests {
 
     private func freshDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "test.digestSettings.\(UUID().uuidString)")!
+        UserDefaults(suiteName: ThrowawayDefaults.path("digest-settings"))!
     }
 
     @Test("Defaults are enabled at 07:00 when no override is set")

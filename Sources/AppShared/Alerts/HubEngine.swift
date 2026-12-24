@@ -99,6 +99,10 @@ public final class HubEngine {
     /// never silently skipped. Public so tests can drive it directly
     /// without waiting on the timer.
     public func reconcile() async {
+        // At login iCloud may not have brought the list yet, and a Mac without
+        // a window never comes to the front, where the app would try again.
+        if host.listIsUnreadable { host.reloadFromStorageIfChanged() }
+
         var hostableCount = 0
         var unhostable: [String] = []
         var toConnect: [UUID] = []
@@ -160,6 +164,10 @@ public final class HubEngine {
 public protocol HubCameraHosting: AnyObject, Sendable {
     /// Every configured camera, as `(id, display name)`.
     var hostableCameraList: [HubCameraDescriptor] { get }
+    /// The camera list couldn't be read, so `hostableCameraList` may be empty only for now.
+    var listIsUnreadable: Bool { get }
+    /// Try to read it again.
+    func reloadFromStorageIfChanged()
     /// True when this Mac holds the camera's password and can host it.
     func hasCredentials(for id: UUID) -> Bool
     /// Current connection status, or nil if no session exists yet.

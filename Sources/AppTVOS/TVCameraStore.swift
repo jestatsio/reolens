@@ -15,6 +15,15 @@ struct TVTile: Identifiable, Hashable, Sendable {
     var id: String { "\(cameraID)-\(channel)" }
 }
 
+extension CameraCredential {
+    /// Changes with whatever a connection needs, so not with the name or the
+    /// order. A hash, so that nobody keeps a password only to compare it.
+    var connection: Int {
+        [password, camera?.host, camera?.port.description, camera?.username,
+         camera?.useHTTPS.description, camera?.preferredCodec.rawValue].hashValue
+    }
+}
+
 /// The cameras the user shared from an iPhone or Mac. Everything here,
 /// passwords included, stays in memory (AGENTS.md §4).
 @MainActor
@@ -30,6 +39,12 @@ final class TVCameraStore {
     private var shared: [CameraCredential] = []
     /// Each hub's cameras, from the last time it answered.
     private var hubChannels: [UUID: [ChannelStatus]] = [:]
+    /// The cameras that listed their channels or refused the password, with the
+    /// `connection` they were asked with. `refused` is when, if they did.
+    @ObservationIgnored private var answered: [UUID: (connection: Int, refused: ContinuousClock.Instant?)] = [:]
+    /// The `connection` of each camera whose last login failed. See `isRefusal`.
+    @ObservationIgnored private var failedLogins: [UUID: Int] = [:]
+    @ObservationIgnored private var isChecking = false
 
     /// Goes up with every load. A load whose number is no longer the latest
     /// drops its answers.
@@ -41,16 +56,19 @@ final class TVCameraStore {
 
     @ObservationIgnored private let accountStatus: @Sendable () async -> CKAccountStatus
     @ObservationIgnored private let fetch: @Sendable () async throws -> TVCloud.Fetched
-    @ObservationIgnored private let channels: @Sendable (CameraCredential) async -> [ChannelStatus]
+    @ObservationIgnored private let channels: @Sendable (CameraCredential) async throws -> [ChannelStatus]
+    @ObservationIgnored private let now: () -> ContinuousClock.Instant
 
     init(
         accountStatus: @escaping @Sendable () async -> CKAccountStatus = TVCloud.accountStatus,
         fetch: @escaping @Sendable () async throws -> TVCloud.Fetched = TVCloud.fetch,
-        channels: @escaping @Sendable (CameraCredential) async -> [ChannelStatus] = TVCloud.channels
+        channels: @escaping @Sendable (CameraCredential) async throws -> [ChannelStatus] = TVCloud.channels,
+        now: @escaping () -> ContinuousClock.Instant = { .now }
     ) {
         self.accountStatus = accountStatus
         self.fetch = fetch
         self.channels = channels
+        self.now = now
     }
 
     var tiles: [TVTile] { shared.flatMap(tiles(for:)) }
@@ -59,10 +77,43 @@ final class TVCameraStore {
         shared.first { $0.cameraID == cameraID }
     }
 
-    /// Shows one tile per shared camera at once, then asks every camera for
-    /// its channels at the same time, so one that is off doesn't hold up the
-    /// others.
+    /// Loads the cameras, then looks for changes: about once a minute, and
+    /// every 10 seconds while there are none, so they appear by themselves
+    /// after sharing is turned on.
+    func keepLooking(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+        var lastLook = now()
+        // Opening the app asks every camera, but a refused password rests as
+        // long as in `CGIClient.firstRest`.
+        answered = answered.filter { $0.value.refused.map { lastLook - $0 < .seconds(300) } ?? false }
+        await refresh()
+        while (try? await sleep(.seconds(10))) != nil {
+            // Counted from the start of a look: a camera that stops answering
+            // can make each one last most of a minute.
+            guard state != .ready || now() - lastLook >= .seconds(60) else { continue }
+            lastLook = now()
+            await refresh()
+        }
+    }
+
+    /// For the button. A second press while a check runs does nothing.
+    func checkAgain() async {
+        guard !isChecking else { return }
+        isChecking = true
+        await load()
+        isChecking = false
+    }
+
+    /// For a press: looks at the list again, and asks every camera at once.
     func load() async {
+        answered = [:]
+        await refresh()
+    }
+
+    /// Shows one tile per shared camera at once, then asks the cameras for
+    /// their channels at the same time, so one that is off doesn't hold up the
+    /// others. Leaves out the ones in `answered`, unless their details changed:
+    /// cameras lock an account after a few refused sign-ins.
+    func refresh() async {
         latestLoad += 1
         let thisLoad = latestLoad
         // The cameras may belong to an account that has signed out. `clear`
@@ -126,28 +177,56 @@ final class TVCameraStore {
     }
 
     private func askCameras(_ thisLoad: Int) async {
-        await withTaskGroup(of: (UUID, [ChannelStatus]).self) { group in
-            for credential in shared {
-                group.addTask { [channels] in (credential.cameraID, await channels(credential)) }
+        await withTaskGroup(of: (CameraCredential, Result<[ChannelStatus], any Error>).self) { group in
+            for credential in shared where answered[credential.cameraID]?.connection != credential.connection {
+                group.addTask { [channels] in
+                    do { return (credential, .success(try await channels(credential))) } catch { return (credential, .failure(error)) }
+                }
             }
-            for await (id, answer) in group where !answer.isEmpty && thisLoad == latestLoad {
-                // Hubs report empty slots too, with no name and no type.
-                hubChannels[id] = answer.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
+            for await (credential, result) in group where thisLoad == latestLoad {
+                let id = credential.cameraID
+                switch result {
+                case .success(let channels):
+                    answered[id] = (credential.connection, nil)
+                    failedLogins[id] = nil
+                    guard !channels.isEmpty else { continue }
+                    // Hubs report empty slots too, with no name and no type.
+                    hubChannels[id] = channels.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
+                case .failure(let error) where isRefusal(error, of: credential):
+                    answered[id] = (credential.connection, now())
+                case .failure:
+                    continue // The next look asks again.
+                }
             }
         }
     }
 
-    /// Clears the cameras and passwords, then loads again. `load()` does the
+    /// The rule of `CGIClient.noteFailedLogin`, whose count ends with each look:
+    /// a plain "login failed" is a refusal the second time, because a hub that
+    /// is starting up says it too.
+    private func isRefusal(_ error: any Error, of credential: CameraCredential) -> Bool {
+        guard let error = error as? ReolinkClientError else { return false }
+        var loginFailed = false
+        if case .loginFailed(let reason?) = error { loginFailed = reason.isLoginFailed }
+        guard error.refusesLogin || loginFailed else { return false }
+        let failedBefore = failedLogins.updateValue(credential.connection, forKey: credential.cameraID) == credential.connection
+        return error.refusesLogin || failedBefore
+    }
+
+    /// Clears the cameras and passwords, then loads again. `refresh()` does the
     /// clearing, because iCloud also reports a change when the same account is
     /// only away for a moment.
     func accountChanged() async {
         accountMayDiffer = true
-        await load()
+        await refresh()
     }
 
     private func clear(_ newState: State) {
         shared = []
         hubChannels = [:]
+        // A camera that refused the password isn't asked again only because
+        // the account was away.
+        answered = answered.filter { $0.value.refused != nil }
         accountMayDiffer = false
         state = newState
     }

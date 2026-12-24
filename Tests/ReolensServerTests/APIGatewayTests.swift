@@ -133,6 +133,18 @@ struct GatewaySnapshotTokenTests {
         #expect(responseOf(await gateway.handle(request(method, path, query: query, token: "snap")))?.status == status)
     }
 
+    @Test("descriptions of clips only with recordings allowed, and never the event stream", arguments: [false, true])
+    func descriptions(allowed: Bool) async throws {
+        var api = FakeCameraAPI(cameraList: [Self.hub])
+        api.recordingItems = [RecordingResource(id: "clip.mp4", start: .distantPast, end: .distantPast, description: "Person standing by a door")]
+        let gateway = APIGateway(api: api, token: "secret", snapshotToken: "snap", snapshotTokenReadsRecordings: allowed)
+        let window = ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T01:00:00Z"]
+        let clips = try #require(responseOf(await gateway.handle(request("GET", "/v1/cameras/HUB-1/channels/0/recordings", query: window, token: "snap"))))
+        #expect(clips.status == (allowed ? 200 : 403))
+        #expect(String(decoding: clips.body, as: UTF8.self).contains("Person standing by a door") == allowed)
+        #expect(responseOf(await gateway.handle(request("GET", "/v1/events", token: "snap")))?.status == 403)
+    }
+
     @Test("never returns the device address, even when it is the display name", arguments: ["/v1/cameras", "/v1/cameras/HUB-1"])
     func hidesAddress(path: String) async throws {
         let limited = try #require(responseOf(await gateway.handle(request("GET", path, token: "snap"))))
@@ -239,6 +251,15 @@ struct GatewayRoutingTests {
         #expect(badChannel?.status == 400)
     }
 
+    /// The camera protocol has one byte for the channel, and the app crashed on a larger number.
+    @Test("a channel no camera can have is 400 before anything is asked", arguments: ["-1", "256", "300", "x"])
+    func channelOutOfRange(channel: String) async {
+        let base = "/v1/cameras/CAM-1/channels/\(channel)"
+        for path in ["\(base)/snapshot", "\(base)/recordings/a/download"] {
+            #expect(responseOf(await gateway.handle(request("GET", path)))?.status == 400, "\(path)")
+        }
+    }
+
     @Test("recordings requires from/to and returns items")
     func recordings() async throws {
         var fake = FakeCameraAPI.oneCamera
@@ -260,6 +281,28 @@ struct GatewayRoutingTests {
         #expect(ok.status == 200)
         let decoded = try jsonDecoder.decode(APIResponse<[RecordingResource]>.self, from: ok.body)
         #expect(decoded.data?.first?.id == "REC-1")
+
+        for (text, count) in [("person", 1), ("truck", 0)] {
+            let page = try #require(responseOf(await gateway.handle(request(
+                "GET", "/v1/cameras/CAM-1/channels/0/recordings",
+                query: ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T23:59:59Z", "text": text]
+            ))))
+            #expect(try jsonDecoder.decode(APIResponse<[RecordingResource]>.self, from: page.body).data?.count == count)
+        }
+    }
+
+    @Test("a text of more than 200 characters is refused, and the error doesn't repeat it", arguments: [
+        (String(repeating: "x", count: 200), 200), (String(repeating: "x", count: 201), 400),
+        // One letter with 200 accents looks like a single character.
+        ("e" + String(repeating: "\u{301}", count: 200), 400),
+    ])
+    func longText(text: String, status: Int) async throws {
+        let response = try #require(responseOf(await gateway.handle(request(
+            "GET", "/v1/cameras/CAM-1/channels/0/recordings",
+            query: ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T23:59:59Z", "text": text]
+        ))))
+        #expect(response.status == status)
+        #expect(!String(decoding: response.body, as: UTF8.self).contains(text))
     }
 
     @Test("settings GET and PATCH round-trip the patch")
@@ -366,6 +409,67 @@ struct GatewayRoutingTests {
         let first = await iterator.next()
         #expect(first == Data([0xFF, 0xD8, 0xFF]))   // FakeCameraAPI.snapshotBytes
         // Dropping the stream here cancels the poll loop (onTermination).
+    }
+
+    @Test("a reader that falls behind gets the newest picture, then the end when the camera goes", .timeLimit(.minutes(1)))
+    func mjpegKeepsOnlyNewest() async throws {
+        let (sixthCall, reached) = AsyncStream.makeStream(of: Void.self)
+        let calls = Counter()
+        var api = FakeCameraAPI.oneCamera
+        api.snapshotHandler = {
+            let call = await calls.next()
+            guard call <= 5 else {
+                reached.finish()
+                throw APIError.upstreamUnreachable()   // the camera went away
+            }
+            return Data([UInt8(call)])
+        }
+        let stream = try await mjpegStream(of: api)
+        for await _ in sixthCall {}   // all five are in, none read
+        var iterator = stream.makeAsyncIterator()
+        #expect(await iterator.next() == Data([5]))
+        #expect(await iterator.next() == nil)
+    }
+
+    @Test("dropping the reader stops asking the camera", .timeLimit(.minutes(1)))
+    func mjpegStopsWithoutReader() async throws {
+        let (cancelled, report) = AsyncStream.makeStream(of: Bool.self)
+        let (asking, ask) = AsyncStream.makeStream(of: Void.self)
+        let calls = Counter()
+        var api = FakeCameraAPI.oneCamera
+        api.snapshotHandler = {
+            if await calls.next() > 1 {
+                // Held here until the poll loop is cancelled.
+                ask.finish()
+                do { try await Task.sleep(for: .seconds(30)) } catch {
+                    report.yield(true)
+                    throw error
+                }
+                report.yield(false)
+            }
+            return Data([1])
+        }
+        do {
+            var iterator = try await mjpegStream(of: api).makeAsyncIterator()
+            #expect(await iterator.next() == Data([1]))
+            for await _ in asking {}
+        }
+        #expect(await cancelled.first { _ in true } == true)
+    }
+
+    private func mjpegStream(of api: FakeCameraAPI) async throws -> AsyncStream<Data> {
+        let gateway = APIGateway(api: api, token: "secret")
+        let outcome = await gateway.handle(request("GET", "/v1/cameras/CAM-1/channels/0/mjpeg"))
+        guard case .mjpeg(let stream) = outcome else { throw APIError.badRequest("expected an mjpeg stream") }
+        return stream
+    }
+}
+
+private actor Counter {
+    private var count = 0
+    func next() -> Int {
+        count += 1
+        return count
     }
 }
 

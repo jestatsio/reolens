@@ -37,6 +37,15 @@ struct HubEngineTests {
 
         init(_ cams: [Cam]) { self.cams = cams }
 
+        /// What a reload finds; nil when the list stays unreadable.
+        var camsAfterReload: [Cam]?
+        var listIsUnreadable = false
+        func reloadFromStorageIfChanged() {
+            guard let camsAfterReload else { return }
+            cams = camsAfterReload
+            listIsUnreadable = false
+        }
+
         var hostableCameraList: [HubCameraDescriptor] {
             cams.map { HubCameraDescriptor(id: $0.id, displayName: $0.name) }
         }
@@ -86,6 +95,20 @@ struct HubEngineTests {
         #expect(Set(host.connectCalls) == Set(host.cams.map(\.id)))
         #expect(engine.hostedCameraCount == 3)
         #expect(engine.unhostableCameraNames.isEmpty)
+    }
+
+    @Test("A list that couldn't be read at login is tried again on each pass")
+    func unreadableListIsTriedAgain() async {
+        let host = FakeHubHost([])
+        host.listIsUnreadable = true
+        let engine = makeEngine(host)
+        await engine.reconcile()
+        #expect(host.connectCalls.isEmpty)
+
+        host.camsAfterReload = [cam("A")]
+        await engine.reconcile()
+        #expect(host.connectCalls == host.cams.map(\.id))
+        #expect(engine.hostedCameraCount == 1)
     }
 
     // MARK: - Unhostable cameras

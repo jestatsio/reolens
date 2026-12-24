@@ -35,6 +35,7 @@ final class FullscreenViewer {
                 channel: channel,
                 onClose: { [weak self] in self?.dismiss() }
             )
+            .cameraListSaveAlert(for: store)
             .environment(store)
         }
     }
@@ -45,6 +46,7 @@ final class FullscreenViewer {
                 session: session,
                 onClose: { [weak self] in self?.dismiss() }
             )
+            .cameraListSaveAlert(for: store)
             .environment(store)
         }
     }

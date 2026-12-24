@@ -67,40 +67,50 @@ enum TVCloud {
     }
 
     /// Asks up to three times. After one missed answer, a hub would show as
-    /// a single camera until the next load.
-    static func retrying<Answer>(pause: Duration = .seconds(2), _ ask: () async throws -> Answer) async -> Answer? {
+    /// a single camera until the next look.
+    static func retrying<Answer>(pause: Duration = .seconds(2), _ ask: () async throws -> Answer) async throws -> Answer {
         var triesLeft = 3
-        // Checked before each try: `CGIClient` signs in even when canceled.
-        while !Task.isCancelled {
+        while true {
+            // Checked before each try: `CGIClient` signs in even when canceled.
+            try Task.checkCancellation()
             do {
                 return try await ask()
             } catch {
                 triesLeft -= 1
                 // Cameras lock an account after a few refused sign-ins.
                 if case ReolinkClientError.loginFailed = error { triesLeft = 0 }
-                guard triesLeft > 0 else {
-                    // Not `String(describing:)`: a URLError lists the address.
-                    log.warning("Camera didn't list its channels: \(error.localizedDescription, privacy: .public)")
-                    return nil
-                }
+                guard triesLeft > 0 else { throw error }
                 try? await Task.sleep(for: pause)
             }
         }
-        return nil
     }
 
-    @Sendable static func channels(_ credential: CameraCredential) async -> [ChannelStatus] {
+    /// Empty if it's a single camera.
+    @Sendable static func channels(_ credential: CameraCredential) async throws -> [ChannelStatus] {
         guard let camera = credential.camera else { return [] }
         let client = CGIClient(
             credentials: CameraCredentials(host: camera.host, port: camera.port, username: camera.username, password: credential.password, useHTTPS: camera.useHTTPS),
             tlsPolicy: TLSPinningPolicy(expectedFingerprint: camera.tlsFingerprint, onObserved: { _ in }, onMismatch: { _, _ in }))
-        let found = await retrying {
-            let info = try await client.send(Commands.getDevInfo(), as: DeviceInfoEnvelope.self)
-            guard info.DevInfo.isNVR else { return [ChannelStatus]() }
-            return try await client.send(Commands.getChannelStatus(), as: ChannelStatusEnvelope.self).status
+        let found: Result<[ChannelStatus], any Error>
+        do {
+            // As in `retrying`.
+            try Task.checkCancellation()
+            // Outside of it, so a login that fails isn't repeated in this look.
+            // shortcut: a camera that takes a wrong password and then hangs up
+            // or stays silent looks like one that is off, so the next look asks
+            // it again. Tell the two apart if a camera ever does that.
+            _ = try await client.login()
+            found = .success(try await retrying {
+                let info = try await client.send(Commands.getDevInfo(), as: DeviceInfoEnvelope.self)
+                guard info.DevInfo.isNVR else { return [] }
+                return try await client.send(Commands.getChannelStatus(), as: ChannelStatusEnvelope.self).status
+            })
+        } catch {
+            log.warning("Camera didn't list its channels: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            found = .failure(error)
         }
         // In its own task, so leaving the app during a load still signs out.
         await Task { await client.logout() }.value
-        return found ?? []
+        return try found.get()
     }
 }

@@ -4,18 +4,28 @@ import ReolinkAPI
 @testable import AppShared
 
 /// A `UserDefaults` suite removed when its test ends. Its name is a path in the
-/// temporary folder: removing a plain name leaves an empty file in
-/// `~/Library/Preferences`.
+/// temporary folder: a plain name leaves a file in `~/Library/Preferences`,
+/// even after the suite is removed.
 final class ThrowawayDefaults {
     private let name: String
     let defaults: UserDefaults
 
     init(_ prefix: String) {
-        name = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString)").path
+        name = Self.path(prefix)
         defaults = UserDefaults(suiteName: name)!
     }
 
-    deinit { defaults.removePersistentDomain(forName: name) }
+    deinit { Self.remove(name) }
+
+    /// A suite name for a test that makes its own `UserDefaults`.
+    static func path(_ prefix: String) -> String {
+        FileManager.default.temporaryDirectory.appending(path: "\(prefix)-\(UUID().uuidString)").path
+    }
+
+    static func remove(_ path: String) {
+        UserDefaults.standard.removePersistentDomain(forName: path)
+        try? FileManager.default.removeItem(atPath: path + ".plist")
+    }
 }
 
 @MainActor
@@ -40,8 +50,8 @@ struct CameraStoreNavigationTests {
     }
 
     func makeStore() -> CameraStore {
-        let persistence = CameraListPersistence(backend: backend)
-        persistence.save([porch, yard])
+        let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
+        try! persistence.update { _ in [porch, yard] }
         return CameraStore(listPersistence: persistence, preferences: preferences)
     }
 
@@ -112,7 +122,7 @@ struct CameraStoreNavigationTests {
         store.rename(porch.id, to: "  Front Door ")
         #expect(session.entry.displayName == "Front Door")
         #expect(store.cameras.first?.displayName == "Front Door")
-        #expect(CameraListPersistence(backend: backend).load()?.first?.displayName == "Front Door")
+        #expect(try! CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).load()?.first?.displayName == "Front Door")
         store.rename(porch.id, to: "   ")
         #expect(store.cameras.first?.displayName == "Front Door")
     }
@@ -124,7 +134,7 @@ struct CameraStoreNavigationTests {
         let session = openSession(yard, in: store)
         var renamed = yard
         renamed.displayName = "Garden"
-        CameraListPersistence(backend: backend).save([porch, renamed])
+        try! CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).update { _ in [porch, renamed] }
         store.reloadFromStorageIfChanged()
         #expect(store.cameras.last?.displayName == "Garden")
         #expect(session.entry.displayName == "Garden")
@@ -137,7 +147,7 @@ struct CameraStoreNavigationTests {
         store.moveCameras(fromOffsets: [0], toOffset: 2)
         #expect(store.orderedCameras().map(\.id) == [yard.id, porch.id])
         // The order is saved in the injected preferences, not the real ones.
-        #expect(CameraStore(listPersistence: CameraListPersistence(backend: backend), preferences: preferences)
+        #expect(CameraStore(listPersistence: CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)), preferences: preferences)
             .orderedCameras().map(\.id) == [yard.id, porch.id])
         store.moveCameras(fromOffsets: [1], toOffset: 0)
         #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id])

@@ -152,7 +152,7 @@ public struct APIGateway: Sendable {
             return await channelAction(request, id: s[1], channelRaw: s[3], action: s[4], method: method)
 
         case 7 where Self.isRecordingDownload(s) && method == "GET":
-            guard let channel = Int(s[3]) else { return badChannel() }
+            guard let channel = UInt8(s[3]).map(Int.init) else { return badChannel() }
             return await run {
                 // The clip itself, never the camera's credential-bearing URL
                 // (AGENTS.md §3/§4; security review C2).
@@ -169,7 +169,7 @@ public struct APIGateway: Sendable {
     }
 
     private func channelAction(_ request: HTTPRequest, id: CameraID, channelRaw: String, action: String, method: String) async -> Outcome {
-        guard let channel = Int(channelRaw) else { return badChannel() }
+        guard let channel = UInt8(channelRaw).map(Int.init) else { return badChannel() }
         switch (method, action) {
         case ("GET", "snapshot"):
             return await run {
@@ -192,6 +192,10 @@ public struct APIGateway: Sendable {
         case ("GET", "recordings"):
             guard let query = Self.recordingQuery(from: request.query) else {
                 return .response(.failure(.badRequest("from and to (ISO-8601) are required")))
+            }
+            // Counted as OpenAPI's maxLength does. A single `Character` can hold any number of accents.
+            guard (query.text?.unicodeScalars.count ?? 0) <= 200 else {
+                return .response(.failure(.badRequest("text can have at most 200 characters")))
             }
             return await run {
                 let page = try await api.recordings(id, channel: channel, query)
@@ -222,7 +226,7 @@ public struct APIGateway: Sendable {
     }
 
     private func badChannel() -> Outcome {
-        .response(.failure(.badRequest("Channel must be an integer")))
+        .response(.failure(.badRequest("Channel must be a number from 0 to 255")))
     }
 
     /// Fill in the Reolens-hosted MJPEG URL (the facade owns its base URL; the
@@ -240,7 +244,8 @@ public struct APIGateway: Sendable {
     /// authenticated, credential-safe snapshot fetch rather than proxying RTSP.
     private func mjpegStream(id: CameraID, channel: Int) -> AsyncStream<Data> {
         let api = self.api
-        return AsyncStream { continuation in
+        // Only the newest frame waits, so a slow reader can't pile them up in memory.
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
                 while !Task.isCancelled {
                     do {
@@ -286,7 +291,7 @@ public struct APIGateway: Sendable {
             .split(separator: ",")
             .compactMap { DetectionKind(rawValue: String($0)) }
         let limit = query["limit"].flatMap(Int.init)
-        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit)
+        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit, text: query["text"])
     }
 
     static func eventFilter(from query: [String: String]) -> EventFilter {

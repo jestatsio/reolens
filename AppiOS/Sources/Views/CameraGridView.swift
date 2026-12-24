@@ -70,6 +70,7 @@ struct CameraGridView: View {
                         }
                     }
             }
+            .cameraListSaveAlert(for: store)
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {

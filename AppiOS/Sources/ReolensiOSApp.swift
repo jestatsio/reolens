@@ -93,6 +93,7 @@ struct ReolensiOSApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
+                        if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
                         store.applyPendingIntentFocus()
                         // 0.5.1 — start (or resume) the background
                         // snapshot prefetcher. Idempotent. Battery
@@ -179,6 +180,7 @@ struct ReolensiOSApp: App {
                 } message: { err in
                     Text(err.message)
                 }
+                .cameraListSaveAlert(for: store)
         }
 
         // 0.5.0 Theme A4 — secondary scene for iPadOS "Open in New

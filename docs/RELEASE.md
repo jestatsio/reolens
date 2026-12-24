@@ -56,9 +56,10 @@ GitHub secrets the release workflow needs (all already configured):
 | `KEYCHAIN_PASSWORD` | temporary CI keychain |
 | `vars.TEAM_ID` | Apple Developer team id (`5M9UT7VQ8Q`) |
 
-The landing page at `reolens.io` is GitHub Pages from `/docs` (DNS: apex `A`
-records to GitHub's `185.199.108–111.153`, `CNAME www → erichare.github.io`;
-repo Settings → Pages → `main` `/docs`, custom domain `reolens.io`).
+The landing page at `reolens.io` is GitHub Pages from `/docs` (repo Settings →
+Pages → `main` `/docs`, custom domain `reolens.io`). DNS is at Cloudflare and
+`reolens.io` points at Cloudflare, which forwards to GitHub Pages; it does not
+point at GitHub directly.
 
 ## Per-release checklist
 
@@ -112,6 +113,24 @@ git checkout main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
+**Test builds** use `vX.Y.Z-beta.1`, `-beta.2`, and so on. They upload to
+TestFlight like a final tag but make no GitHub Release. The version comes from
+the files, so bump them to `X.Y.Z` first; every run gets a higher build number.
+The workflow stops on any other kind of tag, and on a tag whose number differs
+from the files.
+
+Tag only commits that contain these tag checks: GitHub runs the workflow file of
+the tagged commit, and an older one publishes the release at once. Start manual
+runs from `main`.
+
+If one job fails, use **Re-run failed jobs**, never **Re-run all jobs**. If that
+can't work, start the workflow by hand with the same tag: it gets a new build
+number.
+
+**Never rerun the workflow for a published tag**, and don't start it by hand
+with one: it can rewrite the release text and replace the CLI download with a new
+build, and a run started by hand also uploads new builds to App Store Connect.
+
 The tag fires [`.github/workflows/release.yml`](../.github/workflows/release.yml),
 five jobs:
 
@@ -124,9 +143,9 @@ five jobs:
 4. **`cli`** (0.10.0) — builds the Apple silicon `reolens-cli` tarball via
    `Scripts/build-cli.sh` (ad-hoc signed until a Developer ID cert exists).
 5. **`github-release`** — after `mac-testflight`, `ios-testflight` and `cli`
-   succeed, publishes the GitHub
-   Release for the tag with the CLI tarball attached (the apps themselves
-   live on the App Store).
+   succeed, creates a **draft** GitHub Release for the tag with the CLI tarball
+   attached (the apps themselves live on the App Store). Skipped for a tag with
+   a `-`.
 
 ### 4. Post-release
 
@@ -144,8 +163,11 @@ five jobs:
   App Review on the first build).
 - [ ] When ready for the public App Store, submit the build for review from the
   App Store tab (separate from TestFlight).
-- [ ] Confirm the GitHub Release for `vX.Y.Z` published, with the
+- [ ] Confirm the draft GitHub Release for `vX.Y.Z` exists, with the
   `reolens-cli-X.Y.Z-macos-arm64.tar.gz` asset attached.
+- [ ] On launch day, once the App Store versions are live, publish it: GitHub →
+  Releases → the draft → Edit → check the text → **Publish release**. The text
+  names all five platforms; fix it if one isn't shipping.
 
 ## Rolling back
 

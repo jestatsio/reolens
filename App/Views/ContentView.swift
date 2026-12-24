@@ -72,6 +72,8 @@ struct ContentView: View {
             MissingPasswordDetailView(entry: entry) {
                 passwordEntryEntry = entry
             }
+        } else if store.camerasAreMissing {
+            UnreadableCameraListView()
         } else {
             EmptyDetailView(showingAddCamera: $showingAddCamera)
         }

@@ -107,7 +107,7 @@ struct MotionEventRateLimiterTests {
 struct CloudKitAccountIdentityGuardTests {
 
     private func uniqueDefaults() -> UserDefaults {
-        let suite = "test.cloudkitidentity.\(UUID().uuidString)"
+        let suite = ThrowawayDefaults.path("cloudkit-identity")
         return UserDefaults(suiteName: suite)!
     }
 

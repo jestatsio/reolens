@@ -14,7 +14,8 @@
 
     Everything the app actually uses at runtime is kept: the sandbox,
     outbound network (RTSP / HTTP to LAN cameras), microphone (two-way
-    talk), user-selected file read/write (Save Recording…), the shared
+    talk), user-selected file read/write (Save Recording…), the
+    Pictures folder (Save Snapshot), the shared
     App Group container (group.com.reolens.Reolens — see
     AppShared/SharedContainer.swift), and the iCloud container + CloudKit
     + key-value store shared with the iOS/tvOS apps under one App Store
@@ -35,6 +36,9 @@
     <key>com.apple.security.device.audio-input</key>
     <true/>
     <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+    <!-- SnapshotSaver writes to ~/Pictures/Reolens without a save panel. -->
+    <key>com.apple.security.assets.pictures.read-write</key>
     <true/>
     <key>com.apple.security.application-groups</key>
     <array>

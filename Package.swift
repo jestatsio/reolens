@@ -265,7 +265,7 @@ let package = Package(
         // token cache → batched commands → retry-on-loginRequired.
         .testTarget(
             name: "ReolensE2ETests",
-            dependencies: ["AppShared", "ReolinkAPI", "ReolinkBaichuan"],
+            dependencies: ["AppShared", "ReolinkAPI", "ReolinkBaichuan", "ReolensCore"],
             path: "Tests/ReolensE2ETests"
         ),
         // AppShared privacy / sync semantics tests. The protocol
@@ -302,7 +302,7 @@ let package = Package(
         .testTarget(name: "AppWatchTests", dependencies: ["AppWatch", "ReolinkAPI"], path: "Tests/AppWatchTests"),
         .testTarget(
             name: "AppTVOSTests",
-            dependencies: ["AppTVOS", "ReolinkAPI"],
+            dependencies: ["AppTVOS", "ReolinkAPI", "ReolinkStreaming"],
             path: "Tests/AppTVOSTests"
         )
     ]

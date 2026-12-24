@@ -7,9 +7,9 @@ import Foundation
 struct TVCredentialSyncTests {
     @Test("It goes off only when the passwords are gone from iCloud", arguments: [true, false])
     func offOnlyWhenRemoved(removed: Bool) async throws {
-        let suite = "TVCredentialSyncTests.\(UUID().uuidString)"
+        let suite = ThrowawayDefaults.path("tv-credential-sync")
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { ThrowawayDefaults.remove(suite) }
         defaults.set(true, forKey: TVCredentialSync.enabledKey)
         let ids = [UUID(), UUID()]
         var asked: [UUID] = []
@@ -26,9 +26,9 @@ struct TVCredentialSyncTests {
 
     @Test("Passwords an older version left behind are removed until iCloud confirms")
     func leftoversAreRemoved() async throws {
-        let suite = "TVCredentialSyncTests.\(UUID().uuidString)"
+        let suite = ThrowawayDefaults.path("tv-credential-sync")
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { ThrowawayDefaults.remove(suite) }
         var attempts = 0
         func launch(removed: Bool) async {
             await TVCredentialSync.removeLeftovers(cameraIDs: [], defaults: defaults) { _ in

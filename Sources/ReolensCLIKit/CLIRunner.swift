@@ -313,16 +313,18 @@ enum TextRender {
     }
 
     static func recordings(_ page: RecordingPage) -> String {
-        if page.items.isEmpty { return "No recordings in window" }
+        // An app that ignores --text can have matches after a page without one.
+        if page.items.isEmpty, page.nextCursor == nil { return "No recordings in window" }
         var lines = page.items.map { item in
             "\(APITime.formatISO8601(item.start))  \(item.id)  \(Int(item.durationSeconds))s  \(item.triggers.map(\.rawValue).joined(separator: ","))"
+                + (item.description.map { "  \($0)" } ?? "")
         }
         if let cursor = page.nextCursor { lines.append("next: --cursor \(cursor)") }
         return lines.joined(separator: "\n")
     }
 
     static func event(_ event: EventResource) -> String {
-        let what = event.detection?.rawValue ?? event.kind.rawValue
+        let what = event.description ?? event.detection?.rawValue ?? event.kind.rawValue
         return "\(APITime.formatISO8601(event.timestamp))  \(event.cameraID) ch\(event.channel)  \(what)"
     }
 }
