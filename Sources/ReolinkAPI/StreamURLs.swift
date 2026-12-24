@@ -1,6 +1,6 @@
 import Foundation
 
-/// Builds RTSP/RTMP/snapshot/FLV URLs for a Reolink camera or NVR channel.
+/// Builds RTSP, snapshot and recording URLs for a Reolink camera or NVR channel.
 public struct StreamURLs: Sendable {
 
     public let credentials: CameraCredentials
@@ -51,21 +51,16 @@ public struct StreamURLs: Sendable {
     }
 
     /// JPEG snapshot URL using the `cmd=Snap` GET.
-    /// Pass the active token; if nil, embeds `user=` / `password=` as fallback.
-    public func snapshot(channel: Int = 0, token: String? = nil) -> URL {
+    /// Without a token there is no address: the password must not be sent
+    /// again and again to a camera that refuses it.
+    public func snapshot(channel: Int = 0, token: String) -> URL {
         var components = URLComponents(url: credentials.cgiURL, resolvingAgainstBaseURL: false)!
-        var items = [
+        components.queryItems = [
             URLQueryItem(name: "cmd", value: "Snap"),
             URLQueryItem(name: "channel", value: String(channel)),
-            URLQueryItem(name: "rs", value: UUID().uuidString.replacingOccurrences(of: "-", with: ""))
+            URLQueryItem(name: "rs", value: UUID().uuidString.replacingOccurrences(of: "-", with: "")),
+            URLQueryItem(name: "token", value: token)
         ]
-        if let token {
-            items.append(URLQueryItem(name: "token", value: token))
-        } else {
-            items.append(URLQueryItem(name: "user", value: credentials.username))
-            items.append(URLQueryItem(name: "password", value: credentials.password))
-        }
-        components.queryItems = items
         return components.url!
     }
 
@@ -75,35 +70,14 @@ public struct StreamURLs: Sendable {
     public func recordingDownload(
         source: String,
         output: String? = nil,
-        token: String? = nil
+        token: String
     ) -> URL {
         var components = URLComponents(url: credentials.cgiURL, resolvingAgainstBaseURL: false)!
-        var items = [
+        components.queryItems = [
             URLQueryItem(name: "cmd", value: "Download"),
             URLQueryItem(name: "source", value: source),
-            URLQueryItem(name: "output", value: output ?? source)
-        ]
-        if let token {
-            items.append(URLQueryItem(name: "token", value: token))
-        } else {
-            items.append(URLQueryItem(name: "user", value: credentials.username))
-            items.append(URLQueryItem(name: "password", value: credentials.password))
-        }
-        components.queryItems = items
-        return components.url!
-    }
-
-    /// FLV-over-HTTP playback URL (works on many models when RTSP is blocked).
-    public func flv(channel: Int = 0, stream: StreamKind = .main) -> URL {
-        var components = URLComponents(url: credentials.baseURL, resolvingAgainstBaseURL: false)!
-        components.path = "/flv"
-        let streamName = "channel\(channel)_\(stream == .main ? "main" : "sub").bcs"
-        components.queryItems = [
-            URLQueryItem(name: "port", value: "1935"),
-            URLQueryItem(name: "app", value: "bcs"),
-            URLQueryItem(name: "stream", value: streamName),
-            URLQueryItem(name: "user", value: credentials.username),
-            URLQueryItem(name: "password", value: credentials.password)
+            URLQueryItem(name: "output", value: output ?? source),
+            URLQueryItem(name: "token", value: token)
         ]
         return components.url!
     }

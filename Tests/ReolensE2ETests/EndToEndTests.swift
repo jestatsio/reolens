@@ -16,8 +16,8 @@ import Testing
 ///   - JSON encoding of batched commands
 ///   - Token issue/cache (only one Login should hit the wire)
 ///   - Per-command response decoding
-///   - Retry-on-loginRequired (the test fakes a -10 mid-session and
-///     verifies the client transparently re-logs in and retries)
+///   - Retry after a dropped login (the test fakes "please login first"
+///     mid-session and verifies the client logs in again and retries)
 ///
 /// All without touching SwiftUI, the keychain, or any real network.
 /// `.serialized` because the URLProtocol stub holds a process-wide
@@ -88,13 +88,12 @@ struct EndToEndTests {
         #expect(stats.commandsSeen.contains("GetMdState"))
     }
 
-    @Test("Transparent re-login after server signals loginRequired (-10)")
+    @Test("Transparent re-login after the camera drops the login")
     func reloginOnExpiredToken() async throws {
         let mock = MockReolinkServer()
         await mock.reset()
-        // Configure the mock to return -10 (loginRequired) on the next
-        // non-Login command, simulating a server-side token expiry.
-        await mock.expireTokenOnce()
+        // The next GetDevInfo is refused, as after a restart of the camera.
+        await mock.answer("GetDevInfo", with: .refused("GetDevInfo", -6, "please login first"))
         MockURLProtocol.server = mock
 
         let session = makeSession()
@@ -109,10 +108,10 @@ struct EndToEndTests {
 
         let stats = await mock.snapshot()
         // First Login → Server issues token
-        // GetDevInfo → mock returns -10, client drops cached token
+        // GetDevInfo → mock refuses, client drops cached token
         // Second Login → Server issues fresh token
         // GetDevInfo retry → success
-        #expect(stats.loginCount == 2, "client should re-login exactly once after -10")
+        #expect(stats.loginCount == 2, "client should re-login exactly once")
     }
 
     // MARK: - Helpers
@@ -136,80 +135,107 @@ actor MockReolinkServer {
         let issuedToken: String?
     }
 
+    struct Reply {
+        var status = 200
+        var body: Data
+
+        static func text(_ body: String, status: Int = 200) -> Reply {
+            Reply(status: status, body: Data(body.utf8))
+        }
+
+        /// A login that works. One with a lease under a minute counts as run out.
+        static func login(_ name: String, lease: Int = 3600) -> Reply {
+            .text(#"[{"cmd":"Login","code":0,"value":{"Token":{"leaseTime":\#(lease),"name":"\#(name)"}}}]"#)
+        }
+
+        /// Nothing listens on the port.
+        static let closedPort = Reply(status: 0, body: Data())
+
+        /// A refusal the way real cameras write it, spaces included.
+        static func refused(_ cmd: String, _ rspCode: Int, _ detail: String? = nil) -> Reply {
+            let detail = detail.map { #""detail" : "\#($0)", "# } ?? ""
+            return .text(#"[ { "cmd" : "\#(cmd)", "code" : 1, "error" : { \#(detail)"rspCode" : \#(rspCode) } } ]"#)
+        }
+    }
+
+    /// Every request in order with the token it carried, e.g. "GetDevInfo tok-1".
+    private(set) var requests: [String] = []
+    private var scripted: [String: [Reply]] = [:]
+    private var standing: [String: Reply] = [:]
     private var loginCount = 0
     private var commandsSeen: Set<String> = []
     private var issuedToken: String?
     private var motionTriggered = false
-    private var pendingExpire = false
 
     func reset() {
         loginCount = 0
         commandsSeen = []
         issuedToken = nil
         motionTriggered = false
-        pendingExpire = false
+        requests = []
+        scripted = [:]
+        standing = [:]
     }
 
     func setMotion(triggered: Bool) { motionTriggered = triggered }
-    func expireTokenOnce() { pendingExpire = true }
+
+    /// The next requests for `cmd` get these replies, in order.
+    func answer(_ cmd: String, with replies: Reply...) { scripted[cmd, default: []] += replies }
+    /// Every request for `cmd` gets this reply; nil goes back to the normal one.
+    func alwaysAnswer(_ cmd: String, with reply: Reply?) { standing[cmd] = reply }
 
     func snapshot() -> Snapshot {
         Snapshot(loginCount: loginCount, commandsSeen: commandsSeen, issuedToken: issuedToken)
     }
 
-    /// Handle a single CGI request. The body is the JSON array of one
-    /// command — we route on `cmd` and return canned JSON.
-    func respond(to body: Data) -> Data {
+    /// Handle a single CGI request. A picture is a GET without a body.
+    func respond(to body: Data?, token: String?) -> Reply {
+        let cmd = body.map(Self.command) ?? "Snap"
+        requests.append([cmd, token].compactMap(\.self).joined(separator: " "))
+        if scripted[cmd]?.isEmpty == false { return scripted[cmd]!.removeFirst() }
+        if let reply = standing[cmd] { return reply }
+        return normalReply(to: cmd)
+    }
+
+    /// The body is the JSON array of one command.
+    private static func command(in body: Data) -> String {
         // Decode the wrapping command array. We only inspect `cmd` —
         // the param payload is opaque for routing.
         struct Wrap: Decodable { let cmd: String }
-        let commands: [Wrap]
-        do {
-            commands = try JSONDecoder().decode([Wrap].self, from: body)
-        } catch {
-            return jsonError(cmd: "?", code: -5)  // protocol error
-        }
-        guard let first = commands.first else {
-            return jsonError(cmd: "?", code: -1)
-        }
-        commandsSeen.insert(first.cmd)
+        return (try? JSONDecoder().decode([Wrap].self, from: body))?.first?.cmd ?? "?"
+    }
 
-        switch first.cmd {
+    private func normalReply(to cmd: String) -> Reply {
+        commandsSeen.insert(cmd)
+
+        switch cmd {
         case "Login":
             loginCount += 1
             let token = "tok-\(loginCount)"
             issuedToken = token
-            return loginResponse(token: token)
+            return .login(token)
 
         case "GetDevInfo":
-            if pendingExpire {
-                pendingExpire = false
-                return jsonError(cmd: "GetDevInfo", code: CGIErrorCode.loginRequired.rawValue)
-            }
-            return devInfoResponse()
+            return Reply(body: devInfoResponse())
 
         case "GetChannelstatus":
-            return channelStatusResponse()
+            return Reply(body: channelStatusResponse())
 
         case "GetMdState":
-            return motionResponse(triggered: motionTriggered)
+            return Reply(body: motionResponse(triggered: motionTriggered))
+
+        case "Snap":
+            return Reply(body: Self.jpeg)
 
         default:
-            return jsonError(cmd: first.cmd, code: CGIErrorCode.notSupport.rawValue)
+            return .refused(cmd, -9, "not support")
         }
     }
 
     // MARK: response builders
 
-    private func loginResponse(token: String) -> Data {
-        let json = """
-        [{
-          "cmd":"Login","code":0,
-          "value":{"Token":{"leaseTime":3600,"name":"\(token)"}}
-        }]
-        """
-        return Data(json.utf8)
-    }
+    /// The start of a JPEG, which is all the app looks at.
+    static let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
 
     private func devInfoResponse() -> Data {
         let json = """
@@ -249,13 +275,6 @@ actor MockReolinkServer {
         """
         return Data(json.utf8)
     }
-
-    private func jsonError(cmd: String, code: Int) -> Data {
-        let json = """
-        [{"cmd":"\(cmd)","code":\(code),"error":{"rspCode":\(code),"detail":"mock"}}]
-        """
-        return Data(json.utf8)
-    }
 }
 
 // MARK: - URLProtocol stub
@@ -275,23 +294,29 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func startLoading() {
-        guard let server = MockURLProtocol.server,
-              let body = Self.readBody(from: request) else {
+        guard let server = MockURLProtocol.server else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
+        let body = Self.readBody(from: request)
         let req = request
         let urlClient = client
+        let token = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+            .queryItems?.first { $0.name == "token" }?.value
         Task {
-            let data = await server.respond(to: body)
+            let reply = await server.respond(to: body, token: token)
+            if reply.status == 0 {
+                urlClient?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+                return
+            }
             let url = req.url ?? URL(string: "http://mock/cgi-bin/api.cgi")!
             let response = HTTPURLResponse(
-                url: url, statusCode: 200,
+                url: url, statusCode: reply.status,
                 httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/json"]
             )!
             urlClient?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            urlClient?.urlProtocol(self, didLoad: data)
+            urlClient?.urlProtocol(self, didLoad: reply.body)
             urlClient?.urlProtocolDidFinishLoading(self)
         }
     }

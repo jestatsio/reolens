@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "lan-permission")
 

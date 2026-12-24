@@ -29,14 +29,31 @@ struct CodableTests {
 
     @Test func decodesErrorResponse() throws {
         let json = """
-        [{"cmd":"GetMdState","code":-10,"error":{"rspCode":-10,"detail":"please login first"}}]
+        [ { "cmd" : "GetMdState", "code" : 1, "error" : { "detail" : "please login first", "rspCode" : -6 } } ]
         """.data(using: .utf8)!
         let result = try JSONDecoder().decode([CGIResponse<MotionStateValue>].self, from: json)
         let first = try #require(result.first)
         #expect(!first.isSuccess)
-        #expect(first.error?.rspCode == -10)
+        #expect(first.error?.rspCode == -6)
         #expect(first.error?.detail == "please login first")
         #expect(CGIErrorCode(rawValue: first.error!.rspCode) == .loginRequired)
+    }
+
+    @Test("Camera errors are explained by Reolink's own table", arguments: [
+        (-1, "Missing parameters"), (-2, "Out of memory"), (-5, "Too many sessions"),
+        (-6, "Login required"), (-7, "Login failed"), (-8, "Operation timeout"), (-9, "Not supported"),
+        (-10, "Protocol error"), (-14, "Out of memory"), (-17, "Receive failed"), (-21, "Token error"),
+        (-27, "Invalid user"), (-99, "Camera offline"), (-105, "Too many logins"),
+        (-501, "User locked"), (-504, "Invalid password"), (-506, "Account locked"),
+    ])
+    func describesErrorCode(code: Int, text: String) {
+        #expect(CGIError(rspCode: code).description == "Reolink error \(code): \(text)")
+        #expect(CGIError(rspCode: code, detail: "x").description == "Reolink error \(code): \(text) — x")
+    }
+
+    @Test func showsUnknownErrorCodeAsNumber() {
+        #expect(CGIError(rspCode: -77).description == "Reolink error -77")
+        #expect(CGIError(rspCode: -77, detail: "x").description == "Reolink error -77 — x")
     }
 
     @Test func decodesMotionState() throws {

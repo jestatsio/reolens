@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import OSLog
+import ReolinkAPI
 #if canImport(AppKit)
 import AppKit
 #elseif canImport(UIKit)
@@ -322,7 +323,7 @@ public struct ScrubberView: View {
                 }
                 #endif
             } catch {
-                log.debug("Thumbnail extract failed at \(seconds)s: \(error.localizedDescription, privacy: .public)")
+                log.debug("Thumbnail extract failed at \(seconds)s: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             }
         }
     }

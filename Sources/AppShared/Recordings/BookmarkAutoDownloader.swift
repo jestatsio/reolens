@@ -167,6 +167,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
         case alreadyInFlight
         case enqueued
         case cannotResolveSource
+        case notLoggedIn
     }
 
     @discardableResult
@@ -188,13 +189,9 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
             return .cannotResolveSource
         }
 
-        let token = await session.client.currentToken?.name
-        let creds = await session.client.credentials
-        let url = StreamURLs(credentials: creds).recordingDownload(
-            source: fileName,
-            output: fileName,
-            token: token
-        )
+        // Background work never logs in. The next launch tries again.
+        guard let token = await session.client.currentToken?.name else { return .notLoggedIn }
+        let url = await session.streamURLs.recordingDownload(source: fileName, token: token)
         await enqueue(bookmark: bookmark, sourceURL: url)
         return .enqueued
     }
@@ -366,7 +363,7 @@ public final class BookmarkAutoDownloadDelegate: NSObject, URLSessionDownloadDel
         didCompleteWithError error: (any Error)?
     ) {
         if let error {
-            log.warning("Background download finished with error: \(String(describing: error), privacy: .public)")
+            log.warning("Background download finished with error: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         if let key = task.taskDescription {
             BookmarkAutoDownloader.shared.forget(taskKey: key)

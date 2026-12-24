@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "playback.loader")
 
@@ -348,7 +349,7 @@ public actor StreamingEngine {
             // call after a didCancel.
             return
         } catch {
-            log.warning("Loader request failed: \(error.localizedDescription, privacy: .public)")
+            log.warning("Loader request failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             request.finishLoading(with: error)
         }
     }

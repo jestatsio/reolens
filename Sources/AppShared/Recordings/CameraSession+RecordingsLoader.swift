@@ -74,8 +74,11 @@ extension CameraSession: RecordingsDataSource {
             }
             if let cgiError = envelope.error {
                 let detail: String = {
-                    if cgiError.rspCode == -10 { return "Session expired. Reolens will retry on the next refresh." }
-                    if cgiError.rspCode == -17 { return "Camera is busy — retry in a moment." }
+                    if cgiError.asksForLogin { return "Session expired. Reolens will retry on the next refresh." }
+                    if cgiError.rspCode == CGIErrorCode.receiveFailed.rawValue { return "Camera is busy — retry in a moment." }
+                    if cgiError.isAccountLocked || cgiError.isTooManyLogins {
+                        return ConnectFailureMessage.text(for: ReolinkClientError.commandFailed(cmd: command.cmd, error: cgiError))
+                    }
                     return "Reolink error \(cgiError.rspCode): \(cgiError.detail ?? "no detail")"
                 }()
                 return .failure(detail)
@@ -87,12 +90,10 @@ extension CameraSession: RecordingsDataSource {
             let statuses = value.SearchResult.Status ?? []
             log.info("Search completed channel=\(channel) stream=\(streamType, privacy: .public) files=\(result.count) statuses=\(statuses.count) elapsed=\(Date().timeIntervalSince(startedAt), privacy: .public)s")
             return .success(result, rawPretty: pretty, statuses: statuses)
-        } catch let urlError as URLError {
-            return .failure(ConnectFailureMessage.text(for: urlError))
         } catch let decodingError as DecodingError {
             return .failure("Couldn't read the camera's response (\(Self.shortDescription(of: decodingError))). The camera firmware may have changed — please report this.")
         } catch {
-            return .failure(error.localizedDescription.isEmpty ? "\(error)" : error.localizedDescription)
+            return .failure(ConnectFailureMessage.text(for: error))
         }
     }
 

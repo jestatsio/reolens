@@ -72,7 +72,8 @@ public enum AppError: Error, Sendable, CustomStringConvertible {
         if let baichuan = error as? BaichuanError {
             switch baichuan {
             case .connectionFailed: return .other("baichuan: connection failed")
-            case .loginFailed:      return .auth(.invalidCredentials)
+            case .loginFailed:      return .other("baichuan: login failed")
+            case .loginRefused:     return .auth(.invalidCredentials)
             case .unexpectedReply:  return .other("baichuan: unexpected reply")
             case .timedOut:         return .playback(.timeout)
             case .notLoggedIn:      return .auth(.tokenExpired)

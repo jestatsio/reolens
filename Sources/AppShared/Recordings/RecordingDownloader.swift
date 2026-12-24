@@ -211,12 +211,9 @@ public final class RecordingDownloader {
         }
 
         state = .downloading
-        // The download URL embeds Reolink session tokens (and, in the
-        // tokenless fallback, the camera username and password as query
-        // parameters). Strip those before logging — `os.Logger` keeps the
-        // unified log around across reboots, so a `.public` log of the
-        // raw URL would leak credentials. See AGENTS.md §3.
-        log.info("Starting download \(Self.sanitizedDescription(of: url), privacy: .public)")
+        // Private, because the URL holds the camera's address. The token
+        // is a login, so it stays out of private logs too. AGENTS.md §3.
+        log.info("Starting download \(Self.sanitizedDescription(of: url), privacy: .private)")
         workTask = Task { [weak self] in
             await self?.run(url: url)
         }
@@ -311,7 +308,7 @@ public final class RecordingDownloader {
             // legacy delegate-driven single-stream download which has
             // its own retry/observation behavior. Logs the reason for
             // diagnosis.
-            log.warning("Optimistic first chunk failed (\(error.localizedDescription, privacy: .public)); falling back to single-stream")
+            log.warning("Optimistic first chunk failed (\(ConnectErrorDetail.codes(for: error), privacy: .public)); falling back to single-stream")
             await downloadSingleStream(url: url)
         }
     }
@@ -478,7 +475,7 @@ public final class RecordingDownloader {
         } catch {
             try? FileManager.default.removeItem(at: dest)
             localURL = nil
-            await finishWithFailure("Chunk download failed: \(error.localizedDescription)")
+            await finishWithFailure("Chunk download failed: \(ConnectFailureMessage.safeText(for: error))")
             return
         }
 
@@ -591,15 +588,14 @@ public final class RecordingDownloader {
         if let error {
             let nsError = error as NSError
             if nsError.code == NSURLErrorCancelled { return .cancelled }
-            return .failure("\(error.localizedDescription)")
+            return .failure(ConnectFailureMessage.text(for: error))
         }
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-            // User-visible failure text must never carry the URL —
-            // it embeds `user=…&password=…` for the Download CGI.
-            // The status code alone is enough to tell the user the
-            // hub refused the download. Internal log line below uses
-            // `LogRedaction.redact(_:)` for the same reason.
-            log.error("Download HTTP \(http.statusCode) from \(LogRedaction.redact(response?.url), privacy: .public)")
+            // User-visible failure text must never carry the URL: it
+            // holds the camera's address and a login token. The status
+            // code alone is enough to tell the user the hub refused the
+            // download. The log line is private for the same reason.
+            log.error("Download HTTP \(http.statusCode) from \(LogRedaction.redact(response?.url), privacy: .private)")
             return .failure("HTTP \(http.statusCode) from camera.")
         }
         guard let tmpURL else {

@@ -97,6 +97,28 @@ struct PollManagerTests {
         #expect(!manager.isRunning)
     }
 
+    @Test("A tick that ends after a restart leaves the new loop running")
+    func lateTickAfterRestart() async {
+        let counter = Counter()
+        let answer = AsyncSignal()
+        let manager = PollManager(
+            initialDelay: 0,
+            intervalProvider: { 0.02 },
+            work: { @MainActor in
+                counter.increment()
+                if counter.value == 1 { await answer.wait() }
+            }
+        )
+        manager.start()
+        await waitUntil { counter.value == 1 }
+        manager.stop()
+        manager.start()
+        answer.release()
+        await waitUntil { counter.value >= 5 }
+        #expect(manager.isRunning)
+        manager.stop()
+    }
+
     // MARK: - Pause / resume
 
     @Test("pausingBackgroundPolling(_:) suspends polling for the body's lifetime")

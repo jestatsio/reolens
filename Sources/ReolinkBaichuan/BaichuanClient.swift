@@ -6,6 +6,8 @@ private let log = Logger(subsystem: "com.reolens.baichuan", category: "client")
 public enum BaichuanError: Error, CustomStringConvertible, LocalizedError, Sendable {
     case connectionFailed(String)
     case loginFailed(reason: String)
+    /// The camera refused the user name or the password (code 401).
+    case loginRefused
     case unexpectedReply(msgID: UInt32, code: UInt16)
     case timedOut(stage: String)
     case notLoggedIn
@@ -16,6 +18,7 @@ public enum BaichuanError: Error, CustomStringConvertible, LocalizedError, Senda
         switch self {
         case .connectionFailed(let m): "Baichuan connection failed: \(m)"
         case .loginFailed(let r): "Baichuan login failed: \(r)"
+        case .loginRefused: "Baichuan login refused"
         case .unexpectedReply(let id, let code): "Unexpected reply msg_id=\(id) code=\(code)"
         case .timedOut(let s): "Baichuan operation timed out at stage: \(s)"
         case .notLoggedIn: "Not logged in"

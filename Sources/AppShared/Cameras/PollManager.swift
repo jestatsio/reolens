@@ -100,9 +100,9 @@ public final class PollManager {
                 let interval = self.intervalProvider()
                 try? await Task.sleep(for: .seconds(interval))
             }
-            // Loop ended (cancelled / shouldContinue went false).
-            // Reflect the new state for observers.
-            self?.isRunning = false
+            // Reflect the new state for observers. Whoever canceled the
+            // loop has set it already, and a new one may be running.
+            if !Task.isCancelled { self?.isRunning = false }
         }
         isRunning = true
         resumeOnLastPop = false

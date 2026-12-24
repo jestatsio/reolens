@@ -392,7 +392,7 @@ public final class RecordingsLoader {
                 self.eventLog = []
             }
         case .failure(let error):
-            log.debug("GetEvents probe failed: \(error.localizedDescription, privacy: .public)")
+            log.debug("GetEvents probe failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             publish(generation: generation) {
                 self.eventsUnsupported = true
             }
@@ -424,7 +424,7 @@ public final class RecordingsLoader {
             // just got back.
             mergeAlarmVideosIntoIndex(entries, day: selectedDate)
         } catch {
-            log.info("findAlarmVideos for channel \(self.channel) failed: \(error.localizedDescription, privacy: .public)")
+            log.info("findAlarmVideos for channel \(self.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.baichuan", category: "login")
 
@@ -54,7 +55,7 @@ extension BaichuanClient {
         let xorDecrypted = BcCipher.bcEncrypt.decrypt(upgradeReply.body, encOffset: UInt32(upgradeReply.header.channelID & 0x0F))
         let xmlData = looksLikeXML(xorDecrypted) ? xorDecrypted : upgradeReply.body
         guard let nonce = BcXmlBody.extractNonce(from: xmlData) else {
-            throw BaichuanError.loginFailed(reason: "no <nonce> in reply XML: \(String(data: xmlData.prefix(200), encoding: .utf8) ?? "<binary>")")
+            throw BaichuanError.loginFailed(reason: "no <nonce> in the reply (\(xmlData.count) bytes)")
         }
         log.debug("Got nonce: \(nonce, privacy: .private)")
 
@@ -88,6 +89,7 @@ extension BaichuanClient {
         let modernReply = try await sendAndAwait(modernLogin, timeout: 12, stage: "modern-login")
         log.info("Got modern login reply: code=\(modernReply.header.responseCode) bodyLen=\(modernReply.header.bodyLength)")
 
+        if modernReply.header.responseCode == 401 { throw BaichuanError.loginRefused }
         guard modernReply.header.responseCode == 200 else {
             throw BaichuanError.loginFailed(reason: "code=\(modernReply.header.responseCode)")
         }
@@ -95,7 +97,7 @@ extension BaichuanClient {
         // Try to extract a deviceName from the DeviceInfo reply for caller info.
         let replyXML = String(data: modernReply.body, encoding: .utf8) ?? ""
         let deviceName = BcXmlBody.firstTagContent(in: replyXML, tag: "name") ?? ""
-        log.info("Baichuan login OK device=\(deviceName, privacy: .public)")
+        log.info("Baichuan login OK device=\(deviceName, privacy: .private)")
 
         // Sanity probe: send a simple no-body command (Version, msg_id=80)
         // AS the first AES-encoded outbound message. If this fails, we know
@@ -123,7 +125,7 @@ extension BaichuanClient {
             let reply = try await sendAndAwait(probe, timeout: 4, stage: "version-probe")
             log.info("AES sanity probe (msg_id=80 Version) reply code=\(reply.header.responseCode) bodyLen=\(reply.body.count)")
         } catch {
-            log.error("AES sanity probe failed: \(error.localizedDescription, privacy: .public)")
+            log.error("AES sanity probe failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
     }
 
