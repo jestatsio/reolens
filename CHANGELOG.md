@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Mac, iPhone and iPad share one camera screen and one grid.** Live,
   Recordings and Settings are a picker at the top. The second tab bar on
   iPhone and iPad is gone. On the Mac, the grid's controls are in the toolbar.
+- **The notification log is now Activity.** Tap an alert to open its camera at
+  that time, or live video while the alert is less than a minute old. New
+  alerts appear by themselves, and one menu holds the filters.
 - **A failed connection shows its reason** with Update Password and Try Again
   on every device.
 - **⌘R is only in the menu bar,** where it refreshes every camera.
@@ -50,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   recordings are on screen or you tap two alerts quickly. If the hub is busy,
   Reolens waits a moment and asks once more. Tapping the same alert again
   plays its clip again.
+- **An alert for a camera that is gone no longer opens another camera.** It
+  opens the hub's grid.
+- **Activity says so when its log can't be read,** instead of claiming there
+  are no alerts.
 - **Battery cameras play in fullscreen on iPhone and iPad.**
 - **A camera in its own window connects by itself.**
 - **VoiceOver says whether a camera in the grid is offline, asleep, not
