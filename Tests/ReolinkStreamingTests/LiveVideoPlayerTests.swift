@@ -21,14 +21,42 @@ struct LiveVideoPlayerTests {
         let player = camera.player(paths)
 
         player.start()
-        await player.task?.value
-
+        let lines = paths.map { "\n\($0): Protocol error: the camera or hub closed the stream" }
+        #expect(try await failure(of: player) == "All streams failed:" + lines.joined())
         #expect(camera.saw("PLAY", on: paths.count))
-        guard case .failed(let text) = player.state else {
-            Issue.record("Expected failed, got \(player.state)")
-            return
+    }
+
+    @Test("A PLAY answer that arrives along with the close is a failure")
+    func closeWithPlayAnswer() async throws {
+        let camera = try await FakeCamera.start { $0.method == "PLAY" ? .wait : .ok }
+        defer { camera.stop() }
+        let client = RTSPClient(configuration: .init(
+            url: try #require(URL(string: "rtsp://127.0.0.1:\(camera.port)/main")), username: "admin", password: "secret"
+        ))
+        _ = try await client.connect()
+        try await client.setupVideo()
+        let play = Task { try await client.play() }
+        try await until { camera.saw("PLAY", on: 1) }
+
+        // Over loopback the two arrive apart, so hand them over as one read.
+        await client.handleReceived(data: Data("RTSP/1.0 200 OK\r\n\r\n".utf8), isComplete: true, error: nil)
+
+        await #expect(throws: RTSPError.self) { try await play.value }
+    }
+
+    @Test("The connection of the last address is closed when it fails")
+    func lastConnectionCloses() async throws {
+        let camera = try await FakeCamera.start { request in
+            request.method == "DESCRIBE" ? .describe("v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 JPEG/90000\r\n") : .ok
         }
-        for path in paths { #expect(text.contains("\(path): ")) }
+        defer { camera.stop() }
+        let player = camera.player(["main"])
+
+        player.start()
+        let text = try await failure(of: player)
+        #expect(camera.saw("PLAY", on: 1))
+        try await until { camera.saw("TEARDOWN", on: 1) }
+        #expect(player.state == .failed(text))
     }
 
     @Test("The state is connecting while the next address is tried")
@@ -76,11 +104,7 @@ struct LiveVideoPlayerTests {
         camera.release()
         try await until { player.currentSnapshot() != nil && screen.hasPicture }
         camera.drop()
-        await player.task?.value
-        guard case .failed = player.state else {
-            Issue.record("Expected failed, got \(player.state)")
-            return
-        }
+        _ = try await failure(of: player)
         #expect(player.currentSnapshot() == nil)
         try await until { !screen.hasPicture }
     }
@@ -206,9 +230,7 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["main"])
 
         player.start()
-        await player.task?.value
-
-        #expect(player.state == .failed("All streams failed:\nmain: \(expected)"))
+        #expect(try await failure(of: player) == "All streams failed:\nmain: \(expected)")
     }
 
     @Test("An address without a path is not shown")
@@ -221,15 +243,21 @@ struct LiveVideoPlayerTests {
         )
 
         player.start()
-        await player.task?.value
-
-        #expect(player.state == .failed("All streams failed:\n(no path): RTSP 404"))
+        #expect(try await failure(of: player) == "All streams failed:\n(no path): RTSP 404")
     }
 
     /// Waits for something the player or the camera is about to do. The
     /// suite's time limit ends the wait if it never happens.
     private func until(_ condition: () -> Bool) async throws {
         while !condition() { try await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    /// Waits for the player to give up, and returns the text it shows.
+    private func failure(of player: LiveVideoPlayer) async throws -> String {
+        while true {
+            if case .failed(let text) = player.state { return text }
+            try await Task.sleep(for: .milliseconds(2))
+        }
     }
 }
 

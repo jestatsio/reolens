@@ -125,6 +125,7 @@ public actor RTSPClient {
     }
 
     public func connect() async throws -> SessionDescription {
+        try Task.checkCancellation()
         try await openTCP()
         startReceiveLoop()
 
@@ -205,6 +206,9 @@ public actor RTSPClient {
         )
         log.debug("PLAY response status=\(resp.statusCode)")
         guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
+        // The camera can close along with its answer. Nothing would end a
+        // stream opened after that.
+        guard connection != nil else { throw RTSPError.cancelled }
 
         // Unbounded buffer: dropping RTP fragments under load corrupts H.265
         // FU reassembly and makes the decoder lock up. Better to grow memory
@@ -443,7 +447,7 @@ public actor RTSPClient {
         if firstAttempt.statusCode == 401, let www = firstAttempt.header("WWW-Authenticate"),
            let challenge = DigestChallenge(headerValue: www) {
             // Cache (or refresh) the challenge for future requests.
-            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
+            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .private); retrying")
             self.authChallenge = challenge
             cseq += 1
             let auth = currentAuthorization(for: method, uri: uri)
@@ -578,7 +582,7 @@ public actor RTSPClient {
         }
     }
 
-    private func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
+    func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
         if let data, !data.isEmpty {
             readBuffer.append(data)
             // Drain the buffer until no further progress can be made. A TCP

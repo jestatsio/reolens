@@ -203,12 +203,13 @@ public final class LiveVideoPlayer {
                     state = .failed("All streams failed:\n" + attempts.joined(separator: "\n"))
                 } else {
                     state = .connecting
-                    // Let go of the client first: during the wait, `stop()` and
-                    // `start()` can put a new one here.
-                    let c = client
-                    client = nil
-                    await c?.teardown()
                 }
+                // After the last address too, so a failed player doesn't hold
+                // one of the hub's streams. Let go of the client first: during
+                // the wait, `stop()` and `start()` can put a new one here.
+                let c = client
+                client = nil
+                await c?.teardown()
             }
         }
     }
@@ -228,7 +229,7 @@ public final class LiveVideoPlayer {
         }
         let codec = video.rtpmap?.codec.uppercased() ?? ""
         let clockRate = Int32(video.rtpmap?.clockRate ?? 90_000)
-        log.info("Codec=\(codec, privacy: .public) clockRate=\(clockRate)")
+        log.info("Codec=\(codec, privacy: .private) clockRate=\(clockRate)")
 
         try await client.setupVideo()
         let stream = try await client.play()
@@ -286,10 +287,7 @@ public final class LiveVideoPlayer {
             }
             group.cancelAll()
         }
-        throw NSError(
-            domain: "Reolens.LivePlayer", code: 4,
-            userInfo: [NSLocalizedDescriptionKey: "the camera or hub closed the stream"]
-        )
+        throw RTSPError.protocolError("the camera or hub closed the stream")
     }
 
     /// Maximum number of seconds without any new decoded sample before we
