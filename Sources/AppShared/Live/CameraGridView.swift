@@ -340,7 +340,7 @@ private struct OpenedCameraPresenter: ViewModifier {
         }
         .cameraListSaveAlert(for: store)
         // An alert opens its camera on the main screen, which closes this one.
-        .environment(\.opensAlerts, false)
+        .environment(\.opensAlerts, .none)
         .onAppear { isCovered = true }
     }
 }

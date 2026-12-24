@@ -101,10 +101,10 @@ public struct CameraDetailView: View {
                     // It has its own copy by now. After a reconnect the clip
                     // must not play again.
                     .onAppear { recordingAt = nil }
-                    // An alert selects the camera as a channel. Selected as a
-                    // device, as a camera without a hub is, this screen is
+                    // An alert with a recording selects the camera as a channel. As a
+                    // device, which a camera without a hub can be, this screen is
                     // about to be replaced.
-                    .transformEnvironment(\.opensAlerts) { if selection.channel == nil { $0 = false } }
+                    .transformEnvironment(\.opensAlerts) { if selection.channel == nil, $0 == .all { $0 = .live } }
             }
         }
     }

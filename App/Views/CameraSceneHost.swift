@@ -21,7 +21,7 @@ struct CameraSceneHost: View {
         case .camera(let id, let channel):
             CameraDetailView(selection: .channel(deviceID: id, channel: channel))
                 // The main window opens alerts.
-                .environment(\.opensAlerts, false)
+                .environment(\.opensAlerts, .none)
         case .digest:
             ContentView()
         }

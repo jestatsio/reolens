@@ -55,8 +55,8 @@ struct iPhoneTabShell: View {
                             .id(target)
                     }
             }
-            // This shell opens a new screen for each alert.
-            .environment(\.opensAlerts, false)
+            // This shell opens a new screen for each alert with a recording.
+            .environment(\.opensAlerts, .live)
             .tabItem { Label("Live", systemImage: "play.rectangle.fill") }
             .tag(Tab.live)
 

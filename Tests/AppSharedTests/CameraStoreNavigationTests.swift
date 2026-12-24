@@ -105,6 +105,27 @@ struct CameraStoreNavigationTests {
         #expect(store.pendingDigestDay == at)
     }
 
+    @Test("the same live alert twice is two alerts")
+    func liveAlertTwice() {
+        let store = makeStore()
+        for target in [AppIntentFocus.Target.liveChannel(deviceID: porch.id, channelID: 0), .liveCamera(deviceID: porch.id)] {
+            let before = store.liveAlertCount
+            for tap in 1...2 {
+                AppIntentFocus.request(target)
+                store.applyPendingIntentFocus()
+                // Everything else the store says is the same after the second.
+                #expect(store.liveAlertCount == before + tap)
+            }
+        }
+
+        let before = store.liveAlertCount
+        AppIntentFocus.request(.recording(deviceID: porch.id, channelID: 0, at: .now))
+        store.applyPendingIntentFocus()
+        AppIntentFocus.request(.liveCamera(deviceID: UUID()))
+        store.applyPendingIntentFocus()
+        #expect(store.liveAlertCount == before)
+    }
+
     @Test("rename trims, saves and ignores an empty name")
     func rename() {
         let store = makeStore()

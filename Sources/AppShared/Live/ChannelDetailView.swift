@@ -71,7 +71,7 @@ struct ChannelDetailView: View {
                     .task(id: recordingTarget) {
                         guard recordingTarget != nil else { return }
                         recordingTarget = nil
-                        if opensAlerts {
+                        if opensAlerts == .all {
                             _ = store.consumePendingRecordingScroll(
                                 deviceID: session.entry.id, channel: channel.channel
                             )
@@ -98,11 +98,18 @@ struct ChannelDetailView: View {
         // store until `RecordingsView` has it, because the app may be about to
         // replace this screen with a new one for the same camera.
         .onChange(of: store.pendingRecordingScroll, initial: true) {
-            guard opensAlerts, let alert = store.pendingRecordingScroll,
+            guard opensAlerts == .all, let alert = store.pendingRecordingScroll,
                   alert.deviceID == session.entry.id, alert.channel == channel.channel else { return }
             isFullscreen = false
             recordingTarget = alert.at
             pane = .recordings
+        }
+        // A live alert for the camera that is chosen already.
+        .onChange(of: store.liveAlertCount) {
+            guard opensAlerts != .none, let chosen = store.selection, chosen.deviceID == session.entry.id,
+                  // A device without a channel is a camera without a hub.
+                  chosen.channel == nil || chosen.channel == channel.channel else { return }
+            pane = .live
         }
         // Handoff carries the camera's id and channel, never its address.
         .reolensCameraActivity(
@@ -272,12 +279,19 @@ struct ChannelDetailView: View {
 }
 
 public extension EnvironmentValues {
-    /// Whether a camera screen opens the recording of an alert the user tapped.
-    /// Off where another screen is about to: on iPhone, which opens a new
-    /// screen for each alert, in a camera opened from the grid, which closes
-    /// when the alert's camera is chosen, and in a camera in its own window.
-    /// Two screens would search the camera at once, and it refuses the second.
-    @Entry var opensAlerts = true
+    /// Which alerts about its camera a camera screen opens when the user taps
+    /// them. Two screens must not open the same one: they would search the
+    /// camera or play its video at once, and it refuses the second.
+    @Entry var opensAlerts = OpenedAlerts.all
+}
+
+public enum OpenedAlerts: Sendable {
+    /// In a camera opened from the grid, which closes when the alert's camera
+    /// is chosen, and in a camera in its own window.
+    case none
+    /// Where each alert with a recording opens a new screen, as on iPhone.
+    case live
+    case all
 }
 
 extension EnvironmentValues {
