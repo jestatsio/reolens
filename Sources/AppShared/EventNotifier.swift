@@ -294,9 +294,7 @@ public final class EventNotifier {
         #elseif os(iOS) || os(tvOS) || os(visionOS)
         if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
             Task { @MainActor in
-                if UIApplication.shared.canOpenURL(url) {
-                    UIApplication.shared.open(url)
-                }
+                UIApplication.shared.open(url)
             }
         }
         #endif

@@ -1,15 +1,12 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
     name: "Reolens",
     platforms: [
-        // 0.5.0 raises the floor to macOS 26 / iOS 26 to adopt Liquid Glass
-        // and the ActivityKit + ControlWidget APIs that ship in those
-        // releases. Users on macOS 14 / iOS 18 receive security-only
-        // backports against the 0.4.x track per SECURITY.md.
-        .macOS(.v26),
-        .iOS(.v26),
+        // 0.11 requires macOS 27 / iOS 27. Older systems stay on 0.10.
+        .macOS(.v27),
+        .iOS(.v27),
         // 0.6.4 adds the AppWatch product (companion watchOS target).
         // Setting the floor at watchOS 11 lets the watch app run on
         // Series 6+ — the iOS/macOS floors are only consulted when
@@ -17,7 +14,7 @@ let package = Package(
         // affect the main app's deployment target.
         .watchOS(.v11),
         // 0.7.0 adds the AppTVOS product (Apple TV living-room viewer).
-        // tvOS 26 to match the iOS/macOS SDK floor.
+        // Stays on tvOS 26: the Apple TV app hasn't been released.
         .tvOS(.v26)
     ],
     products: [

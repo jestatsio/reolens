@@ -30,8 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 0.5.0 floor: Package.swift declares `swift-tools-version: 6.2`
-      # plus `.macOS(.v26)` / `.iOS(.v26)`, so we need Xcode 26 or later.
+      # Package.swift declares `swift-tools-version: 6.4` plus
+      # `.macOS(.v27)` / `.iOS(.v27)`, so we need Xcode 27 or later.
       # CI uses the same Xcode 27 as release.yml, which Apple requires for
       # iPhone and iPad uploads from April 2027. The runner image rotates
       # point releases, so glob for the newest released 27.x.

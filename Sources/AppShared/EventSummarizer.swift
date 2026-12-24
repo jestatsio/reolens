@@ -9,7 +9,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "event-summariz
 
 /// 0.5.1 — Produces a short "what happened today" summary across the
 /// hub's recordings using Apple's on-device FoundationModels framework
-/// when available (iOS 26 / macOS 26 + Apple Intelligence), with a
+/// when available (Apple Intelligence devices), with a
 /// deterministic count-based fallback otherwise.
 ///
 /// All inference is on-device — there is no network call. Inputs are
@@ -103,7 +103,6 @@ public actor EventSummarizer {
     // MARK: - Foundation Models path
 
     #if canImport(FoundationModels)
-    @available(iOS 26.0, macOS 26.0, *)
     @Generable
     struct FMDigest {
         @Guide(description: "A single short headline summarizing the day across all cameras. Max 70 characters.")
@@ -113,7 +112,6 @@ public actor EventSummarizer {
     }
 
     private func foundationModelsDigest(perCamera: [CameraSummary]) async -> DailyDigest? {
-        guard #available(iOS 26.0, macOS 26.0, *) else { return nil }
         let model = SystemLanguageModel.default
         guard case .available = model.availability else {
             log.info("FoundationModels unavailable; using fallback summary.")

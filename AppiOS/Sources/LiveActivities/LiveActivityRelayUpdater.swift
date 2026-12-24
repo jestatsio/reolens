@@ -18,7 +18,6 @@ import AppShared
 /// enrich the banner — the activity update happens here, in
 /// `AppDelegate.postLocalNotification(for:)`, after the user's
 /// notification gates pass (mirroring the local Baichuan-driven path).
-@available(iOS 26.0, *)
 @MainActor
 public enum LiveActivityRelayUpdater {
 

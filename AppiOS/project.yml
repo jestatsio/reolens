@@ -2,14 +2,14 @@ name: ReolensiOS
 options:
   bundleIdPrefix: com.reolens
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
   developmentLanguage: en
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     ENABLE_HARDENED_RUNTIME: YES
@@ -32,7 +32,7 @@ targets:
   ReolensiOS:
     type: application
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "27.0"
     sources:
       - path: Sources
       - path: Resources/Assets.xcassets
@@ -54,7 +54,6 @@ targets:
         CFBundleIconName: AppIcon
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
-        UIRequiresFullScreen: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -198,7 +197,7 @@ targets:
   ReolensiOSWidgets:
     type: app-extension
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "27.0"
     sources:
       - path: Widgets
     info:
@@ -269,7 +268,7 @@ targets:
   ReolensiOSNotificationService:
     type: app-extension
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "27.0"
     sources:
       - path: NotificationService
     info:
@@ -319,7 +318,7 @@ targets:
   ReolensiOSUITests:
     type: bundle.ui-testing
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "27.0"
     sources:
       - path: UITests
     settings:
@@ -401,7 +400,7 @@ targets:
   ReolensMac:
     type: application
     platform: macOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "27.0"
     sources:
       - path: ../App
         excludes:
@@ -449,7 +448,7 @@ targets:
         PRODUCT_NAME: Reolens
         MARKETING_VERSION: "0.10.3"
         CURRENT_PROJECT_VERSION: "19"
-        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        MACOSX_DEPLOYMENT_TARGET: "27.0"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: ../App/Reolens.appstore.entitlements

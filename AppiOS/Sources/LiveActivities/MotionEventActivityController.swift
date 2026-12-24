@@ -30,7 +30,6 @@ private let log = Logger(subsystem: "com.reolens.iOS", category: "live-activity"
 ///
 /// AGENTS.md §16: trigger frames live in the App Group activity-
 /// assets directory and are purged at the activity cap.
-@available(iOS 26.0, *)
 @MainActor
 public final class MotionEventActivityController {
 
@@ -199,7 +198,6 @@ public final class MotionEventActivityController {
 /// `MotionEventLiveActivityBridge` adapter for the AppShared
 /// `EventNotifier` to call into without importing `ActivityKit`. The
 /// iOS app registers this at launch (see `ReolensiOSApp.swift`).
-@available(iOS 26.0, *)
 public struct MotionEventActivityBridge: MotionEventLiveActivityBridge {
 
     public init() {}

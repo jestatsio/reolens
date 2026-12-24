@@ -7,7 +7,7 @@ import Foundation
 #if os(iOS)
 import ActivityKit
 
-/// In-flight motion-event Live Activity (0.5.0, iOS 26+).
+/// In-flight motion-event Live Activity (0.5.0).
 ///
 /// One activity per camera at a time: a new fire on the same camera
 /// replaces the existing activity rather than stacking. Auto-end at
@@ -17,7 +17,6 @@ import ActivityKit
 ///
 /// AGENTS.md §11 (no credentials in payloads), §16 (no network from
 /// widget / activity extensions, assets purged at 4 h).
-@available(iOS 26.0, *)
 public struct MotionEventActivityAttributes: ActivityAttributes, Sendable {
 
     public typealias ContentState = State

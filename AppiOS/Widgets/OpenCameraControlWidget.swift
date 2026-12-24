@@ -3,7 +3,7 @@ import SwiftUI
 import AppIntents
 import AppShared
 
-/// 0.5.0 Theme A1 — Control Center widget (iOS 26+). One-tap opens
+/// 0.5.0 Theme A1 — Control Center widget. One-tap opens
 /// the configured camera's live view in the main app via the
 /// canonical `OpenCameraIntent` declared in
 /// `Sources/AppShared/AppIntents/CameraIntents.swift`.
@@ -11,7 +11,6 @@ import AppShared
 /// The intent only carries the camera entity (which itself only
 /// exposes the UUID + display name); no credentials cross the
 /// intent boundary. AGENTS.md §11, §16.
-@available(iOS 26.0, *)
 public struct OpenCameraControlWidget: ControlWidget {
 
     public static let kind = "io.reolens.controlWidget.openCamera"
@@ -49,7 +48,6 @@ public struct OpenCameraControlWidget: ControlWidget {
 /// Value carried from the provider to the widget body. Plain struct
 /// — iOS 26's `ControlValueProvider` accepts any `Sendable` type as
 /// the associated `Value`; there is no `ControlValue` protocol.
-@available(iOS 26.0, *)
 public struct OpenCameraControlValue: Sendable {
     public let cameraID: UUID?
     public let cameraName: String
@@ -60,7 +58,6 @@ public struct OpenCameraControlValue: Sendable {
     }
 }
 
-@available(iOS 26.0, *)
 public struct OpenCameraControlProvider: AppIntentControlValueProvider {
     public init() {}
 

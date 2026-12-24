@@ -28,7 +28,7 @@ project (or the eventual `project.yml`) as:
 ReolensWidgets:
   type: app-extension
   platform: macOS
-  deploymentTarget: "26.0"
+  deploymentTarget: "27.0"
   sources:
     - App/Widgets
   dependencies:

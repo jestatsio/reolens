@@ -223,7 +223,7 @@ that stay platform-specific are called out below.
   `systemMedium` variants instead.
 - ✅ **Control Center widget (0.5.0)** — `OpenCameraControlWidget`
   binds `OpenCameraIntent` to a one-tap Control Center toggle
-  on iOS 26+.
+  on iOS 27+.
 - ✅ **Stage Manager / multi-window (0.5.0)** — long-press any
   sidebar device / channel row for "Open in New Window".
   Powered by `WindowGroup(for: ReolensScene.self)` in
@@ -242,7 +242,7 @@ that stay platform-specific are called out below.
 ## Engineering layout
 
 - SPM libraries (`ReolinkAPI`, `ReolinkStreaming`, `ReolinkBaichuan`,
-  `AppShared`) consumed via `..` package path. All build for iOS 26.
+  `AppShared`) consumed via `..` package path. All build for iOS 27.
 - Size-class-adaptive shell (iPhone tab bar vs iPad three-column
   NavigationSplitView).
 - Camera list + grid prefs pulled from `CameraStore`, iCloud-synced.
