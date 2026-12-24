@@ -406,15 +406,7 @@ public struct RecordingsView: View {
                 }
             },
             onExport: { save($0, to: $1) },
-            transferable: { bookmark in
-                recording(for: bookmark).flatMap {
-                    BookmarkClipTransferable.make(
-                        bookmark: bookmark,
-                        sourceFile: $0,
-                        cameraName: session.entry.displayName
-                    )
-                }
-            },
+            transferable: { BookmarkClipTransferable.make(bookmark: $0, cameraName: session.entry.displayName) },
             exportStatus: $bookmarksStatus
         )
         .fileExporter(
@@ -431,11 +423,6 @@ public struct RecordingsView: View {
         } onCancellation: {
             savePanelClip = nil
         }
-    }
-
-    /// The recording a bookmark was made from, if its day is on screen.
-    private func recording(for bookmark: RecordingBookmark) -> SearchFile? {
-        RecordingsAutoPlay.recording(for: bookmark, in: loader.files)
     }
 
     private static let goneFromCamera = "This recording is no longer on the camera."

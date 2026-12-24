@@ -33,8 +33,7 @@ public struct BookmarksSheet: View {
     public let onExport: ((RecordingBookmark, ClipExportDestination) -> Void)?
     /// 0.6.2 — share-sheet route. The parent builds a
     /// `BookmarkClipTransferable` (or returns nil if the bookmark
-    /// can't be shared yet — usually because the local clip is still
-    /// downloading or the source recording isn't loaded). The sheet
+    /// can't be shared yet, because its clip isn't on this device). The sheet
     /// renders a `ShareLink` for non-nil results.
     ///
     /// Separate closure from `onExport` because `ShareLink` consumes
