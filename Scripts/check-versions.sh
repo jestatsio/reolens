@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
 # CI gate (AGENTS.md §13): every shipping bundle must declare the same
-# marketing version before tagging. Every other committed Info.plist and
-# every xcodegen MARKETING_VERSION must match `App/Info.plist`.
+# marketing version before tagging. Every other committed Info.plist with
+# a version of its own and every xcodegen MARKETING_VERSION must match
+# `App/Info.plist`. `AppiOS/MacResources/Info.plist` isn't listed: it takes
+# its version from MARKETING_VERSION in `AppiOS/project.yml`.
 #
 # History: 0.5.0 checked only macOS vs iOS MARKETING_VERSION. That let
 # 0.7.0 ship with the iOS app + both widget extensions + the watch app
@@ -39,8 +41,8 @@ mismatch=0
 check() {  # label  value
     local label="$1" value="$2"
     if [[ -z "$value" ]]; then
-        printf "  %-54s %s\n" "$label" "(could not read) [ERROR]"
-        mismatch=1
+        echo "ERROR: could not read a version from $label" >&2
+        exit 2
     elif [[ "$value" == "$mac_version" ]]; then
         printf "  %-54s %s [OK]\n" "$label" "$value"
     else
@@ -49,8 +51,8 @@ check() {  # label  value
     fi
 }
 
-# Every committed Info.plist's CFBundleShortVersionString (App/Info.plist
-# is the reference, so it's not re-checked here).
+# Every committed Info.plist with a literal CFBundleShortVersionString
+# (App/Info.plist is the reference, so it's not re-checked here).
 for p in \
     App/Widgets/Info.plist \
     AppiOS/Resources/Info.plist \
@@ -59,7 +61,10 @@ for p in \
     AppiOS/TVOS/Info.plist \
     AppiOS/Watch/Info.plist
 do
-    [[ -f "$p" ]] || continue
+    if [[ ! -f "$p" ]]; then
+        echo "ERROR: $p not found" >&2
+        exit 2
+    fi
     check "$p" "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$p" 2>/dev/null || true)"
 done
 
@@ -68,12 +73,13 @@ done
 # yields the quoted value as field 2. Portable on bash 3.2 (macOS system
 # bash).
 ios_yml="AppiOS/project.yml"
-if [[ -f "$ios_yml" ]]; then
-    while IFS= read -r v; do
-        [[ -z "$v" ]] && continue
-        check "$ios_yml MARKETING_VERSION" "$v"
-    done < <(awk -F'"' '/^[[:space:]]*MARKETING_VERSION:/ {print $2}' "$ios_yml")
+if ! grep -q '^[[:space:]]*MARKETING_VERSION:' "$ios_yml"; then
+    echo "ERROR: could not read any MARKETING_VERSION from $ios_yml" >&2
+    exit 2
 fi
+while IFS= read -r v; do
+    check "$ios_yml MARKETING_VERSION" "$v"
+done < <(awk -F'"' '/^[[:space:]]*MARKETING_VERSION:/ {print $2}' "$ios_yml")
 
 echo
 if [[ "$mismatch" -ne 0 ]]; then
