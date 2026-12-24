@@ -228,7 +228,7 @@ struct ClipFrameTests {
             .init(isLow: true, bytes: 420_000, seconds: 0.6), .init(isLow: false, bytes: nil, seconds: 30),
             .init(isLow: true, bytes: 200_000, seconds: 1.1), .init(isLow: false, bytes: 1_500_000, seconds: 1.8)
         ]
-        #expect(ClipPictureCheck.report(rows) == 
+        #expect(ClipPictureCheck.report(rows) ==
             "Low: 3 of 3, middle 0.8 s, 310 KB, most 1.1 s, 420 KB\nHigh: 2 of 3, middle 2.1 s, 1.4 MB, most 2.4 s, 1.5 MB")
         #expect(ClipPictureCheck.report([rows[3]]) == "Low: 0 of 0\nHigh: 0 of 1")
         #expect(ClipPictureCheck.report(Array(repeating: .init(isLow: true, bytes: nil, seconds: 30), count: 3)) == "Low: 0 of 3\nHigh: 0 of 0")
