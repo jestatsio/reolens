@@ -54,7 +54,7 @@ analytics, no telemetry, no accounts.
 ## Highlights
 
 - 🎥 **Live** — hardware-decoded RTSP (H.264 / H.265), adaptive grids up to 5×5, PiP, full 17-op PTZ, two-way talkback.
-- ⏺️ **Recordings** — day-density calendar, thumbnail scrubber, a cross-hub "All Recordings" feed, and on-device natural-language search.
+- ⏺️ **Recordings** — day-density calendar, a cross-hub "All Recordings" feed, and on-device natural-language search.
 - 🔔 **Notifications** — rich motion / AI pushes with the trigger frame, relayed through *your own* iCloud, with per-camera and per-tag filters.
 - 🗓️ **Schedules** — visual recording grid, motion windows with per-AI-tag overrides, and drawable privacy zones.
 - 🧩 **Platform-native** — widgets, Live Activities + Dynamic Island, Shortcuts & Siri, Stage Manager, Liquid Glass throughout.

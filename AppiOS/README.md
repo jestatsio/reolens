@@ -157,9 +157,6 @@ that stay platform-specific are called out below.
   configured hour (default 07:00), `DigestDetailView` sheet with
   24-hour bar chart, paired with `MotionDigestWidget` on the
   Home Screen.
-- ✅ Custom recording scrubber (0.5.0) — thumbnail rail beneath
-  the AVPlayer with content-addressed `ThumbnailCache` (500 MB
-  LRU).
 - ✅ **All Recordings view (0.5.1)** — hub-scoped *and* cross-hub
   feed via `AllRecordingsView(sessions:)` with bounded fan-out
   (`AllRecordingsLoader.maxConcurrentChannels = 6`). The iPad

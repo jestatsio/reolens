@@ -37,7 +37,7 @@ Don't bridge `NSView` into iOS or `UIView` into macOS. Don't import AppKit on iO
 
 See `Sources/ReolinkStreaming/Player/LiveVideoView.swift` for the canonical example. The whole UI layer currently has only ~5 `#if os(...)` blocks. Keep that count low. If you find yourself reaching for a conditional compile, first try: protocol-driven split, environment-driven branching, or moving the platform-specific code behind a thin representable.
 
-**Cross-platform image bridging (0.5.0):** the `ScrubberView` thumbnail rail uses a `PlatformImage` typealias (`NSImage` on macOS, `UIImage` on iOS) with a small `jpegData(quality:)` extension in `Sources/AppShared/Recordings/ScrubberView.swift`. Reach for the same typealias pattern before adding a fresh `#if`.
+**Cross-platform image bridging (0.5.0):** `Sources/AppShared/Recordings/Pictures/PlatformImage.swift` has a `PlatformImage` typealias (`NSImage` on macOS, `UIImage` on iOS) with a small `jpegData(quality:)` extension. Reach for the same typealias pattern before adding a fresh `#if`.
 
 **Liquid Glass tokens (0.5.0):** every glass-surface adoption goes through `Sources/AppShared/ReolensGlass.swift` — `reolensGlassBadge`, `reolensGlassCard`, `reolensGlassToolbar`, `reolensGlassToast`, `reolensGlassChip`, `reolensGlassPanel`. New surfaces use one of those rather than calling `.glassEffect(...)` directly, so a future design tweak is a one-file change. **0.5.1 update:** `reolensGlassChip` now applies the interactive variant (`.glassEffect(.regular.interactive())`) on iOS 26 / macOS 26 so pills morph on press — if you need a non-interactive chip variant later, fork a sibling token rather than adding a parameter to this one.
 
