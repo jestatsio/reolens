@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import OSLog
+import Synchronization
 
 private let log = Logger(subsystem: "com.reolens.app", category: "shared-container")
 
@@ -24,11 +27,11 @@ public enum SharedContainer {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier)
     }
 
-    /// `LatestSnapshots.plist` — array of `LatestSnapshot` records.
-    public static var snapshotsURL: URL? { containerURL?.appending(path: "LatestSnapshots.plist") }
+    /// Array of `LatestSnapshot` records.
+    private static let snapshotsName = "LatestSnapshots.plist"
 
-    /// `RecentMotionEvents.plist` — capped array of `RecentMotionEvent`s.
-    public static var eventsURL: URL? { containerURL?.appending(path: "RecentMotionEvents.plist") }
+    /// Capped array of `RecentMotionEvent`s.
+    private static let eventsName = "RecentMotionEvents.plist"
 
     /// Directory `digests/` — one `<yyyy-MM-dd>.json` per day.
     public static var digestsDirectory: URL? { containerURL?.appending(path: "digests") }
@@ -134,27 +137,109 @@ public enum SharedContainer {
 
     // MARK: - Snapshot list
 
-    public static func writeLatestSnapshots(_ snapshots: [LatestSnapshot]) throws {
-        guard let url = snapshotsURL else { return }
-        try ensureContainerLayout()
-        let data = try Self.plistEncoder.encode(snapshots)
-        try data.write(to: url, options: .atomic)
+    /// Saves a camera's latest picture for the widgets, in place of its last one.
+    /// False when the camera has been removed: a picture can take seconds to arrive.
+    @discardableResult
+    public static func saveSnapshot(
+        _ jpegData: Data, cameraID: UUID, channel: Int, cameraName: String, in container: URL? = containerURL
+    ) throws -> Bool {
+        guard let container else { return false }
+        return try cameras.withLock { cameras in
+            guard !cameras[container, default: Cameras()].wereRemoved(cameraID) else { return false }
+            let list = container.appending(path: snapshotsName)
+            var snapshots = try saved(LatestSnapshot.self, at: list)
+            let old = snapshots.firstIndex { $0.cameraID == cameraID && $0.channel == channel }.map { snapshots.remove(at: $0) }
+            try ensureContainerLayout(in: container)
+            let filename = "\(cameraID.uuidString)_ch\(channel).jpg"
+            try jpegData.write(to: container.appending(path: "snapshots/\(filename)"), options: .atomic)
+            snapshots.append(LatestSnapshot(
+                cameraID: cameraID, channel: channel, cameraName: cameraName,
+                lastUpdated: .now, imageRelativePath: filename, lastMotionAt: old?.lastMotionAt))
+            try write(snapshots, to: list)
+            return true
+        }
     }
 
-    public static func readLatestSnapshots() -> [LatestSnapshot] {
+    /// Notes when a camera last saw something. Does nothing for one without a picture.
+    public static func saveLastMotion(
+        _ date: Date, cameraID: UUID, channel: Int, in container: URL? = containerURL
+    ) throws {
+        guard let list = container?.appending(path: snapshotsName) else { return }
+        try cameras.withLock { _ in
+            var snapshots = try saved(LatestSnapshot.self, at: list)
+            guard let i = snapshots.firstIndex(where: { $0.cameraID == cameraID && $0.channel == channel }) else { return }
+            let old = snapshots[i]
+            snapshots[i] = LatestSnapshot(
+                cameraID: cameraID, channel: channel, cameraName: old.cameraName,
+                lastUpdated: old.lastUpdated, imageRelativePath: old.imageRelativePath, lastMotionAt: date)
+            try write(snapshots, to: list)
+        }
+    }
+
+    public static func readLatestSnapshots(in container: URL? = containerURL) -> [LatestSnapshot] {
         // safe: widget surface — empty fallback is the right UX. Bad
         // bytes get overwritten by the next successful main-app write.
-        guard let url = snapshotsURL, let data = try? Data(contentsOf: url) else { return [] }
-        return (try? Self.plistDecoder.decode([LatestSnapshot].self, from: data)) ?? []
+        guard let url = container?.appending(path: snapshotsName) else { return [] }
+        return (try? saved(LatestSnapshot.self, at: url)) ?? []
     }
 
-    public static func writeSnapshotImage(cameraID: UUID, channel: Int, jpegData: Data) throws -> String {
-        guard let dir = snapshotImagesDirectory else { return "" }
-        try ensureContainerLayout()
-        let filename = "\(cameraID.uuidString)_ch\(channel).jpg"
-        let url = dir.appending(path: filename)
-        try jpegData.write(to: url, options: .atomic)
-        return filename
+    /// The picture at `url`, never larger than asked for: an extension has little
+    /// memory, and a camera's picture can be 4K. Nil when it can't be read.
+    public static func picture(at url: URL, longestSide: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: longestSide,
+        ] as CFDictionary)
+    }
+
+    // MARK: - Removed cameras
+
+    /// The cameras the app has named in `forgetCameras`, so a late picture or
+    /// alert of a removed one isn't saved. One it has never named is new.
+    private struct Cameras {
+        var seen: Set<UUID> = []
+        var kept: Set<UUID> = []
+        func wereRemoved(_ id: UUID) -> Bool { seen.contains(id) && !kept.contains(id) }
+    }
+
+    /// By container. Its lock is held from reading a list until it is written back,
+    /// so two parts of the app can't undo each other's change. Widgets only read,
+    /// and every write replaces the whole file, so they need no lock.
+    private static let cameras = Mutex<[URL: Cameras]>([:])
+
+    /// Deletes what the widgets have of all other cameras: pictures, entries and
+    /// motion events. True when something went.
+    ///
+    /// There is no undo. Call it only with a list that was really read, see
+    /// `CameraStore.knownCameraIDs`.
+    @discardableResult
+    public static func forgetCameras(except kept: Set<UUID>, in container: URL? = containerURL) -> Bool {
+        guard let container else { return false }
+        return cameras.withLock { cameras in
+            cameras[container, default: Cameras()].seen.formUnion(kept)
+            cameras[container, default: Cameras()].kept = kept
+
+            var changed = false
+            func drop<Entry: Codable>(from name: String, _ cameraID: (Entry) -> UUID) {
+                let url = container.appending(path: name)
+                guard let entries = try? saved(Entry.self, at: url) else { return }
+                let rest = entries.filter { kept.contains(cameraID($0)) }
+                guard rest.count < entries.count, (try? write(rest, to: url)) != nil else { return }
+                changed = true
+            }
+            drop(from: snapshotsName) { (entry: LatestSnapshot) in entry.cameraID }
+            drop(from: eventsName) { (entry: RecentMotionEvent) in entry.cameraID }
+
+            let folder = container.appending(path: "snapshots")
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                guard let id = UUID(uuidString: String(name.prefix(36))), !kept.contains(id),
+                      (try? FileManager.default.removeItem(at: folder.appending(path: name))) != nil else { continue }
+                changed = true
+            }
+            return changed
+        }
     }
 
     // MARK: - Recent motion events
@@ -162,33 +247,31 @@ public enum SharedContainer {
     /// Append an event and rotate the file to keep at most `cap` entries
     /// (newest-first). Inside `EventNotifier` we call this on every motion
     /// fire so widgets stay fresh without re-querying.
-    public static func appendMotionEvent(_ event: RecentMotionEvent, cap: Int = 50) throws {
-        guard let url = eventsURL else { return }
-        try ensureContainerLayout()
-        var existing: [RecentMotionEvent] = []
-        // safe: append path — corrupt prior contents are implicitly
-        // recovered by the next write (we re-emit the full array).
-        if let data = try? Data(contentsOf: url) {
-            existing = (try? Self.plistDecoder.decode([RecentMotionEvent].self, from: data)) ?? []
+    public static func appendMotionEvent(
+        _ event: RecentMotionEvent, cap: Int = 50, in container: URL? = containerURL
+    ) throws {
+        guard let container else { return }
+        try cameras.withLock { cameras in
+            guard !cameras[container, default: Cameras()].wereRemoved(event.cameraID) else { return }
+            let list = container.appending(path: eventsName)
+            let events = try [event] + saved(RecentMotionEvent.self, at: list)
+            try ensureContainerLayout(in: container)
+            try write(Array(events.prefix(cap)), to: list)
         }
-        existing.insert(event, at: 0)
-        if existing.count > cap { existing = Array(existing.prefix(cap)) }
-        let data = try Self.plistEncoder.encode(existing)
-        try data.write(to: url, options: .atomic)
     }
 
-    public static func readRecentMotionEvents() -> [RecentMotionEvent] {
+    public static func readRecentMotionEvents(in container: URL? = containerURL) -> [RecentMotionEvent] {
         // safe: widget surface — empty fallback is the right UX. Bad
         // bytes get overwritten by the next successful main-app write.
-        guard let url = eventsURL, let data = try? Data(contentsOf: url) else { return [] }
-        return (try? Self.plistDecoder.decode([RecentMotionEvent].self, from: data)) ?? []
+        guard let url = container?.appending(path: eventsName) else { return [] }
+        return (try? saved(RecentMotionEvent.self, at: url)) ?? []
     }
 
     // MARK: - Daily digests
 
     public static func writeDailyDigest(_ digest: DailyDigestRecord) throws {
         guard let dir = digestsDirectory else { return }
-        try ensureContainerLayout()
+        try ensureContainerLayout(in: containerURL)
         let filename = Self.digestFilename(for: digest.day)
         let url = dir.appending(path: filename)
         let data = try Self.jsonEncoder.encode(digest)
@@ -239,7 +322,7 @@ public enum SharedContainer {
     /// container unbounded.
     public static func writeActivityFrame(eventID: UUID, jpegData: Data) throws -> URL? {
         guard let dir = activityAssetsDirectory else { return nil }
-        try ensureContainerLayout()
+        try ensureContainerLayout(in: containerURL)
         let url = dir.appending(path: "\(eventID.uuidString).jpg")
         try jpegData.write(to: url, options: .atomic)
         return url
@@ -280,13 +363,51 @@ public enum SharedContainer {
         return d
     }()
 
-    private static func ensureContainerLayout() throws {
-        let fm = FileManager.default
-        for dir in [snapshotImagesDirectory, activityAssetsDirectory, digestsDirectory] {
-            guard let dir else { continue }
-            if !fm.fileExists(atPath: dir.path) {
-                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            }
+    /// The entries at `url`: none without a file, and none when its bytes are bad,
+    /// because the next write replaces those. Throws when it can't be read right
+    /// now, so nobody saves a shorter list over it.
+    private static func saved<Entry: Decodable>(_ type: Entry.Type, at url: URL) throws -> [Entry] {
+        guard let data = try Data.saved(at: url) else { return [] }
+        return (try? plistDecoder.decode([Entry].self, from: data)) ?? []
+    }
+
+    private static func write<Entry: Encodable>(_ entries: [Entry], to url: URL) throws {
+        try plistEncoder.encode(entries).write(to: url, options: .atomic)
+    }
+
+    private static func ensureContainerLayout(in container: URL?) throws {
+        for name in ["snapshots", "activity-assets", "digests"] {
+            guard let dir = container?.appending(path: name) else { continue }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
+    }
+}
+
+// MARK: - Cameras widget
+
+extension SharedContainer.LatestSnapshot {
+    /// Names one camera, also inside a hub. Widgets on people's Home Screens hold it, so it can't change.
+    public var widgetID: String { "\(cameraID.uuidString)_ch\(channel)" }
+}
+
+extension [SharedContainer.LatestSnapshot] {
+    /// By name, like Finder. Cameras with the same name keep their order.
+    public var sortedByName: Self {
+        sorted {
+            let order = $0.cameraName.localizedStandardCompare($1.cameraName)
+            return order == .orderedSame ? $0.widgetID < $1.widgetID : order == .orderedAscending
+        }
+    }
+
+    /// The cameras with these ids, in that order, without the ones that are gone.
+    /// Without any ids, the first ones by name.
+    public func chosen(_ ids: [String], limit: Int = 6) -> Self {
+        let list = ids.isEmpty ? sortedByName : ids.compactMap { id in first { $0.widgetID == id } }
+        return Array(list.prefix(limit))
+    }
+
+    /// Columns that give up to six cameras the most room.
+    public func widgetColumns(isTall: Bool) -> Int {
+        isTall ? (count > 3 ? 2 : 1) : (count > 4 ? 3 : Swift.min(Swift.max(count, 1), 2))
     }
 }

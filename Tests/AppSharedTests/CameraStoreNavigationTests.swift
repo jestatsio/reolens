@@ -115,6 +115,34 @@ struct CameraStoreNavigationTests {
         #expect(store.pendingDigestDay == at)
     }
 
+    @Test("a widget's link opens its camera, and nothing when the camera isn't in the list")
+    func widgetLink() throws {
+        let store = makeStore()
+        store.section = .settings
+        store.selection = .device(porch.id)
+        let stranger = try #require(AppIntentFocus.Target(link: AppIntentFocus.Target.link(cameraID: UUID(), channel: 0)))
+        AppIntentFocus.request(stranger)
+        store.applyPendingIntentFocus()
+        #expect(store.section == .settings)
+        #expect(store.selection == .device(porch.id))
+        #expect(store.pendingIntentNavigation == nil)
+
+        let link = AppIntentFocus.Target.link(cameraID: yard.id, channel: 2)
+        AppIntentFocus.request(try #require(AppIntentFocus.Target(link: link)))
+        store.applyPendingIntentFocus()
+        #expect(store.section == .live)
+        #expect(store.selection == .channel(deviceID: yard.id, channel: 2))
+        #expect(store.pendingIntentNavigation == .liveChannel(deviceID: yard.id, channelID: 2))
+    }
+
+    @Test("a camera's picture has the camera's name, or its hub's when it has none", arguments: [
+        ("Driveway", "Driveway"), (" Shed ", "Shed"), ("  ", "Porch"), ("", "Porch"), (nil, "Porch"),
+    ] as [(String?, String)])
+    func pictureName(name: String?, saved: String) {
+        let session = openSession(porch, in: makeStore())
+        #expect(session.name(of: ChannelStatus(channel: 1, name: name, online: 1, typeInfo: "Argus")) == saved)
+    }
+
     @Test("rename trims, saves and ignores an empty name")
     func rename() {
         let store = makeStore()

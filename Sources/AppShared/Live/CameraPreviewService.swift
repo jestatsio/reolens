@@ -159,25 +159,8 @@ public actor CameraPreviewService {
         cameraName: String
     ) async {
         do {
-            let relPath = try SharedContainer.writeSnapshotImage(
-                cameraID: cameraID,
-                channel: channel,
-                jpegData: data
-            )
-            var snapshots = SharedContainer.readLatestSnapshots()
-            // Pull any preserved last-motion timestamp from the existing
-            // record. Event-side updates land separately.
-            let priorLastMotion = snapshots.first { $0.cameraID == cameraID && $0.channel == channel }?.lastMotionAt
-            snapshots.removeAll { $0.cameraID == cameraID && $0.channel == channel }
-            snapshots.append(SharedContainer.LatestSnapshot(
-                cameraID: cameraID,
-                channel: channel,
-                cameraName: cameraName,
-                lastUpdated: Date(),
-                imageRelativePath: relPath,
-                lastMotionAt: priorLastMotion
-            ))
-            try SharedContainer.writeLatestSnapshots(snapshots)
+            guard try SharedContainer.saveSnapshot(
+                data, cameraID: cameraID, channel: channel, cameraName: cameraName) else { return }
             await reloadWidgetTimelines()
         } catch {
             Self.publishLogger.debug("Skipping widget publish (likely no App Group entitlement): \(error.localizedDescription, privacy: .public)")

@@ -343,6 +343,14 @@ public final class CameraStore {
     public private(set) var listIsUnreadable = false
     /// No cameras to show, only because the list can't be read.
     public var camerasAreMissing: Bool { listIsUnreadable && cameras.isEmpty }
+    /// The cameras that are in the list, for what deletes the leftovers of all others.
+    /// Nil until a list was read or saved here: a new device, a reinstalled app or a
+    /// slow iCloud shows no cameras either, and nobody has removed any.
+    public var knownCameraIDs: Set<UUID>? {
+        hasSeenList && !camerasAreMissing ? Set(cameras.map(\.id)) : nil
+    }
+    /// `saved` can't tell: it is also empty when there is no list.
+    private var hasSeenList = false
     /// Drives the alert for a change that couldn't be saved and was undone.
     public var listSaveFailed = false
     /// The list as it was last read or saved, nil until it could be read. A save
@@ -465,20 +473,23 @@ public final class CameraStore {
     /// foreground cycles.
     public func applyPendingIntentFocus() {
         guard let target = AppIntentFocus.consumePending() else { return }
-        // The digest is a sheet, so it opens over the current section.
-        if case .digest = target {} else { section = .live }
+        switch target {
+        case .liveCamera(let id), .liveChannel(let id, _), .recording(let id, _, _):
+            // A widget, an alert or a shortcut can name a camera that is gone.
+            guard cameras.contains(where: { $0.id == id }) else { return }
+            section = .live
+        case .digest:
+            break  // a sheet, so it opens over the current section
+        }
         switch target {
         case .liveCamera(let id):
-            guard cameras.contains(where: { $0.id == id }) else { return }
             selection = .device(id)
         case .liveChannel(let id, let channelID):
             // Hub-nested notification tap: surface the specific channel
             // rather than the device-level grid. `pendingIntentNavigation`
             // is set below so the platform shells route accordingly.
-            guard cameras.contains(where: { $0.id == id }) else { return }
             selection = .channel(deviceID: id, channel: channelID)
         case .recording(let id, let channelID, let at):
-            guard cameras.contains(where: { $0.id == id }) else { return }
             // Surface the user straight into the channel's Recordings
             // tab + auto-play the closest clip. `pendingRecordingScroll`
             // is consumed by `RecordingsView` on appear; `selection`
@@ -959,7 +970,9 @@ public final class CameraStore {
     /// stay here because they touch CameraStore's observable surface.
     private func load() {
         do {
-            show(try listPersistence.load(adoptingLegacy: true) ?? [])
+            let stored = try listPersistence.load(adoptingLegacy: true)
+            hasSeenList = stored != nil
+            show(stored ?? [])
         } catch {
             listIsUnreadable = true
         }
@@ -1012,6 +1025,7 @@ public final class CameraStore {
             return merged(into: stored)
         }
         show(list)
+        hasSeenList = true
         if isNew { startedList = true }
         if changedElsewhere { startedList = false }
     }
@@ -1051,7 +1065,9 @@ public final class CameraStore {
             return
         }
         listIsUnreadable = false
-        guard let stored, stored != saved else { return }
+        guard let stored else { return }
+        hasSeenList = true
+        guard stored != saved else { return }
         if isLateList(stored) {
             saveQuietly()
             return

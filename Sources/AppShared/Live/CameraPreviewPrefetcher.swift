@@ -128,6 +128,7 @@ public final class CameraPreviewPrefetcher {
         let session: CameraSession
         let cameraID: UUID
         let channel: Int
+        let name: String
     }
 
     private func collectWork(store: CameraStore) -> [WorkItem] {
@@ -156,7 +157,8 @@ public final class CameraPreviewPrefetcher {
                 items.append(WorkItem(
                     session: session,
                     cameraID: session.entry.id,
-                    channel: channel.channel
+                    channel: channel.channel,
+                    name: session.name(of: channel)
                 ))
             }
         }
@@ -166,7 +168,6 @@ public final class CameraPreviewPrefetcher {
     private static func fetch(_ item: WorkItem) async {
         let snapURL = await item.session.snapshotURL(channel: item.channel)
         guard let snapURL else { return }
-        let cameraName = await MainActor.run { item.session.entry.displayName }
         let bytes = await CameraPreviewService.shared.refresh(
             snapshotURL: snapURL,
             cameraID: item.cameraID,
@@ -181,7 +182,7 @@ public final class CameraPreviewPrefetcher {
             data: bytes,
             cameraID: item.cameraID,
             channel: item.channel,
-            cameraName: cameraName
+            cameraName: item.name
         )
     }
 }

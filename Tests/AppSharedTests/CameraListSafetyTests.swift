@@ -91,10 +91,64 @@ struct CameraListSafetyTests {
             #expect(passwords.stored.isEmpty)
             store.reloadFromStorageIfChanged()
             #expect(store.camerasAreMissing)
+            #expect(store.knownCameraIDs == nil)
         }
         storage.remoteChange()
         #expect(store.cameras == [porch, yard])
         #expect(!store.camerasAreMissing)
+        #expect(store.knownCameraIDs == [porch.id, yard.id])
+    }
+
+    @Test("No list is not an empty list: the cameras may still be on their way", arguments: [true, false])
+    func noListYet(iCloudHasAnswered: Bool) throws {
+        storage.iCloudHasAnswered = iCloudHasAnswered
+        let store = launch()
+        #expect(!store.camerasAreMissing)
+        #expect(store.knownCameraIDs == nil)
+        storage.remoteChange()
+        #expect(store.knownCameraIDs == nil)
+        if !iCloudHasAnswered {
+            #expect(!store.add(garage, password: "secret"))
+            #expect(store.knownCameraIDs == nil)
+        }
+        try storage.replace(with: [porch, yard])
+        storage.remoteChange()
+        #expect(store.knownCameraIDs == [porch.id, yard.id])
+    }
+
+    @Test("The last camera removed, here or elsewhere, is an empty list, also after a restart", arguments: [true, false])
+    func lastCameraRemoved(here: Bool) throws {
+        try storage.replace(with: [porch])
+        let store = launch()
+        if here {
+            storage.refusesWrites = true
+            store.remove(porch.id)
+            #expect(store.knownCameraIDs == [porch.id])
+            storage.refusesWrites = false
+            store.remove(porch.id)
+        } else {
+            try storage.replace(with: [])
+            storage.remoteChange()
+        }
+        #expect(store.knownCameraIDs == [])
+        #expect(launch().knownCameraIDs == [])
+
+        storage.readError = CocoaError(.fileReadNoPermission)
+        store.reloadFromStorageIfChanged()
+        #expect(store.camerasAreMissing)
+        #expect(store.knownCameraIDs == nil)
+    }
+
+    @Test("A first list, saved here or empty from elsewhere, counts at once", arguments: [true, false])
+    func firstList(here: Bool) throws {
+        let store = launch()
+        if here {
+            #expect(store.add(garage, password: "secret"))
+        } else {
+            try storage.replace(with: [])
+            storage.remoteChange()
+        }
+        #expect(store.knownCameraIDs == (here ? [garage.id] : []))
     }
 
     @Test("Readable again, but nobody has looked yet: a new camera joins the list", arguments: Damage.allCases)
