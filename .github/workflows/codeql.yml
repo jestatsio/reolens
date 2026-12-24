@@ -62,7 +62,8 @@ jobs:
 
       - name: Build
         if: matrix.language == 'swift'
-        run: xcrun swift build
+        # The scanner can't follow the build into macOS's sandbox.
+        run: xcrun swift build --disable-sandbox
 
       - uses: github/codeql-action/analyze@v4
         with:
