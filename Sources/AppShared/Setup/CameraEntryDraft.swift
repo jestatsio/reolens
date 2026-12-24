@@ -116,15 +116,15 @@ public struct CameraEntryDraft: Sendable {
 
         // Duplicate check only when the address fields are otherwise valid.
         if errors[.host] == nil, errors[.username] == nil, let portValue {
-            let isDuplicate = existing.contains { entry in
+            let duplicate = existing.first { entry in
                 entry.isAt(host: trimmedHost, port: portValue, username: trimmedUser)
                     // `.https` on a draft means the scan, which tries HTTP first, got no
                     // Reolink answer on port 80, so a port 80 entry is this camera (saved
                     // by hand or by an older Mac before the fallback to HTTPS).
                     || (controlTransport == .https && entry.isAt(host: trimmedHost, port: 80, username: trimmedUser))
             }
-            if isDuplicate {
-                errors[.host] = "A camera at this address is already added."
+            if let duplicate {
+                errors[.host] = "“\(duplicate.displayName)” is already added at this address."
             }
         }
 
@@ -161,6 +161,14 @@ extension CameraEntry {
     /// Whether a session for one still works for the other.
     func isReached(like other: CameraEntry) -> Bool {
         host == other.host && port == other.port && username == other.username && useHTTPS == other.useHTTPS
+    }
+
+    /// Takes over where the other one is and how it is reached.
+    mutating func move(to other: CameraEntry) {
+        host = other.host
+        port = other.port
+        useHTTPS = other.useHTTPS
+        controlTransport = other.controlTransport
     }
 
     /// With the certificate fingerprint of the same camera in another list, if

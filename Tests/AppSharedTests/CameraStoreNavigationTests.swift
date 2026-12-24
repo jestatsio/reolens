@@ -202,6 +202,37 @@ struct CameraStoreNavigationTests {
         #expect(store.sessions[porch.id] === porchSession)
     }
 
+    @Test("a change here keeps a new address from another device, and the other way round")
+    func addressAndNameChangedAtOnce() throws {
+        let list = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
+        var movedAndRenamed = moved
+        movedAndRenamed.displayName = "Garden"
+
+        var store = makeStore()
+        store.recordControlTransport(.http, for: yard.id)
+        try list.update { _ in [porch, moved] }
+        store.rename(yard.id, to: "Garden")
+        #expect(store.cameras == [porch, movedAndRenamed])
+        #expect(try list.load() == [porch, movedAndRenamed])
+
+        store = makeStore()
+        var renamed = yard
+        renamed.displayName = "Garden"
+        try list.update { _ in [porch, renamed] }
+        store.changeAddress(of: yard.id, to: moved)
+        #expect(store.cameras.last?.host == moved.host)
+    }
+
+    @Test("only HTTPS switched on ends the session, too")
+    func httpsAlone() {
+        let store = makeStore()
+        _ = openSession(yard, in: store)
+        var secure = yard
+        secure.useHTTPS = true
+        store.changeAddress(of: yard.id, to: secure)
+        #expect(store.sessions[yard.id] == nil)
+    }
+
     @Test("Save waits for another address, and one of another camera is refused")
     func addressForm() {
         var draft = CameraEntryDraft(yard)
