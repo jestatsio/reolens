@@ -376,6 +376,8 @@ struct AlertStepsTests {
         defer { motion.cancel() }
         notifier.relayMerge.holdMotion(motion, from: porch)
         await send(FakeReader(), relays: false)
+        // A relay runs in its own task: give one that must not exist a turn.
+        for _ in 0..<100 { await Task.yield() }
         #expect(!motion.isCancelled)
         #expect(outside.posted != nil)
         #expect(outside.relayed == nil)
