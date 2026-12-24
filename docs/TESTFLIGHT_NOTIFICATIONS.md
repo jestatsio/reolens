@@ -219,7 +219,8 @@ can use them:
   Receivers fetch all records, so it needs the `recordName` **Queryable**
   index.
 - **`CameraCredential`** — encrypted camera passwords for the Apple TV
-  (`Sources/AppShared/Sync/CameraCredential.swift`). Fields: `cameraID`
+  (`Sources/ReolinkAPI/CameraCredential.swift`). Apple TV gets its camera
+  list from these records too, because tvOS has no iCloud Drive. Fields: `cameraID`
   (plaintext UUID) and **`password` — must be marked ENCRYPTED** in the
   schema. Also needs the `recordName` Queryable index so the tvOS reader
   can fetch.

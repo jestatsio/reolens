@@ -338,10 +338,9 @@ targets:
   # Apple TV living-room viewer (0.7.0).
   #
   # Standalone tvOS app (NOT embedded in the iOS bundle). Live view
-  # only. Reads the camera list from iCloud Drive and the encrypted
-  # CameraCredential records from the user's private CloudKit DB
-  # (published by iOS/macOS when "Stream on Apple TV" is on). All logic
-  # is in the AppTVOS SPM library.
+  # only. Reads the cameras and their passwords from encrypted
+  # CameraCredential records in the user's private CloudKit DB, because
+  # tvOS has no iCloud Drive. All logic is in the AppTVOS SPM library.
   # ------------------------------------------------------------------
   ReolensTVOS:
     type: application
@@ -358,6 +357,11 @@ targets:
         CFBundleDisplayName: Reolens
         CFBundleShortVersionString: "0.10.3"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: "Reolens connects to your Reolink cameras on your home network to show live video."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
     entitlements:
       path: TVOS/ReolensTVOS.entitlements
       properties:

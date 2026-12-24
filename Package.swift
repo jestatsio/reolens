@@ -299,6 +299,11 @@ let package = Package(
             dependencies: ["ReolensCLIKit", "ReolensCore", "ReolensClient"],
             path: "Tests/ReolensCLIKitTests"
         ),
-        .testTarget(name: "AppWatchTests", dependencies: ["AppWatch", "ReolinkAPI"], path: "Tests/AppWatchTests")
+        .testTarget(name: "AppWatchTests", dependencies: ["AppWatch", "ReolinkAPI"], path: "Tests/AppWatchTests"),
+        .testTarget(
+            name: "AppTVOSTests",
+            dependencies: ["AppTVOS", "ReolinkAPI"],
+            path: "Tests/AppTVOSTests"
+        )
     ]
 )
