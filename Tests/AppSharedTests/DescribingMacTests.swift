@@ -25,6 +25,18 @@ struct DescribingMacTests {
         #expect(name([hub("Too old", ago: 5, canDescribe: false), hub("Mac mini"), hub("Studio", ago: 300)]) == "Mac mini")
     }
 
+    /// A device left open for days asks iCloud only once.
+    @Test("a Mac not heard from for 15 minutes no longer counts, even if this device hasn't asked iCloud again")
+    @MainActor
+    func growsOld() {
+        let health = HubHealth()
+        #expect(health.describingMac(at: now) == nil)
+        health.statuses = [hub("Mac mini", ago: 60)]
+        #expect(health.describingMac(at: now) == "Mac mini")
+        #expect(health.describingMac(at: now.addingTimeInterval(14 * 60)) == "Mac mini")
+        #expect(health.describingMac(at: now.addingTimeInterval(14 * 60 + 1)) == nil)
+    }
+
     @Test("a Mac on an older version can't write")
     func olderVersion() {
         let record = hub("Mac mini").toRecord()

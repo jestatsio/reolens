@@ -20,9 +20,13 @@ public final class HubHealth {
 
     public private(set) var state: HubAvailability = .unknown
 
+    /// The heartbeats from the last `refresh()`.
+    var statuses: [HubStatus] = []
+
     /// The Mac that writes the AI descriptions, so this device doesn't have
-    /// to. Nil also when that isn't known.
-    public private(set) var describingMac: String?
+    /// to. Nil also when that isn't known, or no longer: a device can stay
+    /// open for days without a `refresh()`.
+    public var describingMac: String? { describingMac(at: Date()) }
 
     /// 3× the 5-minute heartbeat cadence — absorbs a missed beat or
     /// CloudKit propagation lag without a false alarm.
@@ -39,9 +43,12 @@ public final class HubHealth {
     /// foreground transitions (and optionally a short visible-screen
     /// timer). Cheap and deterministic — no push budget.
     public func refresh(now: Date = Date()) async {
-        let statuses = await reader.fetchAll()
+        statuses = await reader.fetchAll()
         state = Self.evaluate(statuses: statuses, now: now, threshold: Self.stalenessThreshold)
-        describingMac = Self.describingMac(statuses: statuses, now: now, threshold: Self.stalenessThreshold)
+    }
+
+    func describingMac(at now: Date) -> String? {
+        Self.describingMac(statuses: statuses, now: now, threshold: Self.stalenessThreshold)
     }
 
     /// The most recently seen Mac that sends alerts and can describe them.
