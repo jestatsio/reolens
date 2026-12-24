@@ -119,8 +119,16 @@ the files, so bump them to `X.Y.Z` first; every run gets a higher build number.
 The workflow stops on any other kind of tag, and on a tag whose number differs
 from the files.
 
+Tag only commits that contain these tag checks: GitHub runs the workflow file of
+the tagged commit, and an older one publishes the release at once. Start manual
+runs from `main`.
+
+If one job fails, use **Re-run failed jobs**, never **Re-run all jobs**. If that
+can't work, start the workflow by hand with the same tag: it gets a new build
+number.
+
 **Never rerun the workflow for a published tag**, and don't start it by hand
-with one: it rewrites the release text and replaces the CLI download with a new
+with one: it can rewrite the release text and replace the CLI download with a new
 build, and a run started by hand also uploads new builds to App Store Connect.
 
 The tag fires [`.github/workflows/release.yml`](../.github/workflows/release.yml),

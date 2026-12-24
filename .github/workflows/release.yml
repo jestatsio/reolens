@@ -46,10 +46,10 @@ on:
         required: true
 
 permissions:
-  contents: write  # github-release job creates a GitHub Release per tag
+  contents: read  # only github-release may write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -655,6 +655,8 @@ jobs:
     runs-on: ubuntu-latest
     # Apple TV isn't listed, so its problems never hold back iPhone and Mac.
     needs: [mac-testflight, ios-testflight, cli]
+    permissions:
+      contents: write  # creates the GitHub Release
     # A test build (tag with `-`) gets no GitHub Release.
     if: ${{ !contains(github.event.inputs.tag || github.ref_name, '-') }}
     steps:
@@ -691,7 +693,7 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: Reolens ${{ steps.tag.outputs.version }}
-          # Nothing is public until launch day: publish it by hand.
+          # The release page stays hidden until it is published by hand.
           draft: true
           files: dist/reolens-cli-*-macos-arm64.tar.gz
           generate_release_notes: true

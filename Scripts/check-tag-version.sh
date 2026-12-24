@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Release gate: the number in the tag (v1.2.3 or v1.2.3-beta.4) must be the
-# version in App/Info.plist. check-versions.sh keeps the other files equal to it.
+# version in the files. check-versions.sh first makes sure they all agree.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+./Scripts/check-versions.sh
 
 tag="${1:?usage: check-tag-version.sh <tag>}"
 number="${tag#v}"
