@@ -63,4 +63,51 @@ import ReolinkAPI
         #expect(text(channel: 1, ago: 110) == nil)
         #expect(text(ago: 80) == nil)
     }
+    private func setMode(_ mode: Int, of url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+    }
+    private func saved(in file: URL) throws -> [String] {
+        try JSONDecoder().decode([EventDescription].self, from: Data(contentsOf: file)).map(\.text)
+    }
+    @Test("a read that fails once loses nothing") func unreadable() async throws {
+        await EventDescriptions(file: file, isOn: { true }).add([description("Earlier", ago: 60)], now: now)
+        let store = EventDescriptions(file: file, isOn: { true })
+        try setMode(0o000, of: file)
+        await store.add([description("While unreadable", ago: 30)], now: now)
+        #expect(await store.all(now: now).isEmpty)
+        try setMode(0o600, of: file)
+        #expect(await store.all(now: now).map(\.text) == ["Earlier"])
+        await store.add([description("Later", ago: 1)], now: now)
+        #expect(try saved(in: file) == ["Later", "Earlier"])
+    }
+    @Test("text older than 30 days leaves the file when it is first loaded") func prunedOnLoad() async throws {
+        let written = now.addingTimeInterval(-86_400)
+        await EventDescriptions(file: file, isOn: { true })
+            .add([description("Old", ago: 30 * 86_400 + 1), description("New", ago: 90_000)], now: written)
+        #expect(try saved(in: file) == ["New", "Old"])
+        _ = await EventDescriptions(file: file, isOn: { true }).all(now: now)
+        #expect(try saved(in: file) == ["New"])
+    }
+    @Test("a file that can't be deleted is emptied instead") func failedDelete() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "descriptions-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            try? setMode(0o700, of: folder)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let file = folder.appending(path: "descriptions.json")
+        let store = EventDescriptions(file: file, isOn: { true })
+        await store.add([description("Person walking on path", ago: 60)], now: now)
+        try setMode(0o500, of: folder)
+        await store.deleteAll()
+        #expect(try saved(in: file).isEmpty)
+    }
+    @Test("a day runs from midnight to midnight in the calendar's time zone") func onDay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: -8 * 3600))
+        // `now` is exactly midnight there.
+        let saved = [description("After", ago: -1), description("Before", ago: 1)]
+        #expect(saved.onDay(now, calendar: calendar).map(\.text) == ["After"])
+        #expect(saved.onDay(now.addingTimeInterval(-1), calendar: calendar).map(\.text) == ["Before"])
+    }
 }

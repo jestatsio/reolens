@@ -60,13 +60,14 @@ public actor EventDescriptions {
     /// Newest first. Empty while the switch is off.
     public func all(now: Date = Date()) -> [EventDescription] {
         guard isOn() else { return [] }
-        return load().filter { now.timeIntervalSince($0.time) <= Self.kept }
+        return (load(now: now) ?? []).filter { now.timeIntervalSince($0.time) <= Self.kept }
     }
 
     public func add(_ new: [EventDescription], now: Date = Date()) {
-        guard isOn(), !new.isEmpty else { return }
+        // An unreadable file drops the new text rather than overwriting the old.
+        guard isOn(), !new.isEmpty, let old = load(now: now) else { return }
         var byIdentity: [EventDescription.Identity: EventDescription] = [:]
-        for item in load() + new { byIdentity[item.identity] = item }
+        for item in old + new { byIdentity[item.identity] = item }
         let items = byIdentity.values
             .filter { now.timeIntervalSince($0.time) <= Self.kept }
             .sorted { $0.time > $1.time }
@@ -81,25 +82,41 @@ public actor EventDescriptions {
             do {
                 try FileManager.default.removeItem(at: file)
             } catch {
-                log.error("Failed to delete saved descriptions: \(error.localizedDescription, privacy: .public)")
+                log.error("Failed to delete saved descriptions; emptying the file")
+                do {
+                    // In place: an atomic write needs the same folder access a delete does.
+                    try Data("[]".utf8).write(to: file)
+                } catch {
+                    log.error("Failed to empty saved descriptions")
+                }
             }
         }
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
-    private func load() -> [EventDescription] {
+    /// `nil` when the file is there but can't be read, so the next call tries again.
+    private func load(now: Date) -> [EventDescription]? {
         if let cache { return cache }
         var items: [EventDescription] = []
         if let file, FileManager.default.fileExists(atPath: file.path) {
+            let data: Data
             do {
-                items = try JSONDecoder().decode([EventDescription].self, from: Data(contentsOf: file))
+                data = try Data(contentsOf: file)
+            } catch {
+                log.error("Failed to read saved descriptions; will try again")
+                return nil
+            }
+            do {
+                items = try JSONDecoder().decode([EventDescription].self, from: data)
             } catch {
                 // No error detail: a decoding error can quote the file.
-                log.error("Failed to read saved descriptions; starting fresh")
+                log.error("Failed to decode saved descriptions; starting fresh")
             }
         }
-        cache = items
-        return items
+        let fresh = items.filter { now.timeIntervalSince($0.time) <= Self.kept }
+        if fresh.count < items.count { save(fresh) }
+        cache = fresh
+        return fresh
     }
 
     private func save(_ items: [EventDescription]) {
