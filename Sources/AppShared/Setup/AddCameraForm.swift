@@ -203,6 +203,7 @@ struct AddCameraForm: View {
             }
             inlineError(.username)
             SecureField("Password", text: $password)
+                .accessibilityLabel("Password")
         } header: {
             Text("Sign In")
         } footer: {
