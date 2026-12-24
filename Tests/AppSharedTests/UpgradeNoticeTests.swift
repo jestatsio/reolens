@@ -23,4 +23,15 @@ struct UpgradeNoticeTests {
     func iPad() {
         #expect(UpgradeNotice.message(for: .iPad).contains("iPad (8th generation)"))
     }
+    #if os(macOS)
+    @Test("A Mac is told apart by its processor")
+    @MainActor
+    func macDevice() {
+        let device = UpgradeNotice.currentDevice
+        #expect(device == .intelMac || device == .appleSiliconMac)
+        #if arch(arm64)
+        #expect(device == .appleSiliconMac)
+        #endif
+    }
+    #endif
 }

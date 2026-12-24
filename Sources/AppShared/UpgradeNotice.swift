@@ -36,13 +36,13 @@ public enum UpgradeNotice {
     @MainActor
     static var currentDevice: Device {
         #if os(macOS)
-        #if arch(x86_64)
-        .intelMac
+        // Not `#if arch`: under Rosetta an Apple silicon Mac runs the x86_64 slice.
+        var arm64: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        sysctlbyname("hw.optional.arm64", &arm64, &size, nil, 0)
+        return arm64 == 1 ? .appleSiliconMac : .intelMac
         #else
-        .appleSiliconMac
-        #endif
-        #else
-        UIDevice.current.userInterfaceIdiom == .pad ? .iPad : .iPhone
+        return UIDevice.current.userInterfaceIdiom == .pad ? .iPad : .iPhone
         #endif
     }
 }
