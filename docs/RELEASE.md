@@ -116,6 +116,8 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 **Test builds** use `vX.Y.Z-beta.1`, `-beta.2`, and so on. They upload to
 TestFlight like a final tag but make no GitHub Release. The version comes from
 the files, so bump them to `X.Y.Z` first; every run gets a higher build number.
+The workflow stops on any other kind of tag, and on a tag whose number differs
+from the files.
 
 **Never rerun the workflow for a published tag**, and don't start it by hand
 with one: it rewrites the release text and replaces the CLI download with a new
