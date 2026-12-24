@@ -67,6 +67,35 @@ struct VideoSizeTests {
     }
 }
 
+@Suite("Zooming into the video")
+struct VideoZoomTests {
+    @Test("stays between 1x and 4x")
+    func limits() {
+        var zoom = VideoZoom()
+        zoom.scale(to: 9)
+        #expect(zoom.scale == 4)
+        zoom.scale(to: 0.3)
+        #expect(zoom.scale == 1)
+    }
+
+    @Test("ends centered at 1x, whichever of the pinch and the drag ends first")
+    func centered() {
+        var pinchFirst = VideoZoom()
+        pinchFirst.scale(to: 3)
+        pinchFirst.move(by: CGSize(width: 40, height: 10))
+        #expect(pinchFirst.pan == CGSize(width: 40, height: 10))
+        pinchFirst.scale(to: 0.8)
+        pinchFirst.move(by: CGSize(width: 90, height: -20))
+        #expect(pinchFirst == VideoZoom())
+
+        var dragFirst = VideoZoom()
+        dragFirst.scale(to: 3)
+        dragFirst.move(by: CGSize(width: 90, height: -20))
+        dragFirst.scale(to: 0.8)
+        #expect(dragFirst == VideoZoom())
+    }
+}
+
 @Suite("Dropping a grid tile")
 struct ChannelDragPayloadTests {
     @Test("moves a camera only within its own hub")

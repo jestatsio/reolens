@@ -59,9 +59,8 @@ struct FullscreenLiveView: View {
             // wakes a battery camera.
             .simultaneousGesture(TapGesture().onEnded { showsControls.toggle() })
             .overlay(alignment: .top) {
-                if showsControls {
-                    controls.transition(.opacity)
-                }
+                // Invisible, not gone: Esc on a keyboard still has to close this.
+                controls.opacity(showsControls ? 1 : 0)
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsControls)
             .statusBarHidden(!showsControls)
@@ -124,49 +123,62 @@ extension View {
 
 private struct ZoomableVideo: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var zoom: CGFloat = 1
-    @State private var pan = CGSize.zero
+    @State private var zoom = VideoZoom()
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag = CGSize.zero
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(Self.clamped(zoom * pinch))
-            .offset(x: pan.width + drag.width, y: pan.height + drag.height)
+            .scaleEffect(VideoZoom.clamped(zoom.scale * pinch))
+            .offset(x: zoom.pan.width + drag.width, y: zoom.pan.height + drag.height)
             // Dragging counts only while zoomed in, so that it still scrolls
             // the screen the rest of the time.
-            .gesture(magnify, isEnabled: zoom == 1)
-            .gesture(magnify.simultaneously(with: move), isEnabled: zoom > 1)
+            .gesture(magnify, isEnabled: zoom.scale == 1)
+            .gesture(magnify.simultaneously(with: move), isEnabled: zoom.scale > 1)
             // Simultaneous, because the tile's own tap would win.
             .simultaneousGesture(TapGesture(count: 2).onEnded { setZoom(1) })
             .accessibilityZoomAction { action in
-                setZoom(action.direction == .zoomIn ? zoom + 1 : zoom - 1)
+                setZoom(action.direction == .zoomIn ? zoom.scale + 1 : zoom.scale - 1)
             }
     }
 
     private var magnify: some Gesture {
         MagnifyGesture()
             .updating($pinch) { value, pinch, _ in pinch = value.magnification }
-            .onEnded { setZoom(zoom * $0.magnification) }
+            .onEnded { setZoom(zoom.scale * $0.magnification) }
     }
 
     private var move: some Gesture {
         DragGesture()
             .updating($drag) { value, drag, _ in drag = value.translation }
-            .onEnded {
-                pan.width += $0.translation.width
-                pan.height += $0.translation.height
-            }
+            .onEnded { zoom.move(by: $0.translation) }
     }
 
     private func setZoom(_ new: CGFloat) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            zoom = Self.clamped(new)
-            if zoom == 1 { pan = .zero }
-        }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { zoom.scale(to: new) }
+    }
+}
+
+/// How far the video is zoomed in and moved, apart from the view so it can be
+/// tested.
+struct VideoZoom: Equatable {
+    private(set) var scale: CGFloat = 1
+    private(set) var pan = CGSize.zero
+
+    mutating func scale(to new: CGFloat) {
+        scale = Self.clamped(new)
+        if scale == 1 { pan = .zero }
     }
 
-    private static func clamped(_ zoom: CGFloat) -> CGFloat { min(4, max(1, zoom)) }
+    /// Does nothing at 1x. A pinch that also moves sideways can end before its
+    /// drag does, and the whole picture would stay off center.
+    mutating func move(by translation: CGSize) {
+        guard scale > 1 else { return }
+        pan.width += translation.width
+        pan.height += translation.height
+    }
+
+    static func clamped(_ scale: CGFloat) -> CGFloat { min(4, max(1, scale)) }
 }
 
 // MARK: - The Mac's fullscreen window
