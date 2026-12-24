@@ -70,7 +70,9 @@ struct TalkButton: View {
                             .font(.caption)
                             .frame(width: 240, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
-                            .reolensGlassBadge()
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .reolensCameraControl(isOverVideo: true, in: .rect(cornerRadius: 12))
                     }
                 }
                 .alignmentGuide(.top) { $0[.bottom] + 8 }
@@ -110,7 +112,8 @@ struct TalkButton: View {
         func body(content: Content) -> some View {
             if isGlass {
                 content.glassEffect(.clear.interactive(), in: .capsule)
-                    .background(color, in: .capsule)
+                    // The glass makes the color lighter, and the label is white.
+                    .background(color.mix(with: .black, by: 0.3), in: .capsule)
             } else {
                 content.background(color, in: .capsule)
             }
