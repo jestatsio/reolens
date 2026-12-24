@@ -191,6 +191,55 @@ struct LoopingPlayerTests {
         player.stop()
     }
 
+    /// iOS takes decoders away from an app in the background.
+    @Test("Snapshots go on after the system took their decoder away")
+    func lostSnapshotDecoder() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let player = LiveVideoPlayer(looping: clip)
+        player.start()
+        while player.latestPixelBuffer == nil { try await Task.sleep(for: .milliseconds(2)) }
+
+        let lost = try #require(player.snapshotSession)
+        let old = player.latestPixelBuffer
+        VTDecompressionSessionInvalidate(lost)
+        // Two rounds, so a keyframe came by.
+        try await play(player, past: player.enqueuedSampleCount + 12)
+        try #require(player.snapshotSession !== lost)
+        while player.latestPixelBuffer == nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(player.latestPixelBuffer !== old)
+        player.stop()
+    }
+
+    @Test("A new snapshot decoder waits for a keyframe, and no old picture is saved until then")
+    func snapshotDecoderNeedsAKeyframe() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let file = try await LoopingFile.samples(of: clip)
+        let player = LiveVideoPlayer(looping: clip)
+        player.enqueue(try file.frame(0))
+        while player.latestPixelBuffer == nil { try await Task.sleep(for: .milliseconds(2)) }
+
+        // The next frame is decoded and on its way to the main actor, which
+        // this test holds until the next `await`.
+        player.enqueue(try file.frame(1))
+        let lost = try #require(player.snapshotSession)
+        VTDecompressionSessionWaitForAsynchronousFrames(lost)
+        VTDecompressionSessionInvalidate(lost)
+        for index in 2..<6 {
+            player.enqueue(try file.frame(index))
+            #expect(player.snapshotSession == nil)
+            #expect(player.latestPixelBuffer == nil)
+        }
+        await Task { @MainActor in }.value
+        #expect(player.latestPixelBuffer == nil)
+
+        player.enqueue(try file.frame(6))
+        try #require(player.snapshotSession != nil)
+        while player.latestPixelBuffer == nil { try await Task.sleep(for: .milliseconds(2)) }
+        player.stop()
+    }
+
     // The suite's time limit ends each of these waits if the player hangs.
 
     private func play(_ player: LiveVideoPlayer, past count: Int) async throws {

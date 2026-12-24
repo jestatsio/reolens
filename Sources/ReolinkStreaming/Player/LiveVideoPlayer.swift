@@ -84,8 +84,9 @@ public final class LiveVideoPlayer {
     /// The VT session used to populate `latestPixelBuffer`. Created
     /// lazily on the first sample whose format description we see;
     /// recreated whenever the format changes (rare — only on stream
-    /// restart). Nil when no samples have flowed through yet, or
-    /// after `removePicture()`.
+    /// restart), and at the next keyframe after the system took it
+    /// away. Nil when no samples have flowed through yet, or after
+    /// `removePicture()`.
     @ObservationIgnored
     private(set) var snapshotSession: VTDecompressionSession?
     @ObservationIgnored
@@ -547,10 +548,15 @@ public final class LiveVideoPlayer {
     /// (or whenever the format description changes — rare).
     private func snapshotDecode(_ sample: CMSampleBuffer) {
         guard let fd = CMSampleBufferGetFormatDescription(sample) else { return }
-        if snapshotSession == nil || snapshotFormatDescription !== fd {
+        // A lost decoder is replaced at a keyframe, the only place where a new
+        // one can start. Making one takes several milliseconds, so one that is
+        // lost again at once must not be replaced for every frame.
+        let isKeyframe = sample.sampleAttachments.first?[.notSync] as? Bool != true
+        if snapshotFormatDescription !== fd || (snapshotSession == nil && isKeyframe) {
             createSnapshotSession(formatDescription: fd)
         }
         guard let session = snapshotSession else { return }
+        let decoder = ObjectIdentifier(session)
         let generation = pictureGeneration
         var infoFlagsOut = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(
@@ -559,6 +565,9 @@ public final class LiveVideoPlayer {
             flags: [._EnableAsynchronousDecompression],
             infoFlagsOut: &infoFlagsOut
         ) { [weak self] status, _, imageBuffer, _, _ in
+            if status == kVTInvalidSessionErr {
+                Task { @MainActor [weak self] in self?.forgetSnapshotDecoder(decoder) }
+            }
             // Callback fires on a private VT queue. Hop to MainActor
             // to update `latestPixelBuffer`, which @Observable expects
             // to be touched on the same isolation as the rest of the
@@ -574,9 +583,20 @@ public final class LiveVideoPlayer {
                 latestPixelBuffer = boxed.buffer
             }
         }
+        if status == kVTInvalidSessionErr { forgetSnapshotDecoder(decoder) }
         if status != noErr && enqueuedSampleCount <= 5 {
             log.debug("VT decode frame status=\(status) sample#=\(self.enqueuedSampleCount)")
         }
+    }
+
+    /// The system took the decoder away, as iOS does in the background. Its
+    /// last picture isn't live any more. Does nothing if `decoder` was already
+    /// replaced.
+    private func forgetSnapshotDecoder(_ decoder: ObjectIdentifier) {
+        guard let session = snapshotSession, ObjectIdentifier(session) == decoder else { return }
+        pictureGeneration += 1
+        snapshotSession = nil
+        latestPixelBuffer = nil
     }
 
     private func createSnapshotSession(formatDescription: CMFormatDescription) {
@@ -584,6 +604,8 @@ public final class LiveVideoPlayer {
             VTDecompressionSessionInvalidate(existing)
             snapshotSession = nil
         }
+        // Kept even if this fails, so the next try is at a keyframe.
+        snapshotFormatDescription = formatDescription
         // 32BGRA is the friendliest format for downstream CIImage →
         // CGImage conversion. The IOSurface attribute lets the
         // hardware decoder write directly into a Metal-compatible
@@ -603,7 +625,6 @@ public final class LiveVideoPlayer {
         )
         guard status == noErr, let session else {
             log.error("VTDecompressionSessionCreate failed: \(status)")
-            snapshotFormatDescription = nil
             return
         }
         // Don't insist on real-time playback — if the device is
@@ -611,6 +632,5 @@ public final class LiveVideoPlayer {
         // layer's primary decode path is independent.
         VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanFalse)
         snapshotSession = session
-        snapshotFormatDescription = formatDescription
     }
 }
