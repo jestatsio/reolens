@@ -25,7 +25,7 @@
 //  Memory + time budget: ~24 MB / 30 s. Kept dependency-light — no
 //  AppShared import — so the binary stays small. The container ID
 //  and CKRecord field-name literals are mirrors of constants in
-//  `AppShared/MotionEventRelay.swift`; keep them in sync.
+//  `AppShared/Alerts/MotionEventRelay.swift`; keep them in sync.
 //
 //  Concurrency: we deliberately use the callback-style CloudKit API
 //  rather than the async/await overloads. The NSE class subclasses

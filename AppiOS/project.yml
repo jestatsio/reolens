@@ -263,7 +263,7 @@ targets:
   # we deliberately avoid importing AppShared — the few constants we
   # need (container ID + record field names) are duplicated as
   # static strings in NotificationService.swift, marked as needing
-  # to stay in sync with AppShared/MotionEventRelay.swift.
+  # to stay in sync with AppShared/Alerts/MotionEventRelay.swift.
   # ------------------------------------------------------------------
   ReolensiOSNotificationService:
     type: app-extension

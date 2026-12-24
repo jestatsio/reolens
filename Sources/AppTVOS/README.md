@@ -36,7 +36,7 @@ These mirror types decode data produced by `AppShared`. A field drift
 silently drops data on tvOS:
 
 - `TVCameraEntry.CodingKeys` ↔ `CameraEntry`'s custom encoder in
-  `Sources/AppShared/CameraStore.swift`.
+  `Sources/AppShared/Cameras/CameraStore.swift`.
 - `TVCredentialReader`'s record type / keys ↔ `AppShared.CameraCredential`.
 
 **Follow-up:** factor `CameraEntry` (and the `CameraCredential` record
