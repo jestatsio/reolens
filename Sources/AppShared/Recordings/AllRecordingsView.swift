@@ -941,9 +941,8 @@ public struct AllRecordingsView: View {
 
     private func playBookmark(_ bm: RecordingBookmark, cameraKey: CameraFilterBar.CameraChannelKey) {
         // 1. Local copy wins — offline, no network, fastest start.
-        let localURL = BookmarkAutoDownloader.localFileURL(for: bm)
-        if FileManager.default.fileExists(atPath: localURL.path) {
-            nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: localURL)
+        if BookmarkAutoDownloader.hasLocalClip(for: bm) {
+            nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: BookmarkAutoDownloader.localFileURL(for: bm))
             return
         }
         // 2. No local file. Stream from the camera right away (same

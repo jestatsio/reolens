@@ -214,11 +214,14 @@ struct LiveCameraAPIHelperTests {
     func mp4Check() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
-        #expect(!LiveCameraAPI.isMP4(file))
+        #expect(!RecordingDownloader.isMP4(file))
         for (bytes, expected) in [(Data([0, 0, 0, 32]) + Data("ftypisom".utf8), true), (Data(#"[{"cmd":"Download","code":1}]"#.utf8), false), (Data(), false)] {
             try bytes.write(to: file)
-            #expect(LiveCameraAPI.isMP4(file) == expected)
+            #expect(RecordingDownloader.isMP4(file) == expected)
         }
+        // What a failed download throws, and what the API's caller reads.
+        let error = URLError(.unknown, userInfo: [NSLocalizedDescriptionKey: RecordingDownloader.notAVideo])
+        #expect(LiveCameraAPI.mapUpstream(error) == .upstreamUnreachable("The camera didn't return a video for that clip"))
     }
 
     @Test("Bus event maps to an EventResource with the right kind + detection")

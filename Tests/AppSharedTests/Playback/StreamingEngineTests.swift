@@ -107,7 +107,7 @@ struct StreamingEngineHeaderTests {
 }
 
 @MainActor
-@Suite("Saving a clip that isn't on this device yet")
+@Suite("Saving a clip that isn't on this device yet", .ownRecordingFolder)
 struct FullDownloadTests {
     /// A missing local file goes through the same download code as a camera, with no network.
     @Test("a failed download ends with an error instead of waiting forever", .timeLimit(.minutes(1)))
@@ -125,14 +125,14 @@ struct FullDownloadTests {
 
     @Test("a finished download hands over the whole clip", .timeLimit(.minutes(1)))
     func finishes() async throws {
-        let camera = try LoopbackCamera(clip: "whole clip")
+        let camera = try LoopbackCamera(clip: "\0\0\0 ftyp whole clip")
         defer { camera.listener.cancel() }
         let file = try await PlayableRecordingTransferable.fullDownload(from: try #require(await camera.start()), camera: UUID())
         defer { try? FileManager.default.removeItem(at: file) }
-        #expect(try String(contentsOf: file, encoding: .utf8) == "whole clip")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "\0\0\0 ftyp whole clip")
     }
 
-    @Test("two cameras with a clip of the same name each get their own", .ownRecordingFolder, .timeLimit(.minutes(1)))
+    @Test("two cameras with a clip of the same name each get their own", .timeLimit(.minutes(1)))
     func sameNameTwoCameras() async throws {
         func save(_ clip: String, from cameraID: UUID) async throws -> String {
             let camera = try LoopbackCamera(clip: clip)
@@ -150,6 +150,26 @@ struct FullDownloadTests {
         #expect(try await save("\0\0\0 ftyp driveway", from: driveway) == "\0\0\0 ftyp driveway")
         // Found again, without asking the camera.
         #expect(try await save("\0\0\0 ftyp asked again", from: porch) == "\0\0\0 ftyp porch")
+    }
+
+    /// The camera answers with an error text and HTTP 200: at once, or when asked for a later piece of the clip.
+    @Test("an error text is never stored as a clip", .timeLimit(.minutes(1)), arguments: [nil, 600_000])
+    func errorTextIsNoClip(clipSize: Int?) async throws {
+        let camera = try LoopbackCamera(clip: clipSize == nil ? LoopbackCamera.errorText : "\0\0\0 ftyp", size: clipSize)
+        defer { camera.listener.cancel() }
+        let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "RecM01.mp4")])
+        let id = UUID()
+
+        let error = await #expect(throws: URLError.self) { try await PlayableRecordingTransferable.fullDownload(from: url, camera: id) }
+        if clipSize == nil { #expect(error?.localizedDescription == RecordingDownloader.notAVideo) }
+        #expect(RecordingDownloader.cachedFile(for: url, camera: id) == nil)
+
+        let engine = StreamingEngine(upstreamURL: url, camera: id)
+        let size = try await engine.awaitTotalSize()
+        if clipSize != nil { await #expect(throws: URLError.self) { try await engine.bytes(in: 300_000..<size) } }
+        #expect(await !engine.isComplete)
+        #expect(RecordingDownloader.cachedFile(for: url, camera: id) == nil)
+        await engine.cancelAll()
     }
 
     @Test("clips stored under the old names are deleted, and nothing else")
@@ -188,22 +208,32 @@ private struct LoopbackCamera {
     let listener: NWListener
     let requested = AsyncStream.makeStream(of: Void.self)
     let hungUp = AsyncStream.makeStream(of: Void.self)
+    static let errorText = #"[{"cmd":"Download","code":1,"error":{"rspCode":-6}}]"#
     private let clip: String?
+    private let size: Int?
 
-    init(clip: String? = nil) throws {
+    /// With a `size`, `clip` is only the first piece, and an error text follows.
+    init(clip: String? = nil, size: Int? = nil) throws {
         self.clip = clip
+        self.size = size
         let local = NWParameters.tcp
         local.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: local)
     }
 
     func start() async -> URL? {
-        listener.newConnectionHandler = { [clip, requested, hungUp] connection in
+        listener.newConnectionHandler = { [clip, size, requested, hungUp] connection in
             connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { request, _, _, _ in
                 requested.continuation.yield()
                 if let clip {
-                    let reply = "HTTP/1.1 200 OK\r\nContent-Length: \(clip.utf8.count)\r\nConnection: close\r\n\r\n\(clip)"
+                    var (status, body) = ("200 OK", clip)
+                    if let size {
+                        let isFirst = String(decoding: request ?? Data(), as: UTF8.self).contains("bytes=0-")
+                        (status, body) = isFirst
+                            ? ("206 Partial Content\r\nContent-Range: bytes 0-\(clip.utf8.count - 1)/\(size)", clip) : (status, Self.errorText)
+                    }
+                    let reply = "HTTP/1.1 \(status)\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                     connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in })
                 }
                 // The request is in, so the next thing to arrive is the caller hanging up.

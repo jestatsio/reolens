@@ -150,8 +150,10 @@ public final class RecordingDownloader {
     /// Move a freshly-downloaded temp file into the cache so subsequent
     /// taps don't re-download. Returns the cache URL on success, or
     /// the original temp URL if the move failed (we still hand the
-    /// caller a playable file even if caching failed).
-    nonisolated static func promoteToCache(tempURL: URL, downloadURL: URL, camera: UUID) -> URL {
+    /// caller a playable file even if caching failed). Nil, with the
+    /// file left in place, when it isn't a video.
+    nonisolated static func promoteToCache(tempURL: URL, downloadURL: URL, camera: UUID) -> URL? {
+        guard isMP4(tempURL) else { return nil }
         guard let dir = cacheDirectory(),
               let name = cacheFilename(for: downloadURL, camera: camera) else { return tempURL }
         let cachePath = dir.appendingPathComponent(name)
@@ -175,6 +177,16 @@ public final class RecordingDownloader {
     nonisolated static func isInCacheDirectory(_ url: URL) -> Bool {
         guard let cacheDir = cacheDirectory() else { return false }
         return url.path.hasPrefix(cacheDir.path)
+    }
+
+    nonisolated static let notAVideo = "The camera didn't return a video for that clip"
+
+    /// Whether the file starts the way every MP4 does, with an `ftyp` box.
+    /// Cameras can report an error with HTTP 200, so the status can't tell.
+    nonisolated static func isMP4(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 8))?.dropFirst(4) == Data("ftyp".utf8)
     }
 
     // MARK: - Logging helpers
@@ -346,12 +358,22 @@ public final class RecordingDownloader {
             await finishWithFailure("Couldn't write file: \(error.localizedDescription)")
             return
         }
-        let final = Self.promoteToCache(tempURL: dest, downloadURL: downloadURL, camera: camera)
         let size = Int64(data.count)
         totalBytes = size
         bytesReceived = size
-        localURL = final
-        state = .ready
+        store(dest, from: downloadURL)
+    }
+
+    /// Ends a download: keeps the file if it's a video, and fails if not.
+    private func store(_ file: URL, from url: URL) {
+        localURL = Self.promoteToCache(tempURL: file, downloadURL: url, camera: camera)
+        if localURL == nil {
+            try? FileManager.default.removeItem(at: file)
+            log.error("Download was not a video")
+            state = .failed(Self.notAVideo)
+        } else {
+            state = .ready
+        }
     }
 
     // MARK: - Parallel ranged download
@@ -410,11 +432,9 @@ public final class RecordingDownloader {
 
         if ranges.isEmpty {
             // The first chunk was the whole file.
-            let final = Self.promoteToCache(tempURL: dest, downloadURL: url, camera: camera)
             log.info("Parallel download complete in one chunk: \(total) bytes")
-            localURL = final
             bytesReceived = total
-            state = .ready
+            store(dest, from: url)
             return
         }
 
@@ -448,7 +468,8 @@ public final class RecordingDownloader {
                         // I/O buffer.
                         let (asyncBytes, response) = try await session.bytes(for: req)
                         let http = response as? HTTPURLResponse
-                        if let http, http.statusCode >= 400 {
+                        // Any other status isn't this piece. With 200 it's an error text.
+                        if let http, http.statusCode != 206 {
                             throw URLError(.badServerResponse, userInfo: [
                                 "status": http.statusCode,
                                 "range": "\(range.start)-\(range.end)"
@@ -492,11 +513,9 @@ public final class RecordingDownloader {
         let finalSize = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? total
         // Move the completed file into the cache directory so a future
         // tap on the same recording skips the download entirely.
-        let final = Self.promoteToCache(tempURL: dest, downloadURL: url, camera: camera)
         log.info("Parallel download complete: \(finalSize) bytes")
-        localURL = final
         bytesReceived = total
-        state = .ready
+        store(dest, from: url)
     }
 
     /// One-shot chunk write: open a FileHandle for writing, seek to
@@ -637,12 +656,10 @@ public final class RecordingDownloader {
             // Move the completed file into the cache so re-taps don't
             // re-download. Falls back to the original temp path on
             // failure — the file is still playable, just not cached.
-            let final = Self.promoteToCache(tempURL: dest, downloadURL: downloadURL, camera: camera)
             log.info("Single-stream download done: \(size) bytes")
             if totalBytes <= 0 { totalBytes = size }
             bytesReceived = size
-            localURL = final
-            state = .ready
+            store(dest, from: downloadURL)
         }
     }
 

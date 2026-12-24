@@ -112,17 +112,18 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
         Self.storageRoot.appending(path: "\(bookmark.id.uuidString).mp4")
     }
 
-    /// True when this bookmark has a fully-downloaded local clip.
+    /// True when this bookmark has a fully-downloaded local clip. Older
+    /// versions could store a camera's error text as one. That counts as
+    /// missing, so it is downloaded again.
     nonisolated public static func hasLocalClip(for bookmark: RecordingBookmark) -> Bool {
-        FileManager.default.fileExists(atPath: Self.localFileURL(for: bookmark).path)
+        RecordingDownloader.isMP4(Self.localFileURL(for: bookmark))
     }
 
     /// Queue a background download for the given bookmark. Idempotent.
     /// If the file is already on disk OR a task with this bookmark ID
     /// is in flight, no new task is created.
     public func enqueue(bookmark: RecordingBookmark, sourceURL: URL) async {
-        let dest = Self.localFileURL(for: bookmark)
-        if FileManager.default.fileExists(atPath: dest.path) {
+        if Self.hasLocalClip(for: bookmark) {
             log.info("Bookmark \(bookmark.id, privacy: .public) already downloaded; skip.")
             return
         }
@@ -308,8 +309,13 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
 
     /// Internal: move a completed download into the bookmark's
     /// permanent location. Called by the delegate.
-    fileprivate func finalize(taskKey: String, tempLocation: URL) {
+    func finalize(taskKey: String, tempLocation: URL) {
         guard let id = UUID(uuidString: taskKey) else { return }
+        guard RecordingDownloader.isMP4(tempLocation) else {
+            log.warning("Bookmark \(id, privacy: .public) download was not a video; discarding it")
+            forget(taskKey: taskKey)
+            return
+        }
         // Reconstruct the destination without needing the full
         // bookmark object — `localFileURL(for:)` only reads the ID.
         let dest = Self.storageRoot.appending(path: "\(id.uuidString).mp4")
@@ -321,7 +327,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
             try FileManager.default.moveItem(at: tempLocation, to: dest)
             log.info("Bookmark \(id, privacy: .public) download saved to disk")
         } catch {
-            log.error("Bookmark \(id, privacy: .public) finalize failed: \(String(describing: error), privacy: .public)")
+            log.error("Bookmark \(id, privacy: .public) finalize failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         queue.async { self.tasksInFlight.remove(taskKey) }
     }
