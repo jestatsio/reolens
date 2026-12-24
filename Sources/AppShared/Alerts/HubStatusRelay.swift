@@ -184,7 +184,7 @@ public actor CloudKitHubStatusPublisher {
             if let enrolledHash { CloudKitAccountIdentityGuard.enroll(hash: enrolledHash) }
             log.debug("Hub heartbeat written (publisherEnabled=\(status.relayPublisherEnabled, privacy: .public))")
         } catch {
-            log.warning("Hub heartbeat write failed: \(error.localizedDescription, privacy: .public)")
+            log.warning("Hub heartbeat write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
     }
 
