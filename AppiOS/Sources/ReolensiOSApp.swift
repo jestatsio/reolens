@@ -27,6 +27,7 @@ struct ReolensiOSApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .upgradeNotice()
                 .environment(store)
                 .task {
                     // Drain any pending intent the user fired before
@@ -81,7 +82,7 @@ struct ReolensiOSApp: App {
                     // 0.7.0 — if Apple TV credential sync is on, re-publish
                     // the encrypted credentials so the TV picks up password
                     // changes made on this device.
-                    TVCredentialSync.republishIfEnabled(store: store)
+                    TVCredentialSync.syncAtLaunch(store: store)
                 }
                 .onContinueUserActivity(CameraContinuity.cameraDetailActivityType) { activity in
                     if CameraContinuity.handle(activity: activity) {
