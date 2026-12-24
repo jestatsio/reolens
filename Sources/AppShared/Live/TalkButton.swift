@@ -72,6 +72,8 @@ struct TalkButton: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
+                            // Small text needs it darker than the symbols do.
+                            .background(.black.opacity(0.4), in: .rect(cornerRadius: 12))
                             .reolensCameraControl(isOverVideo: true, in: .rect(cornerRadius: 12))
                     }
                 }
