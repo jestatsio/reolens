@@ -23,6 +23,12 @@ public final class ReolensAPIServer: @unchecked Sendable {
     private let lock = NSLock()
     /// Open connections, guarded by `lock`, so `stop()` can end live streams.
     private var connections: [ObjectIdentifier: NWConnection] = [:]
+    var openConnections: Int { lock.withLock { connections.count } }
+    /// A peer needs no token to connect, and each connection takes one of the
+    /// few hundred files that the app may have open. Tests set both limits.
+    var maxConnections = 64
+    /// How long a peer has to send its whole request.
+    var requestTimeout: Duration = .seconds(10)
 
     public init(
         api: any CameraAPI, token: String?, snapshotToken: String? = nil,
@@ -106,20 +112,36 @@ public final class ReolensAPIServer: @unchecked Sendable {
             return
         }
         let id = ObjectIdentifier(connection)
-        lock.withLock { connections[id] = connection }
+        let hasRoom = lock.withLock {
+            guard connections.count < maxConnections else { return false }
+            connections[id] = connection
+            return true
+        }
+        guard hasRoom else {
+            log.info("too many connections; turned one away")
+            connection.cancel()
+            return
+        }
         connection.start(queue: queue)
         let box = ConnectionBox(connection: connection)
         let gateway = self.gateway
+        let requestTimeout = self.requestTimeout
         Task {
-            await Self.serve(box.connection, gateway: gateway)
+            await Self.serve(box.connection, gateway: gateway, requestTimeout: requestTimeout)
             _ = self.lock.withLock { self.connections.removeValue(forKey: id) }
         }
     }
 
-    private static func serve(_ connection: NWConnection, gateway: APIGateway) async {
+    private static func serve(_ connection: NWConnection, gateway: APIGateway, requestTimeout: Duration) async {
         defer { connection.cancel() }
+        let deadline = Task {
+            try await Task.sleep(for: requestTimeout)
+            connection.cancel()
+        }
+        defer { deadline.cancel() }
         do {
             guard let request = try await readRequest(connection) else { return }
+            deadline.cancel()   // an answer or a stream may take longer
             switch await gateway.handle(request) {
             case .response(let response):
                 try await connection.sendData(response.serializedHead())
