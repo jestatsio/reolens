@@ -101,6 +101,18 @@ public final class LiveVideoPlayer {
     /// So a test doesn't have to wait.
     @ObservationIgnored
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// Waits until another stream may open. A hub that restarts drops every
+    /// tile at once, and turns away streams that come back together. The first
+    /// connection doesn't use it: whoever calls `start()` has waited already.
+    @ObservationIgnored
+    public var waitForTurn: @Sendable () async -> Void = {}
+    /// A connection that lasted this long was a good one, so the next break
+    /// gets all of `returnPauses` again. Hubs that freeze a stream do it sooner.
+    @ObservationIgnored
+    var goodAfter: Duration = .seconds(120)
+    /// After a picture, how long to wait before each new try at the same
+    /// address. Long enough for a camera or hub to restart.
+    nonisolated static let returnPauses: [Duration] = [.zero, .seconds(5), .seconds(10), .seconds(20), .seconds(40)]
 
     /// The VT session used to populate `latestPixelBuffer`. Created
     /// lazily on the first sample whose format description we see;
@@ -258,8 +270,10 @@ public final class LiveVideoPlayer {
         var reason: RTSPError?
         var signedIn = false
         var hadPicture = false
-        for (index, url) in urls.enumerated() {
-            if Task.isCancelled { return }
+        var index = 0
+        var returns = 0
+        while !Task.isCancelled {
+            let url = urls[index]
             let began = ContinuousClock.now
             // Logged as public, so never the address.
             let pathLabel = url.path.isEmpty ? "(no path)" : url.lastPathComponent
@@ -271,7 +285,10 @@ public final class LiveVideoPlayer {
                 if refusal != nil { signedIn = false } else if await client?.loginAccepted == true { signedIn = true }
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
-                if state == .playing { (hadPicture, reason) = (true, nil) }
+                if state == .playing {
+                    (hadPicture, reason) = (true, nil)
+                    if ContinuousClock.now - began >= goodAfter { returns = 0 }
+                }
                 removePicture()
                 log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 var error = error as? RTSPError ?? .interrupted(error)
@@ -284,10 +301,12 @@ public final class LiveVideoPlayer {
                 case .unansweredLogin where signedIn: (error, signedIn) = (.connectionFailed(error), false)
                 default: break
                 }
-                var isLast = index == urls.count - 1
+                // This address worked a moment ago, so it may come back. The
+                // others are for models that don't know it.
+                let comesBack = hadPicture && returns < Self.returnPauses.count
+                var isLast = !comesBack && index == urls.count - 1
                 switch (error, reason) {
-                // It worked a moment ago, so it may come back.
-                case (.connectionFailed, _) where hadPicture: reason = error
+                case (.connectionFailed, _) where comesBack: reason = error
                 // The other addresses have the same host, port and password.
                 case (.connectionFailed, _), (.authenticationFailed, _), (.closedAtLogin, _), (.unansweredLogin, _),
                      (.unsupportedLogin, _):
@@ -305,14 +324,21 @@ public final class LiveVideoPlayer {
                 client = nil
                 await c?.teardown()
                 if isLast { return }
-                // A closed port refuses at once. Give the camera some time.
-                if case .connectionFailed = error { try? await sleep(.seconds(5) - (.now - began)) }
+                if comesBack {
+                    let pause = Self.returnPauses[returns] - (.now - began)
+                    returns += 1
+                    if pause > .zero { try? await sleep(pause) }
+                    await waitForTurn()
+                } else {
+                    index += 1
+                    (hadPicture, returns) = (false, 0)
+                }
             }
         }
     }
 
-    /// Run one URL's worth of session. Always throws, so the caller can try a
-    /// fallback: a live stream that ends was dropped by the camera or the hub.
+    /// Run one URL's worth of session. Always throws, so the caller can try
+    /// again: a live stream that ends was dropped by the camera or the hub.
     private func playOne(url: URL, username: String, password: String) async throws -> Never {
         enqueuedSampleCount = 0
         droppedSampleCount = 0
@@ -335,7 +361,7 @@ public final class LiveVideoPlayer {
         // catches both the initial connect-but-no-frames case (e.g., bad codec
         // path, no IDR ever sent) AND the mid-stream stall case (server stops
         // transmitting after N seconds — common on Reolink Home Hub channels).
-        // Throwing here causes runSession() to fall through to the next URL.
+        // Throwing here makes runSession() try again.
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { [weak self] in
                 guard let self else { return }
@@ -382,7 +408,7 @@ public final class LiveVideoPlayer {
 
     /// Maximum number of seconds without a first frame, then without a picture
     /// of it, then without any new sample, before we consider the stream
-    /// stalled and trigger URL fallback.
+    /// stalled and try again.
     private nonisolated static let stallTimeout: TimeInterval = 6
 
 
