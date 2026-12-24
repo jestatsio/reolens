@@ -113,12 +113,13 @@ public extension View {
             .glassEffect(.regular, in: .capsule)
     }
 
-    /// The background of a camera control: dark glass over the video, so that
-    /// white symbols read on a bright picture, and a plain fill below it.
+    /// The background of a camera control: clear glass over the video, with a dark
+    /// layer so that white symbols read on a bright picture. A plain fill below it.
     @ViewBuilder
     func reolensCameraControl(isOverVideo: Bool, in shape: some Shape) -> some View {
         if isOverVideo {
-            glassEffect(.regular.tint(.black.opacity(0.35)), in: shape)
+            glassEffect(.clear, in: shape)
+                .background(.black.opacity(0.35), in: shape)
         } else {
             background(.quaternary, in: shape)
         }
