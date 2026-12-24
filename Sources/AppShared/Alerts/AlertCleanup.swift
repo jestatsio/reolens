@@ -2,6 +2,7 @@
 import CloudKit
 import Foundation
 import OSLog
+import ReolinkAPI
 import Synchronization
 
 /// Deletes alert records, with their pictures, from the user's private iCloud

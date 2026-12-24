@@ -1,6 +1,7 @@
 import Foundation
 import CloudKit
 import OSLog
+import ReolinkAPI
 
 /// 0.7.0 — the CloudKit "heartbeat" behind the **Hub-offline banner**.
 ///
