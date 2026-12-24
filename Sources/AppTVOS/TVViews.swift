@@ -134,6 +134,35 @@ struct TVCameraCard: View {
     }
 }
 
+/// What the live view shows for a player's state.
+enum TVLiveStatus: Hashable {
+    case connecting, playing, refused, failed
+
+    init(_ state: LivePlayerState?) {
+        switch state {
+        case .playing: self = .playing
+        case .failed(let text):
+            // The player gives only a text, with the error of every address
+            // it tried. So ask the errors for their own words.
+            let refusals: [RTSPError] = [.authenticationFailed, .status(401)]
+            self = refusals.contains { text.contains($0.description) } ? .refused : .failed
+        default: self = .connecting
+        }
+    }
+
+    /// Starts over 10 seconds after a failure. Never after a refused password:
+    /// cameras lock an account after a few.
+    @MainActor
+    func startOver(
+        inFront: Bool,
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        _ restart: () -> Void
+    ) async {
+        guard self == .failed, inFront, (try? await sleep(.seconds(10))) != nil else { return }
+        restart()
+    }
+}
+
 /// Fullscreen live view. Builds an RTSP `LiveVideoPlayer` directly from
 /// the shared camera and its password — no `CameraSession` needed.
 struct TVLiveFullscreenView: View {
@@ -142,6 +171,10 @@ struct TVLiveFullscreenView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: LiveVideoPlayer?
+    /// Goes up with every start, so each failure gets its own wait.
+    @State private var starts = 0
+
+    private var status: TVLiveStatus { TVLiveStatus(player?.state) }
 
     var body: some View {
         let credential = store.credential(for: tile.cameraID)
@@ -154,23 +187,23 @@ struct TVLiveFullscreenView: View {
                     // The list itself is missing, and the grid says why.
                     TVCameraGridView(store: store)
                 }
-            } else if case .failed = player?.state {
+            } else if status == .refused {
+                problem(
+                    "The camera refuses the password", icon: "lock",
+                    "Correct it in Reolens on your iPhone or Mac. The picture starts here by itself."
+                )
+            } else if status == .failed {
                 // The text inside `.failed` is technical, so it isn't shown.
-                TVProblemView(
-                    title: "Can't reach this camera", icon: "video.slash",
-                    text: "Check that the camera is on, and that this Apple TV is on the same network.",
-                    button: "Try Again"
-                ) {
-                    restart()
-                    // The password or address may have changed on the iPhone.
-                    Task { await store.load() }
-                }
+                problem(
+                    "Can't reach this camera", icon: "video.slash",
+                    "Check that the camera is on, and that this Apple TV is on the same network."
+                )
             } else {
                 if let player {
                     LiveVideoView(player: player)
                         .ignoresSafeArea()
                 }
-                if player?.state != .playing {
+                if status != .playing {
                     ProgressView("Connecting…")
                         .controlSize(.large)
                 }
@@ -185,15 +218,27 @@ struct TVLiveFullscreenView: View {
             setIdleTimerDisabled(false)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
+            // A refused password waits, also for a person who comes back.
+            if phase == .background, status != .refused {
                 stop()
             } else if phase == .active, player == nil {
                 restart()
             }
         }
         .onChange(of: credential) { restart() }
-        .onChange(of: player?.state == .playing) { _, isPlaying in
+        .onChange(of: status == .playing) { _, isPlaying in
             setIdleTimerDisabled(isPlaying)
+        }
+        .task(id: [starts, status, scenePhase] as [AnyHashable]) {
+            await status.startOver(inFront: scenePhase == .active) { restart() }
+        }
+    }
+
+    private func problem(_ title: String, icon: String, _ text: String) -> some View {
+        TVProblemView(title: title, icon: icon, text: text, button: "Try Again") {
+            restart()
+            // The password or address may have changed on the iPhone.
+            Task { await store.load() }
         }
     }
 
@@ -222,6 +267,7 @@ struct TVLiveFullscreenView: View {
         let newPlayer = LiveVideoPlayer(urls: urls, username: camera.username, password: credential.password)
         newPlayer.start()
         player = newPlayer
+        starts += 1
     }
 
     private func stop() {

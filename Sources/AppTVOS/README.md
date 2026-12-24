@@ -32,7 +32,8 @@ camera list and the passwords come from CloudKit:
    repeat asks only cameras that are new or have new details, because cameras
    lock an account after a few refused sign-ins.
 5. `TVLiveFullscreenView` plays live video with
-   `ReolinkStreaming.LiveVideoPlayer`.
+   `ReolinkStreaming.LiveVideoPlayer`. After a failure it starts over by
+   itself after 10 seconds, but never after a refused password.
 
 The record format is shared code: `Sources/ReolinkAPI/CameraCredential.swift`.
 The iPhone and Mac apps don't write the camera details yet, only the
@@ -42,7 +43,7 @@ password. They start once the `camera` field is in CloudKit Production
 ## Testing
 
 `swift test --filter AppTVOSTests` runs on a Mac, with no iCloud account and
-no network. The
+no network. The live view's test talks to a made-up camera on 127.0.0.1. The
 iCloud and camera requests in `TVCloud`, and the screens, need a real Apple TV.
 The app target is `ReolensTVOS`, generated from
 `AppiOS/project.yml` by XcodeGen.
