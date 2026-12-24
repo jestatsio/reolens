@@ -64,7 +64,11 @@ Record name = the Hub's stable `hubDeviceID`. Code:
 
 ### `CameraCredential` — Apple TV credential sync (0.7.0)
 Record name = `cred-<cameraUUID>`. Code:
-[`Sources/AppShared/Sync/CameraCredential.swift`](../Sources/AppShared/Sync/CameraCredential.swift).
+[`Sources/ReolinkAPI/CameraCredential.swift`](../Sources/ReolinkAPI/CameraCredential.swift),
+written by
+[`CameraCredentialPublisher.swift`](../Sources/AppShared/Sync/CameraCredentialPublisher.swift).
+Apple TV gets its camera list from these records too, because tvOS has no
+iCloud Drive.
 | Field | Type | Notes |
 |---|---|---|
 | `cameraID` | String | plaintext UUID |

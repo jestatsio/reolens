@@ -1,5 +1,6 @@
 import SwiftUI
 import OSLog
+import ReolinkAPI
 
 /// 0.7.0 — coordinator for the "Stream on Apple TV" credential opt-in.
 /// Distinct from the iCloud-Keychain-sync toggle (AGENTS.md §4): this one
