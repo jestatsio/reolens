@@ -44,9 +44,11 @@ public struct CameraListPersistence {
     public static let shared = CameraListPersistence(backend: ICloudCameraStorageBackend.shared)
 
     private let backend: any Backend
+    private let errors: AppErrorRecorder
 
-    public init(backend: any Backend) {
+    public init(backend: any Backend, errors: AppErrorRecorder = .shared) {
         self.backend = backend
+        self.errors = errors
     }
 
     func migrateLegacyIfNeeded() {
@@ -77,7 +79,7 @@ public struct CameraListPersistence {
             // capture the non-Sendable `any Error` binding.
             let reason = String(describing: error)
             Task {
-                await AppErrorRecorder.shared.record(
+                await errors.record(
                     .persistence(.decode(reason: reason)),
                     context: "cameraList.load"
                 )
@@ -99,7 +101,7 @@ public struct CameraListPersistence {
         } catch {
             log.error("Failed to encode camera list: \(error.localizedDescription, privacy: .public)")
             Task {
-                await AppErrorRecorder.shared.record(
+                await errors.record(
                     .persistence(.write(path: "cameras.json")),
                     context: "cameraList.save"
                 )

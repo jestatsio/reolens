@@ -138,7 +138,7 @@ struct NotificationHistoryTests {
         {"version": 999, "records": []}
         """
         try future.data(using: .utf8)!.write(to: url)
-        let history = NotificationHistory(storeURL: url)
+        let history = NotificationHistory(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
         let items = await history.snapshot()
         #expect(items.isEmpty)
     }
