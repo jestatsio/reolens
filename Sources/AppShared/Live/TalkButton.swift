@@ -14,11 +14,11 @@ public struct TalkButton: View {
     private let session: CameraSession
     private let channel: Int
 
-    @State private var talk: BaichuanTalkbackSession?
-    @State private var isTalking = false
-    /// Connecting takes a few seconds, and the user can let go meanwhile.
-    @State private var isHeld = false
-    @State private var error: String?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var talk = TalkPress()
+    /// Resets when the press ends, and also when a scroll, a call or a
+    /// system prompt cuts it short. `onEnded` doesn't run then.
+    @GestureState private var isPressed = false
 
     #if os(macOS)
     private static let diameter: CGFloat = 56
@@ -33,31 +33,35 @@ public struct TalkButton: View {
 
     public var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: isTalking ? "mic.fill" : "mic")
+            Image(systemName: talk.isTalking ? "mic.fill" : "mic")
                 .font(.system(size: Self.diameter * 0.4, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: Self.diameter, height: Self.diameter)
                 .background(color, in: .circle)
-                .shadow(color: color.opacity(0.4), radius: isTalking ? 14 : 6, y: 3)
-                .scaleEffect(isTalking ? 1.06 : 1.0)
-                .animation(.spring(response: 0.28, dampingFraction: 0.7), value: isTalking)
+                .shadow(color: color.opacity(0.4), radius: talk.isTalking ? 14 : 6, y: 3)
+                .scaleEffect(talk.isTalking ? 1.06 : 1.0)
+                .animation(.spring(response: 0.28, dampingFraction: 0.7), value: talk.isTalking)
                 .contentShape(.circle)
-                .help(isTalking ? "Release to stop talking." : "Hold to talk through the camera.")
-                .accessibilityLabel(isTalking ? "Stop talking" : "Talk")
-                .accessibilityAddTraits(.isButton)
+                .help(talk.isTalking ? "Release to stop talking." : "Hold to talk through the camera.")
                 // VoiceOver can't press and hold, so it turns talk on and off.
-                .accessibilityAction { talk == nil ? press() : release() }
+                .accessibilityLabel(talk.isHeld ? "Stop talking" : "Talk")
+                .accessibilityValue(isConnecting ? "Connecting" : "")
+                // After `help`, which would set the hint too.
+                .accessibilityHint(talk.isHeld ? "Turns the microphone off." : "Turns the microphone on.")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { talk.isHeld ? talk.release() : talk.press(start: start) }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { _ in press() }
-                        .onEnded { _ in release() }
+                        .updating($isPressed) { _, isPressed, _ in isPressed = true }
                 )
 
-            Text(isTalking ? "Talking…" : "Hold to talk")
+            Text(talk.isTalking ? "Talking…" : isConnecting ? "Connecting…" : "Hold to talk")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(isTalking ? Color.red : .secondary)
+                .foregroundStyle(talk.isTalking ? Color.red : .secondary)
+                // The button says the same, in words that suit VoiceOver.
+                .accessibilityHidden(true)
 
-            if let error {
+            if let error = talk.error {
                 Text(error)
                     .font(.caption2)
                     .foregroundStyle(.red)
@@ -67,62 +71,52 @@ public struct TalkButton: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .sensoryFeedback(trigger: isTalking) { _, talking in
+        .sensoryFeedback(trigger: talk.isTalking) { _, talking in
             .impact(weight: talking ? .medium : .light)
         }
-        // Never leave the microphone on behind a closed screen.
-        .onDisappear { release() }
+        .onChange(of: isPressed) { _, isPressed in
+            isPressed ? talk.press(start: start) : talk.release()
+        }
+        // Never leave the microphone on behind a closed screen, or when the
+        // app is left. iPhone lets this app keep running for sound.
+        .onDisappear { talk.release() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { talk.release() }
+        }
     }
 
-    private var color: Color { isTalking ? .red : .accentColor }
+    private var isConnecting: Bool { talk.isHeld && !talk.isTalking }
 
-    private func press() {
-        isHeld = true
-        Task { await start() }
-    }
+    private var color: Color { talk.isTalking ? .red : .accentColor }
 
-    private func release() {
-        isHeld = false
-        if isTalking { Task { await stop() } }
-    }
-
-    private func start() async {
-        guard talk == nil else { return }
+    /// Turns the microphone on, and returns what turns it off.
+    private func start() async throws -> TalkPress.Stop {
         guard let client = session.baichuanClient else {
-            error = "Baichuan not connected yet"
-            return
+            throw TalkError(errorDescription: "Baichuan not connected yet")
         }
         #if os(iOS)
         do {
             try Self.setUpAudio()
         } catch {
-            self.error = "Audio session: \(error.localizedDescription)"
-            return
+            throw TalkError(errorDescription: "Audio session: \(error.localizedDescription)")
         }
         #endif
-        let talkSession = BaichuanTalkbackSession(client: client, channelID: UInt8(channel))
-        talk = talkSession
+        let camera = BaichuanTalkbackSession(client: client, channelID: UInt8(channel))
+        let stop: TalkPress.Stop = {
+            await camera.stop()
+            #if os(iOS)
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            #endif
+        }
         do {
-            try await talkSession.start()
-            // The microphone is on from here.
-            guard isHeld else { return await stop() }
-            isTalking = true
-            error = nil
+            try await camera.start()
         } catch {
             // Private: a network error can hold the camera's address.
             log.error("Talkback start failed: \(error.localizedDescription, privacy: .private)")
-            self.error = error.localizedDescription
             await stop()
+            throw error
         }
-    }
-
-    private func stop() async {
-        isTalking = false
-        await talk?.stop()
-        talk = nil
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        #endif
+        return stop
     }
 
     #if os(iOS)
@@ -138,4 +132,64 @@ public struct TalkButton: View {
         try audio.setActive(true, options: [])
     }
     #endif
+}
+
+private struct TalkError: LocalizedError {
+    let errorDescription: String?
+}
+
+/// When talk starts and stops, apart from the view so it can be tested.
+@MainActor
+@Observable
+final class TalkPress {
+    typealias Start = @MainActor () async throws -> Stop
+    typealias Stop = @MainActor () async -> Void
+
+    private(set) var isHeld = false
+    private(set) var isTalking = false
+    private(set) var error: String?
+    /// From connecting until the camera has answered the stop.
+    private var isBusy = false
+    private var start: Start?
+    private var stop: Stop?
+
+    func press(start: @escaping Start) {
+        isHeld = true
+        self.start = start
+        if !isBusy { connect() }
+    }
+
+    func release() {
+        isHeld = false
+        if isTalking { disconnect() }
+    }
+
+    private func connect() {
+        guard let start else { return }
+        isBusy = true
+        error = nil
+        Task {
+            do {
+                stop = try await start()
+                // Connecting takes seconds, and the user can let go meanwhile.
+                if isHeld { isTalking = true } else { disconnect() }
+            } catch {
+                // Off until the next press, even if this one goes on.
+                isHeld = false
+                isBusy = false
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func disconnect() {
+        isTalking = false
+        Task {
+            await stop?()
+            stop = nil
+            isBusy = false
+            // Pressed again while the camera answered the stop.
+            if isHeld { connect() }
+        }
+    }
 }
