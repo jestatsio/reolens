@@ -90,7 +90,7 @@ This is allowed to be per-camera because the data is non-credential and the user
 
 - No third-party analytics. None.
 - No remote crash reporting that captures screen contents, network payloads, or PII.
-- The app must function fully without any network call to non-Reolink hosts. The only exceptions are the Sparkle appcast (macOS auto-update) and Apple's own services (iCloud, TestFlight, App Store).
+- The app must function fully without any network call to non-Reolink hosts. The only exceptions are Apple's own services (iCloud, TestFlight, App Store).
 - No telemetry pings. No A/B testing infrastructure. No silent background fetches to our servers — there are no "our servers."
 
 If you find yourself wanting to add a network call, ask whether it can be avoided. If it cannot, document why in the PR.

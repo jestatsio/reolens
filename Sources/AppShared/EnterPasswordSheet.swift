@@ -55,7 +55,7 @@ public struct EnterPasswordSheet: View {
                 }
                 Section {
                     Text(store.iCloudKeychainSyncEnabled
-                        ? "This password is saved in iCloud Keychain, so your other Apple devices can use it."
+                        ? "This password is shared through iCloud Keychain, so your other Apple devices can use it. If iCloud refuses it, it's saved on this device only."
                         : "This password is saved in this device's Keychain. It isn't shared through iCloud Keychain.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
