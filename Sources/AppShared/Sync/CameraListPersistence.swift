@@ -81,9 +81,10 @@ public final class CameraListPersistence {
     private var readFailed = false
     /// The same for a joined or old local list that couldn't be saved.
     private var joinFailed = false
-    /// Whether the last read saw the whole list: the file, after iCloud had
-    /// answered, with every kept version joined and nothing newer on its way.
-    /// Only then does a camera that isn't in it count as removed.
+    /// Whether the last read saw the whole list, as far as this device can tell:
+    /// the file, after iCloud had answered, with every kept version joined. While
+    /// iCloud keeps no other version, a file that is here counts, even if a newer
+    /// one is on its way. Only then does a camera that isn't in it count as removed.
     private(set) var lastReadWasComplete = false
 
     public init(backend: any Backend, errors: AppErrorRecorder = .shared) {

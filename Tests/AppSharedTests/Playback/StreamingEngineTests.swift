@@ -239,6 +239,53 @@ struct FullDownloadTests {
         #expect(try bytes.get() == clip)
     }
 
+    @Test("closing ends the session once its last request is over, and asks for nothing more", .timeLimit(.minutes(1)))
+    func closing() async throws {
+        let held = DispatchSemaphore(value: 0)
+        let (camera, asked) = try LoopbackCamera.serve(LoopbackCamera.clip) { start in
+            if start > 0 { held.wait(); held.signal() }
+            return nil
+        }
+        defer { held.signal(); camera.listener.cancel() }
+        let engine = StreamingEngine(upstreamURL: try #require(await camera.start()), camera: UUID(), keepsClip: false)
+        #expect(await engine.session == nil)
+        _ = try await engine.awaitTotalSize()
+        let part = Task { try await engine.bytes(in: 1 << 20..<2 << 20) }
+        while asked.withLock(\.count) < 2 { try await Task.sleep(for: .milliseconds(1)) }
+
+        await engine.cancelAll()
+        // To invalidate it now could end the app: a request can be about to start on it.
+        #expect(await engine.session != nil)
+        held.signal()
+        await #expect(throws: (any Error).self) { try await part.value }
+        #expect(await engine.session == nil)
+
+        await #expect(throws: CancellationError.self) { try await engine.bytes(in: 0..<100) }
+        #expect(asked.withLock(\.count) == 2)
+        #expect(await engine.session == nil)
+
+        // Closed before its first request, it never makes one.
+        let unused = StreamingEngine(upstreamURL: engine.upstreamURL, camera: UUID(), keepsClip: false)
+        await unused.cancelAll()
+        await #expect(throws: CancellationError.self) { try await unused.awaitTotalSize() }
+        #expect(await unused.session == nil)
+    }
+
+    @Test("a clip that was loaded in full can still be read after closing", .timeLimit(.minutes(1)))
+    func readableAfterClosing() async throws {
+        let (camera, asked) = try LoopbackCamera.serve(LoopbackCamera.clip)
+        defer { camera.listener.cancel() }
+        let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "RecM01.mp4")])
+        let engine = StreamingEngine(upstreamURL: url, camera: UUID())
+        let size = try await engine.awaitTotalSize()
+        _ = try await engine.bytes(in: 0..<size)
+        await engine.cancelAll()
+        let count = asked.withLock(\.count)
+        #expect(await engine.session == nil)
+        #expect(try await engine.bytes(in: 0..<size) == LoopbackCamera.clip)
+        #expect(asked.withLock(\.count) == count)
+    }
+
     @Test("clips stored under the old names are deleted, and nothing else")
     func removeOldCache() throws {
         let caches = FileManager.default.temporaryDirectory.appending(path: "caches-\(UUID().uuidString)")

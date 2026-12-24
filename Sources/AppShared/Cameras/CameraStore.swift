@@ -1011,6 +1011,12 @@ public final class CameraStore {
         picturesKeptFor = ids
         pictureCleanup = Task { [purgePictures, previous = pictureCleanup] in
             await previous?.value
+            // The list can have changed meanwhile. This would remove a new camera's pictures.
+            guard self.saved.map({ Set($0.map(\.id)) }) == ids else {
+                // Not done, so the same list must count as new when it comes back.
+                if self.picturesKeptFor == ids { self.picturesKeptFor = nil }
+                return
+            }
             await purgePictures(ids)
         }
     }
