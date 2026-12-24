@@ -664,12 +664,7 @@ public struct AllRecordingsView: View {
             return
         }
         let searcher = RecordingNLSearcher()
-        // 0.6.0 — use the on-device-model variant when available. It
-        // falls back to the deterministic parser internally when
-        // FoundationModels is unavailable, so this call is safe on
-        // every device. The user prompt is the only thing the model
-        // sees — no recording data crosses the boundary.
-        var query = await searcher.planWithModel(
+        var query = searcher.plan(
             prompt: trimmed,
             availableCameras: cameraHintsForSearch
         )
@@ -819,14 +814,13 @@ public struct AllRecordingsView: View {
     ]
 
     /// 0.6.1 — One-line footer explaining where the search runs.
-    /// Reinforces AGENTS.md §5 — no recording data crosses the model
-    /// boundary, the user's prompt is the only thing that does.
+    /// Reinforces AGENTS.md §5 — search stays on this device.
     @ViewBuilder
     private var searchPrivacyFooter: some View {
         HStack(spacing: 6) {
             Image(systemName: "shield.lefthalf.filled")
                 .foregroundStyle(.secondary)
-            Text("Runs on-device when Apple Intelligence is available; falls back to a keyword parser. Recordings never leave the device.")
+            Text("Matches keywords, dates and camera or hub names on this device. Recordings never leave the device.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

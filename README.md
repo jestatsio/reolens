@@ -57,7 +57,7 @@ analytics, no telemetry, no accounts.
 - ⏺️ **Recordings** — day-density calendar, thumbnail scrubber, a cross-hub "All Recordings" feed, and on-device natural-language search.
 - 🔔 **Notifications** — rich motion / AI pushes with the trigger frame, relayed through *your own* iCloud, with per-camera and per-tag filters.
 - 🗓️ **Schedules** — visual recording grid, motion windows with per-AI-tag overrides, and drawable privacy zones.
-- 🧩 **Platform-native** — widgets, Live Activities + Dynamic Island, Shortcuts & Siri, Stage Manager, Liquid Glass throughout, an Apple TV living-room viewer, and a Watch companion.
+- 🧩 **Platform-native** — widgets, Live Activities + Dynamic Island, Shortcuts & Siri, Stage Manager, Liquid Glass throughout.
 - 🔌 **Local REST API + CLI + MCP** — opt-in, LAN-only `/v1` HTTP API on macOS for Home Assistant, Shortcuts, and scripts, plus the `reolens-cli` terminal tool and MCP server so AI agents can drive the same contract.
 - 🔒 **Private by design** — no server, no accounts, no telemetry; camera passwords stay in the Keychain.
 
@@ -134,8 +134,8 @@ personal use, ~10 minutes to set up, and no open ports or WAN-IP exposure.
   (port 9000) since 0.9.0
 
 On macOS 14 / iOS 18? Stay on the 0.4.x security-backport track — see
-[SECURITY.md](SECURITY.md). FoundationModels features (Today digest, NL search)
-fall back to deterministic implementations without Apple Intelligence.
+[SECURITY.md](SECURITY.md). The FoundationModels Today digest falls
+back to a deterministic summary without Apple Intelligence.
 
 ## Screenshots
 
@@ -153,9 +153,11 @@ Reolink devices (LAN), your own iCloud (camera-list sync + motion-event push
 relay, private database), and Apple's App Store / TestFlight for updates.
 No third-party analytics, crash reporting, telemetry, or accounts.
 
-**Credentials are device-local** — camera passwords live in each device's
-Keychain (`kSecAttrSynchronizable: false`), and iCloud sync carries only
-metadata. The full model is in [AGENTS.md](AGENTS.md) §3, §4.
+**Credentials are device-local by default** — camera passwords live in each
+device's Keychain (`kSecAttrSynchronizable: false`), and iCloud sync carries
+only metadata. You can opt in to one exception, off by default: iCloud
+Keychain sync, which shares passwords with your other Apple devices. The full
+model is in [AGENTS.md](AGENTS.md) §3, §4.
 
 ## Documentation
 

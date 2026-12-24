@@ -79,9 +79,8 @@ AppiOS/
   `RelayDiagnostics`-backed Diagnostics screen + a 1,000-record
   rolling Notification log (`NotificationHistory` actor).
 - ✅ **Cross-day NL search** — `RecordingIndex` actor + `RecordingNL
-  Searcher.planWithModel(...)` drive a `.searchable` field on
-  `AllRecordingsView`. FoundationModels path on Apple Intelligence
-  hardware; deterministic regex fallback everywhere else.
+  Searcher.plan(...)` drive a `.searchable` field on
+  `AllRecordingsView`. Plain keyword rules, no model.
 - ✅ **Recording + motion schedule editors** — `WeeklyScheduleEditor`
   reusable 7×24 grid drives `RecordingScheduleView`
   (`GetRec` / `SetRec`) and `MotionScheduleView`

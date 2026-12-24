@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// 1. A device was added on another Apple device and synced over via
 ///    iCloud Drive; the camera metadata is here but the password isn't,
-///    because passwords stay device-local in Keychain by design.
+///    because passwords stay device-local in Keychain by default.
 /// 2. The user has rotated the camera/router password and needs to
 ///    update this device's stored copy.
 ///
@@ -17,7 +17,8 @@ import SwiftUI
 /// On submit, calls `CameraStore.setPassword(_:for:)`, which writes the
 /// password to Keychain and tears down any in-memory session so the next
 /// access reconnects with the new credentials. Nothing is written to
-/// `cameras.json`, so no iCloud round-trip happens.
+/// `cameras.json`. The password goes to iCloud Keychain only if the user
+/// turned sharing on.
 public struct EnterPasswordSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(CameraStore.self) private var store
@@ -53,7 +54,9 @@ public struct EnterPasswordSheet: View {
                     #endif
                 }
                 Section {
-                    Text("This password is stored only on this device's Keychain. Reolens never syncs passwords between devices.")
+                    Text(store.iCloudKeychainSyncEnabled
+                        ? "This password is saved in iCloud Keychain, so your other Apple devices can use it."
+                        : "This password is saved in this device's Keychain. It isn't shared through iCloud Keychain.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

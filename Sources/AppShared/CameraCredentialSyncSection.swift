@@ -14,22 +14,32 @@ public enum TVCredentialSync {
         UserDefaults.standard.bool(forKey: enabledKey)
     }
 
-    /// Apply the toggle: publish all current credentials when turning on,
-    /// delete them all when turning off.
-    public static func setEnabled(_ on: Bool, store: CameraStore) {
-        UserDefaults.standard.set(on, forKey: enabledKey)
-        if on {
-            republish(store: store)
-        } else {
-            let ids = store.cameras.map(\.id)
-            Task { await CloudKitCameraCredentialPublisher().deleteAll(cameraIDs: ids) }
+    /// Keep an upload from landing after the passwords are removed.
+    private static var publishing: Task<Void, Never>?
+    private static var removing = false
+
+    /// Remove the passwords from iCloud, then turn the opt-in off. If they
+    /// couldn't be removed it stays on, because the switch is only shown
+    /// while it is on and would leave no way to try again.
+    package static func turnOff(
+        cameraIDs: [UUID],
+        defaults: UserDefaults = .standard,
+        remove: @MainActor ([UUID]) async -> Bool = {
+            await CloudKitCameraCredentialPublisher().deleteAll(cameraIDs: $0)
         }
+    ) async -> Bool {
+        removing = true
+        defer { removing = false }
+        await publishing?.value
+        guard await remove(cameraIDs) else { return false }
+        defaults.set(false, forKey: enabledKey)
+        return true
     }
 
     /// Re-publish all credentials if the opt-in is on. Call on launch and
     /// after a password add/change so the Apple TV stays current.
     public static func republishIfEnabled(store: CameraStore) {
-        guard isEnabled else { return }
+        guard isEnabled, !removing else { return }
         republish(store: store)
     }
 
@@ -41,37 +51,59 @@ public enum TVCredentialSync {
             guard let password = store.keychainStore.password(for: entry.id) else { return nil }
             return CameraCredential(cameraID: entry.id, password: password)
         }
-        Task { await CloudKitCameraCredentialPublisher().publish(credentials) }
+        let previous = publishing
+        publishing = Task {
+            await previous?.value
+            await CloudKitCameraCredentialPublisher().publish(credentials)
+        }
     }
 }
 
-/// Settings section for the Apple TV credential opt-in. Cross-platform
-/// (iOS / macOS both publish). Surfaces the trade-off plainly per
-/// AGENTS.md §4 — turning this on means camera passwords leave this
-/// device (encrypted) for your private iCloud so the Apple TV can stream.
+/// Settings section for the Apple TV credential opt-in. Hidden until the
+/// Apple TV app ships (0.11), so it can't be turned on. Anyone who turned
+/// it on in an earlier version still sees it, to turn it off.
 public struct CameraCredentialSyncSection: View {
     @AppStorage(TVCredentialSync.enabledKey) private var enabled: Bool = false
     @Environment(CameraStore.self) private var store
+    @State private var removing = false
+    @State private var removalFailed = false
 
     public init() {}
 
     public var body: some View {
+        if enabled {
+            section
+        }
+    }
+
+    @ViewBuilder
+    private var section: some View {
         let cloudKitAvailable = CloudKitAvailability.canUseCloudKit(
             containerID: "iCloud.com.reolens.Reolens"
         )
         Section("Apple TV") {
-            Toggle("Stream on Apple TV", isOn: $enabled)
-                .disabled(!cloudKitAvailable)
-                .onChange(of: enabled) { _, newValue in
-                    TVCredentialSync.setEnabled(newValue, store: store)
+            Toggle("Stream on Apple TV", isOn: Binding(
+                get: { enabled },
+                set: { on in
+                    guard !on, !removing else { return }
+                    removing = true
+                    let ids = store.cameras.map(\.id)
+                    Task {
+                        removalFailed = await !TVCredentialSync.turnOff(cameraIDs: ids)
+                        removing = false
+                    }
                 }
+            ))
+            .disabled(!cloudKitAvailable || removing)
             if cloudKitAvailable {
-                Text("New in 0.7.0. The Apple TV app can show your camera list from iCloud, but Apple doesn't sync camera passwords to tvOS. Turn this on to sync your camera passwords — encrypted, through your own iCloud account, with no Reolens server — so the Apple TV can stream live video.")
+                Text("The Apple TV app isn't out yet. Your camera passwords are stored encrypted in your private iCloud, ready for it. Turning this off removes them, and hides this switch until the app is released. If you turned it on on other devices, turn it off there too.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("Passwords are stored encrypted in your private iCloud (CloudKit) and held only in memory on the Apple TV. Turning this off removes them from iCloud.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                if removalFailed {
+                    Label("Couldn't remove your passwords from iCloud, so this is still on. Check your connection, and that you're signed in to the same iCloud account, then try again.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             } else {
                 Label("iCloud isn't available on this Reolens build.", systemImage: "icloud.slash")
                     .font(.caption.weight(.medium))

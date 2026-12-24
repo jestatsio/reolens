@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Recording search follows the words you type.** It no longer uses
+  Apple's on-device model, which guessed filters nobody asked for:
+  "anything yesterday" could hide vehicle, pet and package clips. Search
+  now also understands deliveries, parcels, trucks, vans, kids and
+  children, and matches whole words, so "carport" isn't a car.
+- **Turning on iCloud Keychain Sync keeps the newer password** when this
+  device and iCloud hold different ones for a camera.
+
+### Fixed
+
+- **Turning off iCloud Keychain Sync no longer deletes passwords from your
+  other devices.** Settings said they would stay, but the app removed the
+  iCloud copy first. That copy now goes only when you remove the camera.
+- **A password iCloud refuses is never lost.** If any can't be moved, sync
+  stays off, every password stays on this device, and Settings says so.
+- **The password screen, README, website and `SECURITY.md` say when
+  passwords can leave the device.** They said never. iCloud Keychain Sync
+  shares them if you turn it on. It is off by default.
+
+### Removed
+
+- **The "Stream on Apple TV" setting**, until the Apple TV app is
+  released. If you had turned it on, you still see it until you turn it
+  off. If your passwords can't be removed from iCloud, it now stays on and
+  says so.
+- **Claims about apps that haven't been released.** The README and website
+  listed Apple TV, Apple Watch and Mac widgets.
+
 ## [0.10.3] — 2026-12-23
 
 Searching recordings for people or vehicles now works on more hubs.

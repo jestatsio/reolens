@@ -2,10 +2,9 @@ import Foundation
 import Observation
 import ReolinkAPI
 
-/// Surfaced when a Keychain password write silently fails — usually
-/// either a stale iCloud-synced item resisting deletion (now handled
-/// internally via SecItemUpdate fallback) or a keychain-access-group
-/// entitlement mismatch from a signing-identity change. Views
+/// Surfaced when a Keychain password write fails — usually a
+/// keychain-access-group or iCloud entitlement mismatch from a
+/// signing-identity change. Views
 /// observe `CameraStore.passwordSaveError` and present an alert,
 /// then clear the field by setting it back to nil.
 public struct PasswordSaveError: Sendable, Equatable, Identifiable {
@@ -494,22 +493,14 @@ public final class CameraStore {
         save()
     }
 
-    /// Store a new password for an existing device in this device's Keychain
-    /// and rebuild the in-memory session against the new credentials.
+    /// Store a new password for an existing device in the Keychain and
+    /// rebuild the in-memory session against the new credentials.
     ///
     /// Used by the "Enter Password" flow when a device has synced in from
     /// another platform without credentials, or when the user has rotated
     /// the camera's password on the router/camera side. Does **not** touch
-    /// `cameras.json` (the synced metadata), so no iCloud round-trip
-    /// happens — passwords stay device-local by design.
-    ///
-    /// Eagerly creates the new session and stores it in `sessions[id]`
-    /// before returning. This is what makes the calling view re-render:
-    /// `Keychain.set` is not @Observable, so a fresh-synced device that
-    /// had no prior session would NOT trigger a re-render and the user
-    /// would stay on the "No password" placeholder until a manual
-    /// navigate-away-and-back. Writing to the observable `sessions`
-    /// dictionary closes that gap.
+    /// `cameras.json` (the synced metadata). The password reaches iCloud
+    /// Keychain only if the user turned sharing on.
     @discardableResult
     public func setPassword(_ password: String, for id: CameraEntry.ID) -> Bool {
         guard cameras.contains(where: { $0.id == id }) else { return false }
@@ -519,6 +510,21 @@ public final class CameraStore {
             // observe identically to pre-Slice-15b.
             return false
         }
+        rebuildSession(for: id)
+        return true
+    }
+
+    /// Replace a camera's session after its password changed, because
+    /// sessions hold the password they were created with.
+    ///
+    /// Eagerly creates the new session and stores it in `sessions[id]`
+    /// before returning. This is what makes the calling view re-render:
+    /// `Keychain.set` is not @Observable, so a fresh-synced device that
+    /// had no prior session would NOT trigger a re-render and the user
+    /// would stay on the "No password" placeholder until a manual
+    /// navigate-away-and-back. Writing to the observable `sessions`
+    /// dictionary closes that gap.
+    private func rebuildSession(for id: CameraEntry.ID) {
         // Tear down the existing session (if any) so a stale one with the
         // old password doesn't keep serving from cache.
         if let existing = sessions.removeValue(forKey: id) {
@@ -528,12 +534,10 @@ public final class CameraStore {
         // value and writes the resulting CameraSession into `sessions`.
         // That write is observed by any view rendering this device.
         _ = session(for: id)
-        return true
     }
 
     /// Latest password-save failure, surfaced from `setPassword(_:for:)`
-    /// when Keychain reports the write succeeded but the read-back
-    /// finds nothing (or both add and update outright fail). Views
+    /// when Keychain refuses the write or the read-back fails. Views
     /// observe and present as an alert, then clear. Added in 0.4.1.
     /// 0.6.0 Slice 15b — backed by `CameraKeychainStore`. Setter
     /// retained so the existing "clear after presentation" pattern in
@@ -574,12 +578,9 @@ public final class CameraStore {
     /// `UserDefaults` so the same flag is visible to `Keychain`
     /// directly when it writes new items, and so the iOS app — which
     /// consumes `AppShared` as an SPM library and can't reach the
-    /// `package`-scoped `Keychain` enum — can read/write the
-    /// preference through this public surface.
-    public var iCloudKeychainSyncEnabled: Bool {
-        get { keychainStore.iCloudSyncEnabled }
-        set { keychainStore.iCloudSyncEnabled = newValue }
-    }
+    /// `package`-scoped `Keychain` enum — can read the preference
+    /// through this public surface. `migrateKeychainSync` sets it.
+    public var iCloudKeychainSyncEnabled: Bool { keychainStore.iCloudSyncEnabled }
 
     /// 0.6.0 Slice B2 — update a camera's HomeKit-exposure flag.
     /// Mirrors the existing per-entry write helpers (e.g.
@@ -593,20 +594,25 @@ public final class CameraStore {
         save()
     }
 
-    /// Re-save every known camera password on the requested side
-    /// (iCloud-synced or device-local). Use after flipping
-    /// `iCloudKeychainSyncEnabled` so existing items move to the
-    /// chosen side rather than staying on the old one until the user
-    /// happens to re-enter the password.
+    /// Turn iCloud Keychain sync on or off: move every known camera
+    /// password to the requested side, then set
+    /// `iCloudKeychainSyncEnabled`. Turning sync on moves passwords to
+    /// iCloud, keeping the newer of two different copies, and stays off if
+    /// iCloud refuses any. Turning it off copies them here and keeps the
+    /// iCloud copy. A camera whose password changed gets a new session.
     ///
-    /// Returns the count of entries that were migrated and skipped
-    /// (skipped means no password was stored on this device for that
-    /// camera — common for newly-synced cameras awaiting "Enter
-    /// Password"). Never throws; OSStatus errors are logged.
+    /// Returns counts of migrated, skipped (no password stored for that
+    /// camera) and failed (write refused). Never throws; OSStatus errors
+    /// are logged.
     @discardableResult
-    public func migrateKeychainSync(toSync syncOn: Bool) -> (migrated: Int, skipped: Int) {
-        let result = keychainStore.migrate(accounts: cameras.map(\.id), toSync: syncOn)
-        return (result.migrated, result.skipped)
+    public func migrateKeychainSync(toSync syncOn: Bool) -> (migrated: Int, skipped: Int, failed: Int) {
+        let ids = cameras.map(\.id)
+        let before = ids.map { keychainStore.password(for: $0) }
+        let result = keychainStore.migrate(accounts: ids, toSync: syncOn)
+        for (id, old) in zip(ids, before) where keychainStore.password(for: id) != old {
+            rebuildSession(for: id)
+        }
+        return (result.migrated, result.skipped, result.failed)
     }
 
     /// Look up the user's persisted rotation for a specific (channel, stream).

@@ -79,7 +79,7 @@ struct AddCameraView: View {
                     }
                 }
                 Section {
-                    Text("Passwords are stored on this device's Keychain only. Your camera list and grid layout sync across devices via iCloud; passwords do not leave the device they were entered on.")
+                    Text("Passwords are stored on this device's Keychain. Your camera list and grid layout sync across devices via iCloud; passwords do not leave the device they were entered on unless you turn on sharing in Settings.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

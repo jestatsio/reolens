@@ -8,10 +8,11 @@ import SwiftUI
 /// The default behavior remains device-local — this section is a
 /// gateway to opt in. When the user flips the toggle on, every
 /// existing camera password is migrated to the iCloud-synced side of
-/// Keychain (and the local-only copy is removed by
-/// `Keychain.migrate(...)`). Flipping it off only changes where *new*
-/// writes go; existing iCloud-synced entries are left alone because
-/// deleting them would harm the user's other devices.
+/// Keychain (keeping the newer of two different copies) and the
+/// local-only copies are removed. If iCloud refuses any of them,
+/// sharing stays off and the local copies stay. Flipping it off saves
+/// a copy on this device; existing iCloud-synced entries are left alone
+/// because deleting them would harm the user's other devices.
 public struct ICloudKeychainSyncSection: View {
     @Environment(CameraStore.self) private var store
     @State private var lastMigration: MigrationFeedback?
@@ -23,16 +24,12 @@ public struct ICloudKeychainSyncSection: View {
             Toggle("Sync camera passwords to iCloud Keychain", isOn: Binding(
                 get: { store.iCloudKeychainSyncEnabled },
                 set: { newValue in
-                    // Flip the flag *first*, then migrate — the migration
-                    // helper reads the flag indirectly via the `syncOn`
-                    // argument, but downstream `Keychain.set` calls in the
-                    // app rely on the flag matching at write time.
-                    store.iCloudKeychainSyncEnabled = newValue
                     let result = store.migrateKeychainSync(toSync: newValue)
                     lastMigration = MigrationFeedback(
                         toSync: newValue,
                         migrated: result.migrated,
-                        skipped: result.skipped
+                        skipped: result.skipped,
+                        failed: result.failed
                     )
                 }
             ))
@@ -60,13 +57,23 @@ public struct ICloudKeychainSyncSection: View {
 
     @ViewBuilder
     private func feedbackRow(for feedback: MigrationFeedback) -> some View {
-        let symbol = feedback.toSync ? "icloud.fill" : "lock.shield.fill"
+        let symbol = feedback.failed > 0 ? "exclamationmark.triangle.fill"
+            : feedback.toSync ? "icloud.fill" : "lock.shield.fill"
         let summary: String = {
+            if feedback.failed > 0 {
+                let passwords = "\(feedback.failed) password\(feedback.failed == 1 ? "" : "s")"
+                return feedback.toSync
+                    ? "Couldn't move \(passwords) to iCloud Keychain, so sharing is still off."
+                        + (feedback.migrated > 0 ? " Others may already be in iCloud Keychain." : "")
+                    : "Couldn't save \(passwords) on this device. They're still in iCloud Keychain."
+            }
             if feedback.migrated == 0 && feedback.skipped == 0 {
                 return "No cameras to migrate yet."
             }
-            let where_ = feedback.toSync ? "to iCloud Keychain" : "to device-only Keychain"
-            return "Moved \(feedback.migrated) password\(feedback.migrated == 1 ? "" : "s") \(where_)."
+            let passwords = "\(feedback.migrated) password\(feedback.migrated == 1 ? "" : "s")"
+            return feedback.toSync
+                ? "Moved \(passwords) to iCloud Keychain."
+                : "Kept a copy of \(passwords) on this device."
         }()
         HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(.tint)
@@ -75,8 +82,12 @@ public struct ICloudKeychainSyncSection: View {
     }
 
     private struct MigrationFeedback: Equatable {
+        /// Makes a second identical refusal a change, so the switch is
+        /// drawn off again.
+        let id = UUID()
         let toSync: Bool
         let migrated: Int
         let skipped: Int
+        let failed: Int
     }
 }

@@ -10,10 +10,10 @@ import Observation
 /// - The "did the last write succeed?" observable signal that
 ///   surfaces to the UI as an alert when iCloud Keychain Sync is
 ///   misconfigured on an ad-hoc-signed build.
-/// - The iCloud Keychain Sync toggle (`iCloudSyncEnabled`) backed by
-///   UserDefaults under the `Keychain.syncDefaultsKey`.
-/// - Sync-side migration (`migrate(accounts:toSync:)`) that re-writes
-///   every known camera's password to the chosen side.
+/// - The iCloud Keychain Sync flag (`iCloudSyncEnabled`, read-only)
+///   backed by UserDefaults under the `Keychain.syncDefaultsKey`.
+/// - Turning sync on or off (`migrate(accounts:toSync:)`), which moves
+///   every known camera's password to the chosen side and sets the flag.
 ///
 /// CameraStore embeds one of these and proxies its existing public
 /// surface (`setPassword`, `passwordSaveError`, `iCloudSyncEnabled`,
@@ -25,9 +25,8 @@ public final class CameraKeychainStore {
 
     /// Latest password-save failure, exposed for the UI's alert
     /// presentation. Set by `set(password:for:)` when the Keychain
-    /// reports the write succeeded but the read-back finds nothing
-    /// (typically a missing iCloud-Keychain entitlement on a dev
-    /// build), or when both add + update outright fail.
+    /// refuses the write or the read-back fails (typically a missing
+    /// iCloud-Keychain entitlement on a dev build).
     public var passwordSaveError: PasswordSaveError?
 
     public init() {}
@@ -71,8 +70,7 @@ public final class CameraKeychainStore {
     // MARK: - Deletes
 
     /// Remove a camera's password. Called from `CameraListStore.remove`
-    /// when the user deletes a camera, and from the iCloud Keychain
-    /// migration helper.
+    /// when the user deletes a camera. Removes the iCloud copy too.
     public func deletePassword(for id: UUID) {
         Keychain.deletePassword(for: id)
     }
@@ -81,20 +79,17 @@ public final class CameraKeychainStore {
 
     /// Whether new password writes are marked synchronizable. Stored
     /// in `UserDefaults` so the next launch picks up the same side
-    /// without needing to query the Keychain.
-    public var iCloudSyncEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: Keychain.syncDefaultsKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Keychain.syncDefaultsKey) }
-    }
+    /// without needing to query the Keychain. `migrate` sets it.
+    public var iCloudSyncEnabled: Bool { Keychain.syncEnabled }
 
-    /// Re-save each known password on the requested sync side. Used
-    /// when the user toggles iCloud Keychain Sync — the previous
-    /// items on the other side are removed, so this device's
-    /// Keychain ends up with one canonical copy per camera.
+    /// Turn iCloud Keychain Sync on or off: move each known password to
+    /// the requested side, then set the flag. Turning it on removes the
+    /// local copies, unless iCloud refused one: then sync stays off and
+    /// they all stay. Turning it off keeps the iCloud copies.
     @discardableResult
     public func migrate(accounts: [UUID], toSync syncOn: Bool) -> MigrationResult {
-        let kcResult = Keychain.migrate(accounts: accounts, toSync: syncOn)
-        return MigrationResult(migrated: kcResult.migrated, skipped: kcResult.skipped)
+        let kcResult = Keychain.setSharing(syncOn, accounts: accounts)
+        return MigrationResult(migrated: kcResult.migrated, skipped: kcResult.skipped, failed: kcResult.failed)
     }
 
     /// Public-API mirror of `Keychain.MigrationResult` so call sites
@@ -102,10 +97,12 @@ public final class CameraKeychainStore {
     public struct MigrationResult: Sendable, Equatable {
         public let migrated: Int
         public let skipped: Int
+        public let failed: Int
 
-        public init(migrated: Int, skipped: Int) {
+        public init(migrated: Int, skipped: Int, failed: Int = 0) {
             self.migrated = migrated
             self.skipped = skipped
+            self.failed = failed
         }
     }
 }

@@ -29,10 +29,8 @@ The full feature surface of Reolens. For a quick overview see the
 - **All Recordings** view that fans across every channel — and across
   hubs — into one chronological feed. Filter by AI tag or by camera.
 - **Cross-day natural-language search** ("packages this week",
-  "vehicles yesterday at the driveway"). Runs through Apple's on-device
-  `FoundationModels` when available (no recording data crosses the
-  model boundary — just the prompt); otherwise a deterministic regex
-  parser.
+  "vehicles yesterday at the driveway"). Plain keyword rules read the
+  detection type, date and camera or hub name on your device.
 - **Bookmarks** — long-press / right-click / swipe to bookmark without
   playing. The clip downloads in the background so it's available
   offline; Wi-Fi by default, cellular toggle in Settings.
@@ -66,7 +64,7 @@ The full feature surface of Reolens. For a quick overview see the
 - **Stage Manager / multi-window** on iPad + macOS. "Open in New
   Window" on any camera row.
 - **Home Screen / Lock Screen / Control Center widgets** on iOS /
-  iPadOS; desktop widgets on macOS.
+  iPadOS.
 - **Live Activities + Dynamic Island** on iOS for in-flight motion
   events. Hub-grouped — multiple events on the same hub merge into
   one Live Activity rather than stacking.
@@ -85,10 +83,6 @@ The full feature surface of Reolens. For a quick overview see the
 - **Shortcuts & Siri** — "Hey Siri, open the Front Door camera in
   Reolens." Three App Intents: Open Camera, Show Today's Events,
   Mute Camera Notifications.
-- **Apple TV viewer** — a living-room live-view app (tvOS): focusable
-  camera grid into fullscreen RTSP, fed by the iCloud-synced camera
-  list with opt-in encrypted credential sync.
-- **Watch companion** — glanceable camera snapshots on Apple Watch.
 - **Auto-updates** — App Store and TestFlight on every Apple platform.
 
 ## Local REST API (macOS, opt-in)

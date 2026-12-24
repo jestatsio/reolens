@@ -137,7 +137,7 @@ struct SettingsView: View {
                     HubController.shared.setRunAsHub(newValue, store: store)
                     hubEngine = HubController.shared.activeEngine
                 }
-            Text("New in 0.7.0. Pick one Mac (a Mac mini is ideal) as your Hub — it watches every camera and relays motion to your iPhone, iPad, Apple TV, and Watch using your own iCloud, no Reolens server. It keeps watching after you close the window; turn on “Launch at login” to have it start automatically. Turn it off here anytime.")
+            Text("New in 0.7.0. Pick one Mac (a Mac mini is ideal) as your Hub — it watches every camera and relays motion to your iPhone and iPad using your own iCloud, no Reolens server. It keeps watching after you close the window; turn on “Launch at login” to have it start automatically. Turn it off here anytime.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if runAsHub, let engine = hubEngine {

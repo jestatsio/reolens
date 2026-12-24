@@ -114,11 +114,16 @@ Out of scope:
 Reolens enforces these properties at the architectural level. A bug
 report alleging any of them is broken is automatically in scope:
 
-1. **Camera passwords never leave the device.** They live in Keychain
-   with `kSecAttrSynchronizable: false`; they are not written to
+1. **By default, camera passwords never leave the device.** They live
+   in Keychain with `kSecAttrSynchronizable: false`; they are not written to
    `cameras.json`, `UserDefaults`, logs at any level, or any network
    payload other than RTSP/HTTP authentication to the specific
-   Reolink device.
+   Reolink device. The user can opt in to one exception, off by
+   default: iCloud Keychain sync, which shares passwords with their
+   other Apple devices. Versions before 0.10.4 also offered "Stream on
+   Apple TV", which stores them encrypted in the user's private iCloud
+   (CloudKit) database. It can no longer be turned on, and turning it
+   off removes them.
 2. **iCloud sync carries metadata only.** `cameras.json` contains
    display name, host, port, username, grid layout, channel order,
    rotations — never a password.
