@@ -10,7 +10,8 @@ private let log = Logger(subsystem: "com.reolens.app", category: "clip-pictures"
 /// One picture from a clip, and what it cost to get.
 struct ClipFrame: Sendable {
     let jpeg: Data
-    /// From the camera. 0 for a clip on this device.
+    /// From the camera. 0 for a clip on this device. Parts that were still loading when
+    /// the picture was done count in full, so this can be too high, but not too low.
     let bytesLoaded: Int64
     /// How long it took.
     let seconds: TimeInterval
@@ -70,9 +71,9 @@ struct ClipFrame: Sendable {
             }
             guard let jpeg = Self.jpegData(image) else { throw NoPicture() }
             let seconds = (ContinuousClock.now - start) / .seconds(1)
-            // Read before `cancelAll()`, which sets it back to 0.
-            let bytes = await loader?.engine.bytesReceived ?? 0
             await loader?.engine.cancelAll()
+            // Read last: until `cancelAll()`, another part could still begin.
+            let bytes = await loader?.engine.bytesRequested ?? 0
             return ClipFrame(jpeg: jpeg, bytesLoaded: bytes, seconds: seconds)
         } catch {
             // Waits for it, so that the scratch file is gone when this returns.

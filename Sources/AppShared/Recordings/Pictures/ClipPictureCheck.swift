@@ -14,23 +14,29 @@ struct ClipPictureCheck: Sendable {
 
     static let clipCount = 10
 
-    /// One line per quality, with medians of the pictures that worked. Names no
-    /// camera and no file, so it can be shared.
+    /// One line per quality, with the median and the most of the pictures that worked.
+    /// Names no camera and no file, so it can be shared.
     static func report(_ rows: [Row]) -> String {
         [("Low", true), ("High", false)].map { name, isLow in
             let all = rows.filter { $0.isLow == isLow }
             let done = all.filter { $0.bytes != nil }
             let count = "\(name): \(done.count) of \(all.count)"
             if done.isEmpty { return count }
-            let seconds = median(done.map(\.seconds)), bytes = median(done.compactMap { $0.bytes.map { Double($0) } })
-            return "\(count), middle \(String(format: "%.1f", seconds)) s, \(size(bytes))"
+            let seconds = done.map(\.seconds).sorted()
+            let bytes = done.compactMap { $0.bytes.map { Double($0) } }.sorted()
+            // The slowest clip isn't always the largest one.
+            return "\(count), middle \(cost(median(seconds), median(bytes))), most \(cost(seconds[seconds.count - 1], bytes[bytes.count - 1]))"
         }.joined(separator: "\n")
     }
 
-    /// A camera with a battery that isn't on a hub would have to wake up for this.
+    /// Why it can't be measured now, for the person. Nil if it can.
     @MainActor
-    static func isAllowed(on session: CameraSession, channel: Int) -> Bool {
-        !session.isBatteryPowered(channel: channel) || session.deviceInfo?.isNVR == true
+    static func whyOff(on session: CameraSession, channel: Int, isLoading: Bool) -> String? {
+        // A hub answers for its cameras, and they can sleep on.
+        if session.isBatteryPoweredOrAsleep(channel: channel), session.deviceInfo?.isNVR != true {
+            return "Off for a camera that sleeps to save its battery and isn't on a hub, because this would wake it."
+        }
+        return isLoading ? "Off until this day's High and Low clips are found." : nil
     }
 
     @MainActor
@@ -45,15 +51,15 @@ struct ClipPictureCheck: Sendable {
         return Row(isLow: isLow, bytes: nil, seconds: (ContinuousClock.now - start) / .seconds(1))
     }
 
-    /// `values` must not be empty.
-    private static func median(_ values: [Double]) -> Double {
-        let sorted = values.sorted()
-        return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+    /// `sorted` must not be empty.
+    private static func median(_ sorted: [Double]) -> Double {
+        (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
     }
 
     /// Written the same in every language, because the numbers are compared.
-    private static func size(_ bytes: Double) -> String {
-        bytes < 1_000_000 ? String(format: "%.0f KB", bytes / 1000) : String(format: "%.1f MB", bytes / 1_000_000)
+    private static func cost(_ seconds: Double, _ bytes: Double) -> String {
+        let size = bytes < 1_000_000 ? String(format: "%.0f KB", bytes / 1000) : String(format: "%.1f MB", bytes / 1_000_000)
+        return String(format: "%.1f s, ", seconds) + size
     }
 }
 

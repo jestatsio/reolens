@@ -161,6 +161,10 @@ public actor StreamingEngine {
     /// we coalesce by range.
     public private(set) var bytesReceived: Int64 = 0
 
+    /// What was loaded over the network, for measuring. A request that is still
+    /// running, or ended without an answer, counts in full, so this is never too low.
+    private(set) var bytesRequested: Int64 = 0
+
     /// Once true, the scratch file is on disk in its entirety and
     /// has been moved into `RecordingDownloader.cacheDirectory()`.
     /// The engine flips this to short-circuit any further upstream
@@ -437,7 +441,9 @@ public actor StreamingEngine {
         req.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         req.cachePolicy = .reloadIgnoringLocalCacheData
 
+        bytesRequested += Int64(range.count)
         let (data, response) = try await session.data(for: req)
+        bytesRequested += Int64(data.count - range.count)
         try Task.checkCancellation()
         // A clip that was stored meanwhile stays as it is.
         if isComplete { return data }

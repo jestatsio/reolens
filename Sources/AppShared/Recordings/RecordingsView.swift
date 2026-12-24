@@ -98,9 +98,10 @@ public struct RecordingsView: View {
             }
             if store.developerMode, !loader.files.isEmpty {
                 ToolbarItem {
+                    let whyOff = ClipPictureCheck.whyOff(on: session, channel: channel.channel, isLoading: loader.isLoading || loader.subFilesLoading)
                     Button("Measure Clip Pictures", systemImage: "gauge.with.needle") { measuringPictures = true }
-                        .disabled(!ClipPictureCheck.isAllowed(on: session, channel: channel.channel))
-                        .help("Take a picture from the newest clips of this day, and show how long it took and how much was loaded.")
+                        .disabled(whyOff != nil)
+                        .help(whyOff ?? "Take a picture from the newest clips of this day, and show how long it took and how much was loaded.")
                 }
             }
         }

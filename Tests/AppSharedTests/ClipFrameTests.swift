@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import os
@@ -83,13 +84,26 @@ struct ClipFrameTests {
         let boxes = boxes(of: clip), index = try #require(boxes.firstIndex(of: "moov")), video = try #require(boxes.firstIndex(of: "mdat"))
         try #require(index > video)
         try #require(clip.count > 30 << 20)
-        // As slow as a camera. At this Mac's own speed, a lot of the start would be
-        // sent before AVFoundation can say that it wants the end.
-        let (camera, asked) = try LoopbackCamera.serve(clip) { _ in Thread.sleep(forTimeInterval: 0.1); return nil }
+        // The picture needs the index, and the video up to 1.1 MB. AVFoundation asks for more and
+        // cancels it. A busy Mac can be late with that, so such parts take 3 seconds: long enough
+        // that hardly another one begins, and if one is needed after all, it still comes.
+        let askedForIndex = OSAllocatedUnfairLock(initialState: false)
+        let (camera, asked) = try LoopbackCamera.serve(clip) { start in
+            if start > clip.count / 2 {
+                askedForIndex.withLock { $0 = true }
+            } else if start >= (askedForIndex.withLock { $0 } ? 5 << 18 : 1 << 19) {
+                Thread.sleep(forTimeInterval: 3)
+            }
+            return nil
+        }
         defer { camera.listener.cancel() }
         let frame = try await ClipFrame.extract(from: address(of: camera), camera: UUID())
+        let sent = asked.withLock { $0 }.reduce(0) { $0 + $1.count }
+        #expect(askedForIndex.withLock { $0 })
+        #expect(sent < 3 << 20)
         #expect(frame.bytesLoaded < 3 << 20)
-        #expect(asked.withLock { $0 }.contains { $0.lowerBound > clip.count / 2 })
+        // What was still loading counts too.
+        #expect(frame.bytesLoaded >= sent)
     }
 
     @Test("nothing of the clip stays on this device, also when the camera sends all of it at once", arguments: [false, true])
@@ -161,31 +175,82 @@ struct ClipFrameTests {
         #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test("closing the loader answers AVFoundation, which would wait forever otherwise")
+    func closingAnswers() async throws {
+        let silent = try LoopbackCamera()
+        defer { silent.listener.cancel() }
+        let loader = ChunkedResourceLoader(upstreamURL: try await address(of: silent), camera: UUID(), keepsClip: false)
+        let asset = AVURLAsset(url: loader.placeholderURL)
+        asset.resourceLoader.setDelegate(loader, queue: DispatchQueue(label: "closing-answers"))
+        // Whichever is first. Waiting for the load itself would hang this test instead of failing it.
+        let failed = AsyncStream.makeStream(of: Bool.self)
+        let load = Task {
+            do { _ = try await asset.load(.duration); failed.continuation.yield(false) } catch { failed.continuation.yield(true) }
+        }
+        for await _ in silent.requested.stream { break }
+        // Neither the load nor the asset is canceled.
+        await loader.engine.cancelAll()
+        let limit = Task { try await Task.sleep(for: .seconds(20)); failed.continuation.yield(false) }
+        let answer = await failed.stream.first { _ in true }
+        #expect(answer == true)
+        limit.cancel()
+        load.cancel()
+        asset.cancelLoading()
+        withExtendedLifetime(loader) {}
+    }
+
     // MARK: - Measuring
 
-    @Test("the report has medians per quality and counts failures")
+    @Test("a part that is canceled while it loads counts in full, but not as progress")
+    func countsCanceledParts() async throws {
+        let held = DispatchSemaphore(value: 0)
+        let (camera, asked) = try LoopbackCamera.serve(LoopbackCamera.clip) { start in
+            if start > 0 { held.wait(); held.signal() }
+            return nil
+        }
+        defer { held.signal(); camera.listener.cancel() }
+        let engine = StreamingEngine(upstreamURL: try await address(of: camera), camera: UUID(), keepsClip: false)
+        _ = try await engine.awaitTotalSize()
+        #expect(await engine.bytesRequested == 256 << 10)
+        let part = Task { try await engine.bytes(in: 1 << 20..<(1 << 20) + StreamingEngine.piece) }
+        while asked.withLock(\.count) < 2 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await engine.bytesReceived == 256 << 10)
+        await engine.cancelAll()
+        #expect(await engine.bytesRequested == 256 << 10 + StreamingEngine.piece)
+        held.signal()
+        _ = await part.result
+    }
+
+    @Test("the report has the median and the most per quality, and counts failures")
     func report() {
         let rows: [ClipPictureCheck.Row] = [
-            .init(isLow: true, bytes: 310_000, seconds: 0.8), .init(isLow: false, bytes: 1_300_000, seconds: 2.0),
-            .init(isLow: true, bytes: 900_000, seconds: 4), .init(isLow: false, bytes: nil, seconds: 30),
-            .init(isLow: true, bytes: 200_000, seconds: 0.5), .init(isLow: false, bytes: 1_500_000, seconds: 2.2)
+            .init(isLow: true, bytes: 310_000, seconds: 0.8), .init(isLow: false, bytes: 1_300_000, seconds: 2.4),
+            .init(isLow: true, bytes: 420_000, seconds: 0.6), .init(isLow: false, bytes: nil, seconds: 30),
+            .init(isLow: true, bytes: 200_000, seconds: 1.1), .init(isLow: false, bytes: 1_500_000, seconds: 1.8)
         ]
-        #expect(ClipPictureCheck.report(rows) == "Low: 3 of 3, middle 0.8 s, 310 KB\nHigh: 2 of 3, middle 2.1 s, 1.4 MB")
+        #expect(ClipPictureCheck.report(rows) == 
+            "Low: 3 of 3, middle 0.8 s, 310 KB, most 1.1 s, 420 KB\nHigh: 2 of 3, middle 2.1 s, 1.4 MB, most 2.4 s, 1.5 MB")
         #expect(ClipPictureCheck.report([rows[3]]) == "Low: 0 of 0\nHigh: 0 of 1")
+        #expect(ClipPictureCheck.report(Array(repeating: .init(isLow: true, bytes: nil, seconds: 30), count: 3)) == "Low: 0 of 3\nHigh: 0 of 0")
     }
 
     @MainActor
-    @Test("measuring is off only for a camera with a battery that isn't on a hub")
+    @Test("measuring is off, with a reason, while clips are searched for and for a sleeping camera that isn't on a hub")
     func measuringWakesNoCamera() {
         let session = CameraSession(
             entry: CameraEntry(displayName: "Porch", host: "192.0.2.1", username: "admin"),
             credentials: CameraCredentials(host: "192.0.2.1", port: 80, username: "admin", password: "x", useHTTPS: false)
         )
-        session.channels = [.init(channel: 0, name: "Porch", online: 1, typeInfo: "Argus 3"), .init(channel: 1, name: "Yard", online: 1, typeInfo: "RLC-810A")]
+        session.channels = [.init(channel: 0, name: "Porch", online: 1, typeInfo: "Argus 3"), .init(channel: 1, name: "Yard", online: 1, typeInfo: "RLC-810A"),
+                            .init(channel: 2, name: "Shed", online: 1, typeInfo: nil, sleep: 1)]
         session.deviceInfo = DeviceInfo(name: "Porch", channelNum: 1)
-        #expect(!ClipPictureCheck.isAllowed(on: session, channel: 0))
-        #expect(ClipPictureCheck.isAllowed(on: session, channel: 1))
+        func whyOff(_ channel: Int, isLoading: Bool = false) -> String? { ClipPictureCheck.whyOff(on: session, channel: channel, isLoading: isLoading) }
+        #expect(whyOff(0)?.contains("battery") == true)
+        #expect(whyOff(2)?.contains("battery") == true)
+        #expect(whyOff(1) == nil)
+        #expect(whyOff(1, isLoading: true)?.contains("Low") == true)
         session.deviceInfo = DeviceInfo(name: "Hub", channelNum: 8)
-        #expect(ClipPictureCheck.isAllowed(on: session, channel: 0))
+        #expect(whyOff(0) == nil)
+        #expect(whyOff(2) == nil)
     }
 }
