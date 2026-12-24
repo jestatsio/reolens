@@ -20,12 +20,11 @@ struct TVTile: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class TVCameraStore {
-    /// `unavailable` is a problem with the iCloud account, `failed` with the
-    /// connection.
-    enum State: Equatable { case loading, noAccount, unavailable, nothingShared, failed, ready }
+    /// `unavailable` and `restricted` are problems with the iCloud account,
+    /// `failed` with the connection.
+    enum State: Equatable { case loading, noAccount, unavailable, restricted, nothingShared, failed, ready }
 
     private(set) var state = State.loading
-    private(set) var isLoading = false
 
     /// Sorted by name. Only cameras that came with their details.
     private var shared: [CameraCredential] = []
@@ -35,6 +34,8 @@ final class TVCameraStore {
     /// Goes up with every load. A load whose number is no longer the latest
     /// drops its answers.
     @ObservationIgnored private var latestLoad = 0
+    /// What the latest load is asking the cameras.
+    @ObservationIgnored private var cameraRequests: Task<Void, Never>?
     /// Someone else may be signed in, so the cameras go before the next fetch.
     @ObservationIgnored private var accountMayDiffer = false
 
@@ -64,9 +65,21 @@ final class TVCameraStore {
     func load() async {
         latestLoad += 1
         let thisLoad = latestLoad
-        isLoading = true
-        defer { if thisLoad == latestLoad { isLoading = false } }
+        // The cameras may belong to an account that has signed out. `clear`
+        // only runs during a load, so this comes before every clearing.
+        cameraRequests?.cancel()
 
+        await loadList(thisLoad)
+
+        // Even without a new list: the requests canceled above still need an
+        // answer, or a hub would stay one tile.
+        guard thisLoad == latestLoad, !Task.isCancelled else { return }
+        let requests = Task { await askCameras(thisLoad) }
+        cameraRequests = requests
+        await withTaskCancellationHandler { await requests.value } onCancel: { requests.cancel() }
+    }
+
+    private func loadList(_ thisLoad: Int) async {
         let account = await accountStatus()
         guard thisLoad == latestLoad else { return }
         switch account {
@@ -74,7 +87,7 @@ final class TVCameraStore {
             clear(.noAccount)
             return
         case .restricted:
-            clear(.unavailable)
+            clear(.restricted)
             return
         case .temporarilyUnavailable:
             // The same account, not ready yet. Apple says to keep its data.
@@ -110,7 +123,9 @@ final class TVCameraStore {
             return
         }
         state = .ready
+    }
 
+    private func askCameras(_ thisLoad: Int) async {
         await withTaskGroup(of: (UUID, [ChannelStatus]).self) { group in
             for credential in shared {
                 group.addTask { [channels] in (credential.cameraID, await channels(credential)) }

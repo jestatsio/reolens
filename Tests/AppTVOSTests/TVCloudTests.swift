@@ -65,17 +65,18 @@ struct TVCloudRetryTests {
         #expect(asked == 1)
     }
 
-    @Test("Leaving the app stops the asking", .timeLimit(.minutes(1)))
-    func canceled() async {
-        let task = Task {
+    @Test("Leaving the app stops the asking", arguments: [0, 1])
+    func canceled(afterRequests: Int) async {
+        let asked = await Task {
             var asked = 0
-            let _: String? = await TVCloud.retrying(pause: .seconds(3600)) {
+            if afterRequests == 0 { withUnsafeCurrentTask { $0?.cancel() } }
+            let _: String? = await TVCloud.retrying(pause: .zero) {
                 asked += 1
+                if asked == afterRequests { withUnsafeCurrentTask { $0?.cancel() } }
                 throw URLError(.cancelled)
             }
             return asked
-        }
-        task.cancel()
-        #expect(await task.value == 1)
+        }.value
+        #expect(asked == afterRequests)
     }
 }

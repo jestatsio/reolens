@@ -44,6 +44,10 @@ public struct TVRootView: View {
 struct TVCameraGridView: View {
     let store: TVCameraStore
 
+    /// Only for a check the user started. The 10 second repeat must not take
+    /// the remote's focus from the only button.
+    @State private var isChecking = false
+
     private let columns = [GridItem(.adaptive(minimum: 340), spacing: 48)]
 
     var body: some View {
@@ -60,6 +64,11 @@ struct TVCameraGridView: View {
             problem(
                 "Can't reach iCloud", icon: "icloud.slash",
                 "iCloud isn't available on this Apple TV right now. Try again in a few minutes."
+            )
+        case .restricted:
+            problem(
+                "Can't reach iCloud", icon: "icloud.slash",
+                "iCloud is restricted on this Apple TV. Check Settings > Profiles and Accounts."
             )
         case .nothingShared:
             problem(
@@ -88,9 +97,13 @@ struct TVCameraGridView: View {
 
     private func problem(_ title: String, icon: String, _ text: String) -> some View {
         TVProblemView(title: title, icon: icon, text: text, button: "Check Again") {
-            Task { await store.load() }
+            isChecking = true
+            Task {
+                await store.load()
+                isChecking = false
+            }
         }
-        .disabled(store.isLoading)
+        .disabled(isChecking)
     }
 }
 
@@ -147,8 +160,13 @@ struct TVLiveFullscreenView: View {
         let credential = store.credential(for: tile.cameraID)
         ZStack {
             Color.black.ignoresSafeArea()
-            if credential == nil, store.state != .loading {
-                ContentUnavailableView("This camera was removed", systemImage: "video.slash")
+            if credential == nil {
+                if store.state == .ready || store.state == .nothingShared {
+                    ContentUnavailableView("This camera was removed", systemImage: "video.slash")
+                } else {
+                    // The list itself is missing, and the grid says why.
+                    TVCameraGridView(store: store)
+                }
             } else if case .failed = player?.state {
                 // The text inside `.failed` lists addresses, so it isn't shown.
                 TVProblemView(

@@ -70,11 +70,11 @@ enum TVCloud {
     /// a single camera until the next load.
     static func retrying<Answer>(pause: Duration = .seconds(2), _ ask: () async throws -> Answer) async -> Answer? {
         var triesLeft = 3
-        while true {
+        // Checked before each try: `CGIClient` signs in even when canceled.
+        while !Task.isCancelled {
             do {
                 return try await ask()
             } catch {
-                guard !Task.isCancelled else { return nil }
                 triesLeft -= 1
                 // Cameras lock an account after a few refused sign-ins.
                 if case ReolinkClientError.loginFailed = error { triesLeft = 0 }
@@ -83,9 +83,10 @@ enum TVCloud {
                     log.warning("Camera didn't list its channels: \(error.localizedDescription, privacy: .public)")
                     return nil
                 }
-                guard (try? await Task.sleep(for: pause)) != nil else { return nil }
+                try? await Task.sleep(for: pause)
             }
         }
+        return nil
     }
 
     @Sendable static func channels(_ credential: CameraCredential) async -> [ChannelStatus] {

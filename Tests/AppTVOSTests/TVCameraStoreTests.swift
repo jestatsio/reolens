@@ -14,6 +14,8 @@ struct TVCameraStoreTests {
         /// Cameras whose records iCloud listed but couldn't send.
         var failed: [UUID] = []
         var channels: [UUID: [ChannelStatus]] = [:]
+        /// How many requests the cameras got.
+        var asked = 0
     }
 
     /// Holds each call until the test answers it, so answers can come late.
@@ -191,11 +193,9 @@ struct TVCameraStoreTests {
         try await icloud.wait(for: 1)
         let newer = Task { await store.load() }
         try await icloud.wait(for: 2)
-        #expect(store.isLoading)
 
         icloud.answer(1, [shared(porch, "Garden")])
         await newer.value
-        #expect(!store.isLoading)
         icloud.answer(0, [shared(porch, "Porch"), shared(hub, "Removed")])
         await older.value
         #expect(store.tiles.map(\.name) == ["Garden"])
@@ -216,6 +216,93 @@ struct TVCameraStoreTests {
         answers.answer(0, [channel(0, "Porch")])
         await older.value
         #expect(store.tiles.map(\.name) == ["Garden"])
+    }
+
+    @Test(
+        "After signing out or changing accounts, the old cameras get no new request",
+        .timeLimit(.minutes(1)), arguments: [CKAccountStatus.noAccount, .available]
+    )
+    func oldCamerasAreLeftAlone(account: CKAccountStatus) async throws {
+        let fake = fake
+        let hub = hub
+        let firstRequest = Held<Void>()
+        fake.shared = .success([shared(hub, "Home Hub")])
+        let store = TVCameraStore(
+            accountStatus: { fake.account },
+            fetch: { (try fake.shared.get(), []) },
+            channels: { credential in
+                guard credential.cameraID == hub else { return [] }
+                return await TVCloud.retrying(pause: .zero) {
+                    fake.asked += 1
+                    if fake.asked == 1 { await firstRequest.call() }
+                    throw URLError(.timedOut)
+                } ?? []
+            }
+        )
+        let older = Task { await store.load() }
+        try await firstRequest.wait(for: 1)
+
+        fake.account = account
+        fake.shared = .success([shared(porch, "Porch")])
+        await store.accountChanged()
+        firstRequest.answer(0, ())
+        await older.value
+        #expect(fake.asked == 1)
+        #expect(store.credential(for: hub) == nil)
+    }
+
+    @Test(
+        "A hub that a newer load interrupted is asked again, even without a new list",
+        .timeLimit(.minutes(1)), arguments: [CKAccountStatus.temporarilyUnavailable, .available]
+    )
+    func interruptedHub(account: CKAccountStatus) async throws {
+        let fake = fake
+        let firstRequest = Held<Void>()
+        let answer = [channel(0, "Garage"), channel(1, "Yard")]
+        fake.shared = .success([shared(hub, "Home Hub")])
+        let store = TVCameraStore(
+            accountStatus: { fake.account },
+            fetch: { (try fake.shared.get(), []) },
+            channels: { _ in
+                fake.asked += 1
+                if fake.asked == 1 { await firstRequest.call() }
+                return answer
+            }
+        )
+        let older = Task { await store.load() }
+        try await firstRequest.wait(for: 1)
+
+        fake.account = account
+        fake.shared = .failure(CKError(.networkUnavailable))
+        await store.load()
+        firstRequest.answer(0, ())
+        await older.value
+        #expect(store.state == .ready)
+        #expect(store.tiles.map(\.name) == ["Garage", "Yard"])
+    }
+
+    @Test("Leaving the app stops the requests to the cameras", .timeLimit(.minutes(1)))
+    func canceledRequests() async throws {
+        let fake = fake
+        let firstRequest = Held<Void>()
+        fake.shared = .success([shared(hub, "Home Hub")])
+        let store = TVCameraStore(
+            accountStatus: { .available },
+            fetch: { (try fake.shared.get(), []) },
+            channels: { _ in
+                await TVCloud.retrying(pause: .zero) {
+                    fake.asked += 1
+                    if fake.asked == 1 { await firstRequest.call() }
+                    throw URLError(.timedOut)
+                } ?? []
+            }
+        )
+        let load = Task { await store.load() }
+        try await firstRequest.wait(for: 1)
+        load.cancel()
+        firstRequest.answer(0, ())
+        await load.value
+        #expect(fake.asked == 1)
     }
 
     @Test("A late answer after signing out doesn't bring cameras back", .timeLimit(.minutes(1)))
@@ -333,7 +420,7 @@ struct TVCameraStoreTests {
 
         fake.account = .restricted
         await store.load()
-        #expect(store.state == .unavailable)
+        #expect(store.state == .restricted)
         #expect(store.credential(for: porch) == nil)
     }
 
