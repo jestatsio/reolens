@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Testing
+import VideoToolbox
 @testable import ReolinkStreaming
 
 /// Writes a tiny clip to the temp folder. The caller deletes it.
@@ -9,22 +10,25 @@ private func makeClip(frames: Int, fps: Int32 = 15) async throws -> URL {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
-        AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false]
+        AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false],
+        // A busy hardware encoder adds keyframes of its own.
+        AVVideoEncoderSpecificationKey: [
+            kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false
+        ]
     ])
-    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-        kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180
-    ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input)
+    // Not from the adaptor's pool, which can go away while it is used.
+    var picture: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &picture)
+    let buffer = try #require(picture)
     // The index goes before the frames, so a test can cut the frames off.
     writer.shouldOptimizeForNetworkUse = true
     writer.add(input)
     #expect(writer.startWriting())
     writer.startSession(atSourceTime: .zero)
     for frame in 0..<frames {
-        var buffer: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(nil, try #require(adaptor.pixelBufferPool), &buffer)
         while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(adaptor.append(try #require(buffer), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps)))
+        #expect(adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps)))
     }
     input.markAsFinished()
     await writer.finishWriting()
@@ -92,6 +96,29 @@ struct LoopingPlayerTests {
         player.start()
         try await end(of: player.task)
         #expect(player.state == .failed("The video file can't be played."))
+    }
+
+    @Test("stop() wins over a file that was just read")
+    func stopWhenTheFileIsRead() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let player = LiveVideoPlayer(looping: clip)
+
+        // The session begins to read, and finishes while this test holds the
+        // main actor. On a slow machine it can already play by then, so try
+        // again.
+        repeat {
+            try Task.checkCancellation()
+            player.stop()
+            player.start()
+            await Task { @MainActor in }.value
+            holdMainActor(milliseconds: 300)
+        } while player.state != .connecting
+        let session = player.task
+        player.stop()
+
+        try await end(of: session)
+        #expect(player.state == .stopped)
     }
 
     @Test("stop() wins over a frame that is already due")

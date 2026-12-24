@@ -117,7 +117,8 @@ public final class LiveVideoPlayer {
         self.init(urls: urls, loop: nil, username: username, password: password, rotationDegrees: rotationDegrees)
     }
 
-    /// Plays a short video file over and over, as if it were a camera.
+    /// Plays a short video file over and over, as if it were a camera. Plays
+    /// until `stop()`. Letting go of the player doesn't end it.
     public convenience init(looping file: URL, rotationDegrees: Int = 0) {
         self.init(urls: [], loop: file, username: "", password: "", rotationDegrees: rotationDegrees)
     }
@@ -195,8 +196,8 @@ public final class LiveVideoPlayer {
         latestPixelBuffer = nil
     }
 
-    /// Needs no watchdog: the whole file is in memory, so no frame can fail to
-    /// arrive.
+    /// Needs no watchdog: the frames are in memory, and a layer that fails is
+    /// handled in `enqueue`.
     private func runLoop(_ url: URL) async {
         do {
             let file = try await LoopingFile.samples(of: url)
