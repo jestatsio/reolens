@@ -302,7 +302,7 @@ let package = Package(
         .testTarget(name: "AppWatchTests", dependencies: ["AppWatch", "ReolinkAPI"], path: "Tests/AppWatchTests"),
         .testTarget(
             name: "AppTVOSTests",
-            dependencies: ["AppTVOS", "ReolinkAPI"],
+            dependencies: ["AppTVOS", "ReolinkAPI", "ReolinkStreaming"],
             path: "Tests/AppTVOSTests"
         )
     ]
