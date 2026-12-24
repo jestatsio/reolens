@@ -21,7 +21,7 @@ public final class AppPreferences {
     /// Storage backend. Injected so tests can use a `UserDefaults`
     /// pinned to a unique suite name per test.
     @ObservationIgnored
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     /// Developer mode. Surfaces diagnostic UI (Raw JSON popovers,
     /// verbose log buttons, etc.) that would otherwise clutter the

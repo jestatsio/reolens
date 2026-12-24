@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI  // for move(fromOffsets:toOffset:)
 import ReolinkAPI
 
 /// Surfaced when a Keychain password write fails — usually a
@@ -238,6 +239,8 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
 public final class CameraStore {
     public var cameras: [CameraEntry] = []
     public var selection: SidebarSelection?
+    public var section: AppSection = .live
+    private let listPersistence: CameraListPersistence
     public var sessions: [CameraEntry.ID: CameraSession] = [:]
     /// 0.5.1 — hub expand/collapse state lives in `HubExpansionStore`
     /// so it persists locally AND syncs across devices via
@@ -306,21 +309,49 @@ public final class CameraStore {
         set { preferences.showCameraNameOnFeed = newValue }
     }
 
-    public init() {
-        let storage = ICloudCameraStorage.shared
-        storage.migrateLegacyLocalIfNeeded()
-        self.preferences = AppPreferences()
+    /// The sidebar's highlighted row. Choosing a section keeps the open camera.
+    public var sidebarItem: SidebarItem? {
+        get { section == .live ? selection.map(SidebarItem.camera) : .section(section) }
+        set {
+            switch newValue {
+            case .section(let new):
+                section = new
+            case .camera(let new):
+                section = .live
+                selection = new
+            case nil:
+                if section == .live { selection = nil }
+            }
+        }
+    }
+
+    /// The iPhone Live tab's path: the open camera, or empty for the list.
+    public var livePath: [SidebarItem] {
+        get { selection.map { [.camera($0)] } ?? [] }
+        set {
+            if case .camera(let last) = newValue.last {
+                selection = last
+            } else {
+                selection = nil
+            }
+        }
+    }
+
+    public init(listPersistence: CameraListPersistence = .shared, preferences: AppPreferences = AppPreferences()) {
+        listPersistence.migrateLegacyIfNeeded()
+        self.listPersistence = listPersistence
+        self.preferences = preferences
         self.keychainStore = CameraKeychainStore()
         // Restore the device-local sidebar order (UUID strings). Filter to
         // valid UUIDs defensively in case anything was corrupted.
-        if let raw = UserDefaults.standard.array(forKey: Self.cameraOrderKey) as? [String] {
+        if let raw = preferences.defaults.array(forKey: Self.cameraOrderKey) as? [String] {
             self.cameraOrder = raw.compactMap(UUID.init(uuidString:))
         }
         load()
         // Watch for remote pushes from a sibling device. When another
         // Mac/iPad/iPhone signs in to the same iCloud account writes
         // `cameras.json`, this fires and we rebuild the in-memory model.
-        storage.observeRemoteChanges { [weak self] in
+        listPersistence.observeRemoteChanges { [weak self] in
             self?.reloadFromStorageIfChanged()
         }
     }
@@ -366,9 +397,16 @@ public final class CameraStore {
         return moved
     }
 
+    /// `List.onMove`: offsets are into `orderedCameras()`.
+    public func moveCameras(fromOffsets source: IndexSet, toOffset target: Int) {
+        var order = orderedCameras().map(\.id)
+        order.move(fromOffsets: source, toOffset: target)
+        cameraOrder = order
+    }
+
     private func persistCameraOrder() {
         let strings = cameraOrder.map { $0.uuidString }
-        UserDefaults.standard.set(strings, forKey: Self.cameraOrderKey)
+        preferences.defaults.set(strings, forKey: Self.cameraOrderKey)
     }
 
     /// One-shot navigation request. Set by `applyPendingIntentFocus()`
@@ -396,6 +434,8 @@ public final class CameraStore {
     /// foreground cycles.
     public func applyPendingIntentFocus() {
         guard let target = AppIntentFocus.consumePending() else { return }
+        // The digest is a sheet, so it opens over the current section.
+        if case .digest = target {} else { section = .live }
         switch target {
         case .liveCamera(let id):
             guard cameras.contains(where: { $0.id == id }) else { return }
@@ -449,6 +489,16 @@ public final class CameraStore {
         cameras.append(entry)
         keychainStore.set(password: password, for: entry.id)
         selection = .device(entry.id)
+        save()
+    }
+
+    /// Rename a camera or hub. An empty name is ignored. Cameras inside a
+    /// hub keep the names the hub gives them.
+    public func rename(_ id: CameraEntry.ID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let i = cameras.firstIndex(where: { $0.id == id }) else { return }
+        cameras[i].displayName = trimmed
+        sessions[id]?.entry.displayName = trimmed
         save()
     }
 
@@ -863,7 +913,7 @@ public final class CameraStore {
     /// helpers are gone; the side effects on `cameras` / `selection`
     /// stay here because they touch CameraStore's observable surface.
     private func load() {
-        guard let entries = CameraListPersistence.shared.load() else { return }
+        guard let entries = listPersistence.load() else { return }
         cameras = entries
         if selection == nil {
             selection = entries.first.map { .device($0.id) }
@@ -871,7 +921,7 @@ public final class CameraStore {
     }
 
     private func save() {
-        CameraListPersistence.shared.save(cameras)
+        listPersistence.save(cameras)
     }
 
     /// Pull the latest JSON from storage and rebuild the in-memory model
@@ -879,9 +929,12 @@ public final class CameraStore {
     /// the iCloud metadata-query handler when another device pushes a
     /// change. Preserves the user's current `selection` so a remote
     /// update doesn't yank the focus away mid-interaction.
-    private func reloadFromStorageIfChanged() {
-        guard CameraListPersistence.shared.hasChanged(comparedTo: cameras),
-              let entries = CameraListPersistence.shared.load() else { return }
+    func reloadFromStorageIfChanged() {
+        guard listPersistence.hasChanged(comparedTo: cameras),
+              let entries = listPersistence.load() else { return }
         cameras = entries
+        for entry in entries {
+            sessions[entry.id]?.entry.displayName = entry.displayName
+        }
     }
 }
