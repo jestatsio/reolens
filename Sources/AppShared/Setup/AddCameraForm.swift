@@ -1,66 +1,52 @@
 import SwiftUI
 import ReolinkAPI
 
-/// The add-camera form on Mac, iPhone and iPad: cameras found on the network
-/// first, then the fields to type or check. Saves through `CameraStore.add`.
-/// `AddCameraView` shows it as a sheet.
+/// The add-camera form on Mac, iPhone and iPad: cameras found on the network to
+/// choose from, an address to type instead, and one user name and password for
+/// all of them. Signs in before it saves. `AddCameraView` shows it as a sheet.
 ///
 /// Platform differences:
-/// - The Mac scans as soon as the form opens. iPhone and iPad wait for a tap,
-///   because the first scan brings up the system's Local Network question
-///   (AGENTS.md §3).
+/// - The Mac scans as soon as the form opens. iPhone and iPad wait for a tap the
+///   very first time, because that scan brings up the system's Local Network
+///   question (AGENTS.md §3).
 /// - Only iPhone and iPad have address and number keyboards.
-/// - Only the Mac shows the address as the empty name field's prompt, because
-///   only it has a separate label beside the field.
 ///
-/// The password is handed to the store and nowhere else. Nothing here logs.
+/// The password goes to the camera and the store, and nowhere else. Nothing here
+/// logs.
 struct AddCameraForm: View {
+    @Bindable var model: AddCameras
     @Binding var draft: CameraEntryDraft
-    /// The new camera is saved.
-    let onAdded: (CameraEntry.ID) -> Void
+    /// All that the person chose is saved. Gets every new camera.
+    let onAdded: ([CameraEntry.ID]) -> Void
 
     @Environment(CameraStore.self) private var store
 
     @State private var password = ""
     @State private var fieldErrors: [CameraEntryDraft.Field: String] = [:]
     @FocusState private var focusedField: CameraEntryDraft.Field?
+    @State private var showsAdvanced = false
 
-    /// Bumped to start a scan. 0 means the user hasn't asked for one.
-    #if os(macOS)
-    @State private var scanRequest = 1
-    #else
+    /// Bumped to start a scan. 0 means that nobody asked for one yet.
     @State private var scanRequest = 0
-    #endif
-    /// `nil` until a scan has finished.
-    @State private var devices: [DiscoveredDevice]?
-    @State private var isScanning = false
-    @State private var progress: Double = 0
-    @State private var subnet = ""
-    @State private var permissionDenied = false
-    @State private var saveFailed = false
+    /// Bumped to sign in.
+    @State private var addRequest = 0
+
+    private var targets: [AddCameras.Target] { model.targets(typed: draft, in: store.cameras) }
 
     private var canAdd: Bool {
-        !draft.host.trimmingCharacters(in: .whitespaces).isEmpty
+        !targets.isEmpty && !model.isSigningIn && !password.isEmpty
             && !draft.username.trimmingCharacters(in: .whitespaces).isEmpty
-            && !password.isEmpty
-    }
-
-    /// The found camera whose address is in the form, if any.
-    private var pickedDevice: DiscoveredDevice? {
-        devices?.first { $0.host == draft.host }
     }
 
     var body: some View {
         Form {
-            scanSection
-            deviceSection
-            credentialsSection
-            Section("Stream") {
-                Picker("Preferred codec", selection: $draft.preferredCodec) {
-                    Text("H.264").tag(VideoCodec.h264)
-                    Text("H.265 (4K / 8MP)").tag(VideoCodec.h265)
-                }
+            Group {
+                scanSection
+                addressSection
+                signInSection
             }
+            .disabled(model.isSigningIn)
+            anywaySection
             Section {
                 Text("Passwords are stored on this device's Keychain. Your camera list and grid layout sync across devices via iCloud; passwords do not leave the device they were entered on unless you turn on sharing in Settings.")
                     .font(.footnote)
@@ -70,44 +56,51 @@ struct AddCameraForm: View {
         .formStyle(.grouped)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Add", action: submit)
+                Button(targets.count > 1 ? "Add \(targets.count) Cameras" : "Add Camera") { addRequest += 1 }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canAdd)
             }
         }
-        // Tied to the form, so closing it cancels a running scan.
+        // Both are tied to the form, so closing it stops them.
         .task(id: scanRequest) {
-            if scanRequest > 0 { await runScan() }
+            if scanRequest > 0 {
+                await model.scan(store.preferences)
+            } else if AddCameras.scansAtOnce(store.preferences) {
+                scanRequest = 1
+            }
         }
-        .cameraListSaveAlert(isPresented: $saveFailed)
+        .task(id: addRequest) {
+            if addRequest > 0 { await add() }
+        }
+        .cameraListSaveAlert(isPresented: $model.saveFailed)
     }
 
-    // MARK: - Scan
+    // MARK: - Cameras on the network
 
     private var scanSection: some View {
         Section {
-            if permissionDenied {
+            if model.isDenied {
                 Label("Local Network access denied", systemImage: "lock.shield")
                 Text("Reolens needs Local Network permission to discover cameras. Open Settings → Privacy & Security → Local Network → Reolens to allow it.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            ForEach(devices ?? []) { device in
-                deviceRow(device)
+            ForEach(model.scan.devices) { device in
+                FoundCameraRow(
+                    device: device,
+                    saved: AddCameras.saved(device.host, in: store.cameras),
+                    isChosen: model.chosen.contains(device.host),
+                    attempt: model.attempts[.found(device.host)]
+                ) { model.toggle(device.host) }
             }
-            if isScanning {
-                ProgressView(value: progress) {
-                    Text("Searching the local network")
-                } currentValueLabel: {
-                    Text(subnet.isEmpty ? "Detecting subnet…" : "Scanning \(subnet).1 – \(subnet).254")
+            if model.isScanning {
+                ProgressView(value: model.scan.tried) {
+                    Text("Looking for cameras…")
                 }
-                Text("Cameras typically appear within 3 seconds.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             } else {
-                if devices?.isEmpty == true {
+                if model.hasScanned, model.scan.devices.isEmpty, !model.isDenied {
                     Label("No cameras found", systemImage: "antenna.radiowaves.left.and.right.slash")
-                    Text("Reolens couldn't find any Reolink devices on this network. If your camera is on a different VLAN or only reachable by hostname, enter its address below. Also check that Reolens is allowed under Local Network in the Privacy & Security settings.")
+                    Text("Reolens couldn't find any Reolink devices on this network. If your camera is on another network, type its address below. Also check that Reolens is allowed under Local Network in the Privacy & Security settings.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -115,7 +108,7 @@ struct AddCameraForm: View {
                     scanRequest += 1
                 } label: {
                     if scanRequest == 0 {
-                        Label("Scan local network for cameras", systemImage: "antenna.radiowaves.left.and.right")
+                        Label("Look for Cameras", systemImage: "antenna.radiowaves.left.and.right")
                     } else {
                         Label("Scan Again", systemImage: "arrow.clockwise")
                     }
@@ -124,90 +117,16 @@ struct AddCameraForm: View {
         } header: {
             Text("Cameras on Your Network")
         } footer: {
-            if !isScanning, !permissionDenied, !subnet.isEmpty {
-                Text("Scanned \(subnet).1 – \(subnet).254")
-            } else if scanRequest == 0 {
-                Text("Reolens looks for cameras on your Wi-Fi network using Bonjour and a one-time HTTP scan. You'll be asked for Local Network permission the first time.")
+            if scanRequest == 0 {
+                Text("The first time, the system asks if Reolens may find devices on your local network. Choose Allow. Without it, Reolens can't reach your cameras, even if you type an address.")
             }
         }
     }
 
-    private func deviceRow(_ device: DiscoveredDevice) -> some View {
-        let isPicked = device.host == draft.host
-        let isUnnamed = device.displayName == device.host
-        return Button {
-            draft.apply(device)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: iconName(for: device.kindHint))
-                    .font(.title3)
-                    .foregroundStyle(.tint)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(device.displayName)
-                        .font(isUnnamed ? .body.monospacedDigit() : .body)
-                    HStack(spacing: 6) {
-                        if !isUnnamed {
-                            Text(device.host).monospacedDigit()
-                            Text("·").accessibilityHidden(true)
-                        }
-                        Text(device.kindHint)
-                        if !device.confirmedReolink {
-                            Text("·").accessibilityHidden(true)
-                            Text("HTTP only").foregroundStyle(.orange)
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if isPicked {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isPicked ? .isSelected : [])
-    }
+    // MARK: - A typed address
 
-    private func iconName(for kindHint: String) -> String {
-        let lower = kindHint.lowercased()
-        if lower.contains("hub") { return "house.fill" }
-        if lower.contains("nvr") { return "rectangle.stack.fill" }
-        return "video.fill"
-    }
-
-    private func runScan() async {
-        isScanning = true
-        progress = 0
-        permissionDenied = false
-        subnet = CameraDiscovery.primarySubnetPrefix() ?? ""
-        let outcome = await CameraDiscovery.shared.scanWithPermissionGate(progress: { p in
-            Task { @MainActor in progress = p }
-        })
-        switch outcome {
-        case .permissionDenied:
-            permissionDenied = true
-            devices = nil
-        case .success(let found):
-            devices = found
-        }
-        isScanning = false
-    }
-
-    // MARK: - Fields
-
-    private var deviceSection: some View {
-        Section("Device") {
-            TextField("Display name (optional)", text: $draft.displayName, prompt: namePrompt)
-                .textContentType(.name)
-                #if os(iOS)
-                .textInputAutocapitalization(.words)
-                #endif
+    private var addressSection: some View {
+        Section {
             TextField("Host or IP", text: $draft.host)
                 #if os(iOS)
                 .keyboardType(.URL)
@@ -215,34 +134,44 @@ struct AddCameraForm: View {
                 .autocorrectionDisabled()
                 #endif
                 .focused($focusedField, equals: .host)
-                .onChange(of: draft.host) { fieldErrors[.host] = nil }
-            inlineError(.host)
-            TextField("Port", text: $draft.port)
-                #if os(iOS)
-                .keyboardType(.numberPad)
-                #endif
-                .focused($focusedField, equals: .port)
-                .onChange(of: draft.port) {
-                    fieldErrors[.port] = nil
+                .onChange(of: draft.host) {
                     fieldErrors[.host] = nil
+                    model.typedChanged()
                 }
-            inlineError(.port)
-            Toggle("Use HTTPS", isOn: $draft.useHTTPS)
+            inlineError(.host)
+            if let attempt = model.attempts[.typed] { AttemptLine(attempt: attempt) }
+            TextField("Display name (optional)", text: $draft.displayName)
+                .textContentType(.name)
+                #if os(iOS)
+                .textInputAutocapitalization(.words)
+                #endif
+            DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
+                TextField("Port", text: $draft.port)
+                    #if os(iOS)
+                    .keyboardType(.numberPad)
+                    #endif
+                    .focused($focusedField, equals: .port)
+                    .onChange(of: draft.port) {
+                        fieldErrors[.port] = nil
+                        fieldErrors[.host] = nil
+                        model.typedChanged()
+                    }
+                inlineError(.port)
+                Toggle("Use HTTPS", isOn: $draft.useHTTPS)
+                Picker("Preferred codec", selection: $draft.preferredCodec) {
+                    Text("H.264").tag(VideoCodec.h264)
+                    Text("H.265 (4K / 8MP)").tag(VideoCodec.h265)
+                }
+            }
+        } header: {
+            Text("Or Type an Address")
         }
     }
 
-    /// The Mac shows the label beside the field, so the empty field can show the
-    /// name it will get. iPhone and iPad need the label as the placeholder.
-    private var namePrompt: Text? {
-        #if os(macOS)
-        draft.host.isEmpty ? nil : Text(draft.host)
-        #else
-        nil
-        #endif
-    }
+    // MARK: - Signing in
 
-    private var credentialsSection: some View {
-        Section(pickedDevice.map { "Sign in to \($0.displayName)" } ?? "Credentials") {
+    private var signInSection: some View {
+        Section {
             TextField("Username", text: $draft.username)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -255,6 +184,33 @@ struct AddCameraForm: View {
                 }
             inlineError(.username)
             SecureField("Password", text: $password)
+        } header: {
+            Text("Sign In")
+        } footer: {
+            if targets.count > 1 {
+                Text("Reolens uses this for all \(targets.count) cameras. Add cameras with another password separately.")
+            }
+        }
+    }
+
+    /// For a camera that is switched off, or that only another network reaches.
+    @ViewBuilder
+    private var anywaySection: some View {
+        let count = model.unreachable(typed: draft, in: store.cameras).count
+        if count > 0, !model.isSigningIn {
+            Section {
+                Button("Add Anyway") {
+                    var fields = draft
+                    let outcome = model.addAnyway(typed: &fields, password: password, to: store)
+                    draft = fields
+                    show(outcome)
+                }
+                .disabled(password.isEmpty)
+            } footer: {
+                Text(count == 1
+                    ? "Saves the camera that Reolens couldn't sign in to. Reolens keeps trying to connect to it."
+                    : "Saves the \(count) cameras that Reolens couldn't sign in to. Reolens keeps trying to connect to them.")
+            }
         }
     }
 
@@ -267,18 +223,114 @@ struct AddCameraForm: View {
         }
     }
 
-    private func submit() {
-        switch draft.validate(existing: store.cameras) {
+    private func add() async {
+        var fields = draft
+        let before = model.added.count
+        guard let outcome = await model.add(typed: &fields, password: password, to: store) else { return }
+        draft = fields
+        show(outcome)
+        if outcome == .someLeft {
+            let new = model.added.count - before, left = targets.count
+            let text = "\(new == 1 ? "1 camera" : "\(new) cameras") added. \(left == 1 ? "1 camera" : "\(left) cameras") not added."
+            AccessibilityNotification.Announcement(text).post()
+        }
+    }
+
+    private func show(_ outcome: AddCameras.Outcome) {
+        switch outcome {
         case .invalid(let errors):
             fieldErrors = errors
+            if errors[.port] != nil { showsAdvanced = true }
             // Scrolls to it: the found cameras can push the fields off screen.
             focusedField = [.host, .port, .username].first { errors[$0] != nil }
-        case .valid(let entry):
-            guard store.add(entry, password: password) else {
-                saveFailed = true
-                return
+        case .someLeft: break
+        case .allAdded: onAdded(model.added)
+        }
+    }
+}
+
+/// A camera from the scan. A tap chooses it, or not anymore.
+private struct FoundCameraRow: View {
+    let device: DiscoveredDevice
+    /// Set if it is in the list already. Then it can't be chosen.
+    let saved: CameraEntry?
+    let isChosen: Bool
+    let attempt: AddCameras.Attempt?
+    let toggle: () -> Void
+
+    private var name: String? { saved?.displayName ?? device.name }
+
+    var body: some View {
+        if saved == nil {
+            Button(action: toggle) { content }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+        } else {
+            content.accessibilityElement(children: .combine)
+        }
+    }
+
+    private var content: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(minWidth: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name ?? device.host)
+                Text(name == nil ? device.kindHint : "\(device.kindHint) · \(device.host)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if device.isHub {
+                    Text("Its cameras come with it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let attempt { AttemptLine(attempt: attempt) }
             }
-            onAdded(entry.id)
+            Spacer(minLength: 0)
+            if saved != nil {
+                Text("Added")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(.rect)
+    }
+
+    private var icon: String {
+        switch device.kindHint {
+        case "Hub": "house.fill"
+        case "NVR": "rectangle.stack.fill"
+        default: "video.fill"
+        }
+    }
+}
+
+/// What happened when Reolens signed in to the camera.
+private struct AttemptLine: View {
+    let attempt: AddCameras.Attempt
+
+    var body: some View {
+        switch attempt {
+        case .signingIn:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+                Text("Signing in…")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .failed(let reason):
+            Label(reason.shortText, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
         }
     }
 }

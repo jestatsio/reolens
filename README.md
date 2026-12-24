@@ -85,9 +85,10 @@ Requires Xcode 26 + Swift 6.2.
 
 1. **Launch Reolens.** It asks for Local Network permission (to reach your
    cameras) and Notification permission (for motion alerts).
-2. **Click + in the sidebar** to add a camera. Enter its IP (or hostname),
-   username, and password — the rest is auto-detected, including cameras
-   that ship with their web API turned off.
+2. **Click + in the sidebar** to add cameras. Reolens lists the Reolink
+   devices on your network by name. Choose yours and enter their password, or
+   type an address. The rest is auto-detected, including cameras that ship
+   with their web API turned off.
 3. **Pick a camera** to view it, and use the toolbar layout picker to switch
    between adaptive / spotlight / 2×2 → 4×4 grids.
 

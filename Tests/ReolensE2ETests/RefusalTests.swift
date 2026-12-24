@@ -747,7 +747,7 @@ private final class OneCamera: HubCameraHosting {
 }
 
 /// A camera's Baichuan side: accepts the first logins, then refuses the password.
-private actor BaichuanLogins {
+actor BaichuanLogins {
     private var accepted: Int
     private var answers: Bool
     private(set) var count = 0

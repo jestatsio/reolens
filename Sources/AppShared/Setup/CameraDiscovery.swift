@@ -6,37 +6,28 @@ import ReolinkBaichuan
 
 private let log = Logger(subsystem: "com.reolens.app", category: "discovery")
 
-/// A Reolink-shaped device found during a LAN scan. We try Bonjour/mDNS
-/// first (most Reolink devices advertise as `Reolink-<model>-<serial>._http._tcp`
-/// — giving us a real product name for free), and fall back to an HTTP
-/// /24 sweep that's at least sure to find any HTTP-reachable Reolink even
-/// when Bonjour is unavailable.
+/// A Reolink device found by a scan.
 public struct DiscoveredDevice: Identifiable, Hashable, Sendable {
-    public let id = UUID()
+    public var id: String { host }
     public let host: String
-    public let port: Int
-    /// Human-friendly device label — the Bonjour service name when
-    /// available (e.g. `"Reolink Home Hub Pro"`, `"Reolink Argus 4 Pro"`),
-    /// otherwise the model code parsed from any unauth HTTP response.
-    public let displayName: String
-    /// Best-effort device-type bucket: `"Hub"`, `"NVR"`, `"Camera"` for
-    /// picking the right sidebar icon.
-    public let kindHint: String
-    /// True when at least one signal (Bonjour service-name match OR HTTP
-    /// CGI-shaped JSON envelope) confirms this is a Reolink device.
-    public let confirmedReolink: Bool
-    /// Which control plane answered the probe — `.http`/`.https` for the CGI
-    /// API, or `.baichuan` when only the port-9000 protocol responded (newer
-    /// firmware ships the web API off). Drives how the session connects.
-    /// GitHub #76.
-    public let controlTransport: ControlTransport
+    /// Of the web API, or 9000 for a camera that has it turned off.
+    public var port: Int
+    /// The camera's own name, or else the one it announces with Bonjour.
+    public var name: String?
+    /// `"Hub"`, `"NVR"`, `"Camera"`, or `"Reolink"` if the type isn't known.
+    public var kindHint: String
+    /// What answered. `.baichuan` is only the protocol on port 9000, which newer
+    /// firmware leaves on when it turns the web API off (GitHub #76). nil if the
+    /// device only told its name.
+    public var controlTransport: ControlTransport?
+
+    /// It brings other cameras along.
+    var isHub: Bool { kindHint == "Hub" || kindHint == "NVR" }
 }
 
-/// Scans the local /24 subnet for Reolink HTTP endpoints by sending a
-/// `GET /cgi-bin/api.cgi?cmd=GetDevInfo` request to each candidate IP in
-/// parallel. The scanner short-circuits on the first byte of any non-empty
-/// response and aggressively times out (1.5 s) so a full sweep finishes in
-/// well under 10 seconds on a typical home network.
+/// Looks for Reolink devices on this device's network, 192.168.1.1 to .254 for
+/// example. Each address gets a request without a login on the ports of the web
+/// API and of the Baichuan protocol, and is asked for its name.
 public actor CameraDiscovery {
     public static let shared = CameraDiscovery()
 
@@ -83,125 +74,32 @@ public actor CameraDiscovery {
         return config
     }
 
-    /// Discover Reolink-looking devices on the Mac's primary IPv4 /24.
-    /// Runs Bonjour/mDNS browse and an HTTP /24 sweep concurrently and
-    /// merges the results — Bonjour gives us the user-friendly device name
-    /// (whatever the owner set during setup — typically "Home Hub Pro",
-    /// "Driveway", etc.) while the HTTP sweep catches devices that
-    /// don't advertise. Returns the deduped list in increasing-IP order.
+    /// Reports the devices as they are found. Returns false if Reolens isn't
+    /// allowed on the local network.
     ///
-    /// 0.5.0: checks the Local Network permission state up front on
-    /// iOS / iPadOS. If the user has explicitly denied, returns
-    /// `ScanResult.permissionDenied` so the UI can surface a
-    /// "Settings → Privacy → Local Network" hint instead of an
-    /// empty list. Pending prompts proceed optimistically — the
-    /// first probe triggers the system dialog.
-    public enum ScanOutcome: Sendable {
-        case success([DiscoveredDevice])
-        case permissionDenied
-    }
-
-    public func scanWithPermissionGate(progress: (@Sendable (Double) -> Void)? = nil) async -> ScanOutcome {
-        // 0.5.0 fix — generous timeout. The original 0.5 s was shorter
-        // than the iOS Local Network permission prompt's appearance
-        // delay, so the gate returned `.pending` before the user had a
-        // chance to see (let alone tap) the system dialog. With the
-        // continuation-leak in `ProbeBox` fixed, a longer wait now
-        // actually resolves to `.granted` or `.denied` once the user
-        // answers. macOS short-circuits inside `check(...)` and is
-        // unaffected.
-        let permission = await LocalNetworkPermission.check(timeoutSeconds: 8.0)
-        if permission == .denied {
-            return .permissionDenied
-        }
-        let results = await scan(progress: progress)
-        return .success(results)
-    }
-
-    public func scan(progress: (@Sendable (Double) -> Void)? = nil) async -> [DiscoveredDevice] {
+    /// The first scan on a device brings up the system's question about that.
+    /// `isFirst` waits for the answer: whatever is sent before it is lost.
+    @MainActor
+    public func scan(isFirst: Bool, report: @MainActor (CameraScan.Progress) -> Void) async -> Bool {
+        guard await LocalNetworkPermission.check(timeoutSeconds: 8) != .denied else { return false }
+        guard !Task.isCancelled else { return true }
         guard let subnet = Self.primarySubnetPrefix() else {
             log.warning("Couldn't determine a usable /24 subnet — discovery skipped")
-            return []
+            return true
         }
-        // Subnet, addresses and device names identify the user's LAN, so
-        // discovery logs none of them (AGENTS.md §11).
+        // Addresses and names identify the user's network, so nothing here logs
+        // them (AGENTS.md §11).
         log.info("Discovery scanning the local /24")
-
-        // 0.5.0 fix — run Bonjour FIRST, then the HTTP sweep. The
-        // original code raced them concurrently, which broke iOS
-        // discovery on the first launch: the URLSession TCP probes
-        // would fire 32-at-a-time into local-IP space *before* the
-        // user had answered the Local Network prompt. Every probe
-        // failed in ~1.5 s and the scan returned an empty list even
-        // when the user later tapped "Allow". Running Bonjour to
-        // completion first guarantees the prompt has been resolved
-        // (or denied) by the time we start hitting IPs, and adds
-        // only ~3 s wall-clock to the scan.
-        let nameByHost = await Self.bonjourIndex(duration: 3.0)
-        var httpResults = await httpSweepScan(subnet: subnet, progress: progress)
-
-        // Enrich each HTTP-probed Reolink with the matching Bonjour name.
-        for i in httpResults.indices {
-            if let advertisedName = nameByHost[httpResults[i].host] {
-                let pretty = BonjourCollector.prettyName(from: advertisedName)
-                httpResults[i] = DiscoveredDevice(
-                    host: httpResults[i].host,
-                    port: httpResults[i].port,
-                    displayName: pretty,
-                    kindHint: BonjourCollector.kindHint(from: advertisedName),
-                    confirmedReolink: httpResults[i].confirmedReolink,
-                    controlTransport: httpResults[i].controlTransport
-                )
-            }
-        }
-
-        log.info("Discovery found \(httpResults.count) device(s)")
-        return httpResults.sorted { a, b in
-            (Self.ipNumeric(a.host) ?? 0) < (Self.ipNumeric(b.host) ?? 0)
-        }
-    }
-
-    private func httpSweepScan(subnet: String, progress: (@Sendable (Double) -> Void)?) async -> [DiscoveredDevice] {
-        let candidates = (1...254).map { "\(subnet).\($0)" }
-        let total = candidates.count
-        var completed = 0
-        var results: [DiscoveredDevice] = []
-
-        // 0.5.0 Theme E — throttled task group. Adding all 254 probes
-        // up-front would saturate iOS's network stack and starve
-        // Bonjour. Instead we keep `concurrentProbeLimit` in flight
-        // at any moment and feed new ones as old ones drain.
-        let limit = Self.concurrentProbeLimit
-        await withTaskGroup(of: (Int, DiscoveredDevice?).self) { group in
-            var nextIndex = 0
-            // Prime the pipeline with up to `limit` probes.
-            while nextIndex < min(limit, candidates.count) {
-                let ip = candidates[nextIndex]
-                let captured = nextIndex
-                group.addTask { [session, tlsTolerantSession] in
-                    (captured, await Self.probe(ip: ip, httpSession: session, tlsSession: tlsTolerantSession))
-                }
-                nextIndex += 1
-            }
-            // For each completion, queue the next probe (if any).
-            while let (_, found) = await group.next() {
-                completed += 1
-                progress?(Double(completed) / Double(total))
-                if let found {
-                    results.append(found)
-                }
-                if Task.isCancelled { break }
-                if nextIndex < candidates.count {
-                    let ip = candidates[nextIndex]
-                    let captured = nextIndex
-                    group.addTask { [session, tlsTolerantSession] in
-                        (captured, await Self.probe(ip: ip, httpSession: session, tlsSession: tlsTolerantSession))
-                    }
-                    nextIndex += 1
-                }
-            }
-        }
-        return results
+        await CameraScan(
+            hosts: (1...254).map { "\(subnet).\($0)" },
+            probe: { [session, tlsTolerantSession] in
+                await Self.probe(ip: $0, httpSession: session, tlsSession: tlsTolerantSession)
+            },
+            bonjourNames: { await Self.bonjourIndex(duration: 3) },
+            names: CameraNameLookup()
+        ).run(bonjourFirst: isFirst, report: report)
+        log.info("Discovery finished")
+        return true
     }
 
     /// Probe one IP for a Reolink control plane. Hits HTTP:80, HTTPS:443, and
@@ -209,9 +107,7 @@ public actor CameraDiscovery {
     /// newer firmware (3.1.0.x, e.g. CX410) disables the HTTP/HTTPS CGI API and
     /// answers *only* on Baichuan, so a web-only sweep misses them entirely
     /// (GitHub #76). Racing the three keeps per-IP latency at one timeout
-    /// rather than tripling it. `resolveDiscovery` picks the winner: a
-    /// confirmed CGI endpoint first, then a confirmed Baichuan port, then any
-    /// bare web response.
+    /// rather than tripling it. `resolveDiscovery` picks the winner.
     private static func probe(
         ip: String,
         httpSession: URLSession,
@@ -224,34 +120,20 @@ public actor CameraDiscovery {
         return resolveDiscovery(host: ip, webHits: webHits, baichuanConfirmed: await baichuan)
     }
 
-    /// Pick the device a set of per-IP probe results describes, in
-    /// descending order of capability/confidence. Pure + `nonisolated` so the
-    /// precedence (confirmed CGI > confirmed Baichuan > bare web 200) is
-    /// unit-pinned without a live network. GitHub #76.
+    /// The web API can do more than Baichuan, so it wins. GitHub #76.
     nonisolated static func resolveDiscovery(
         host: String,
         webHits: [DiscoveredDevice],
         baichuanConfirmed: Bool
     ) -> DiscoveredDevice? {
-        // 1. A confirmed-Reolink CGI endpoint is the most capable path.
-        if let confirmed = webHits.first(where: { $0.confirmedReolink }) {
-            return confirmed
-        }
-        // 2. A confirmed Baichuan port (9000) is a stronger Reolink signal
-        //    than an unconfirmed bare-200 web hit, and the only path for
-        //    web-API-off firmware.
-        if baichuanConfirmed {
-            return DiscoveredDevice(
-                host: host,
-                port: Int(BcConstants.defaultPort),
-                displayName: host,
-                kindHint: "Reolink",
-                confirmedReolink: true,
-                controlTransport: .baichuan
-            )
-        }
-        // 3. Fall back to any web response (legacy behavior).
-        return webHits.first
+        if let web = webHits.first { return web }
+        guard baichuanConfirmed else { return nil }
+        return DiscoveredDevice(
+            host: host,
+            port: Int(BcConstants.defaultPort),
+            kindHint: "Reolink",
+            controlTransport: .baichuan
+        )
     }
 
     /// Single-endpoint probe: GET the Reolink CGI on `scheme://host:port`
@@ -279,25 +161,16 @@ public actor CameraDiscovery {
 
         do {
             let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else { return nil }
             let body = String(data: data, encoding: .utf8) ?? ""
             // Look for Reolink's CGI envelope shape. Even an auth-failed reply
             // includes `"cmd":"GetDevInfo"` and `"rspCode"` — that's enough.
-            let isReolinkJSON = body.contains("\"cmd\"") && body.contains("rspCode")
-            if isReolinkJSON || http.statusCode == 200 {
-                let kind = Self.parseKindHint(body: body, headers: http.allHeaderFields)
-                // Without auth, the probe can't get a marketing name.
-                // Use the host until Bonjour merges in something prettier.
-                return DiscoveredDevice(
-                    host: host,
-                    port: port,
-                    displayName: host,
-                    kindHint: kind,
-                    confirmedReolink: isReolinkJSON,
-                    controlTransport: scheme == "https" ? .https : .http
-                )
-            }
-            return nil
+            guard response is HTTPURLResponse, body.contains("\"cmd\""), body.contains("rspCode") else { return nil }
+            return DiscoveredDevice(
+                host: host,
+                port: port,
+                kindHint: Self.parseKindHint(body: body),
+                controlTransport: scheme == "https" ? .https : .http
+            )
         } catch {
             return nil
         }
@@ -369,11 +242,11 @@ public actor CameraDiscovery {
 
     /// Best-effort device-type label. Reolink's unauth JSON sometimes leaks
     /// the `type` field; otherwise we fall back to a generic bucket.
-    private static func parseKindHint(body: String, headers: [AnyHashable: Any]) -> String {
+    private static func parseKindHint(body: String) -> String {
         if let range = body.range(of: "\"type\":\"") {
             let after = body[range.upperBound...]
             if let endQuote = after.firstIndex(of: "\"") {
-                return String(after[..<endQuote])
+                return BonjourCollector.kindHint(from: String(after[..<endQuote]))
             }
         }
         return "Reolink"
@@ -524,8 +397,6 @@ package final class BonjourCollector: @unchecked Sendable {
 }
 
 // MARK: - Local IP helpers (CameraDiscovery static)
-// `AddCameraView` calls primarySubnetPrefix() to show which subnet is
-// being scanned.
 public extension CameraDiscovery {
 
     /// Find the /24 prefix of the device's primary LAN interface — e.g.
@@ -658,7 +529,7 @@ extension CameraDiscovery {
         return result
     }
 
-    private static func ipNumeric(_ ip: String) -> UInt32? {
+    static func ipNumeric(_ ip: String) -> UInt32? {
         let parts = ip.split(separator: ".").compactMap { UInt32($0) }
         guard parts.count == 4 else { return nil }
         return (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]

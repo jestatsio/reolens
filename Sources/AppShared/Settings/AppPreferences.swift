@@ -76,6 +76,12 @@ public final class AppPreferences {
         }
     }
 
+    /// This device has looked for cameras before, so the system's question about
+    /// the local network is answered. Device-local, like the answer.
+    public var hasScannedNetwork: Bool {
+        didSet { defaults.set(hasScannedNetwork, forKey: Self.hasScannedNetworkKey) }
+    }
+
     /// 0.7.0 — "Run this Mac as a Reolens Hub" opt-in. When on, this
     /// Mac connects every camera and publishes motion events to the
     /// user's private CloudKit database even with no window open, so it
@@ -139,6 +145,7 @@ public final class AppPreferences {
             .flatMap(RecordingQuality.init(rawValue:))) ?? .low
         self.lastViewedCameraID = defaults.string(forKey: Self.lastViewedCameraKey)
             .flatMap(UUID.init(uuidString:))
+        self.hasScannedNetwork = defaults.bool(forKey: Self.hasScannedNetworkKey)
         self.runAsHub = defaults.bool(forKey: Self.runAsHubKey)
         self.runLocalAPI = defaults.bool(forKey: Self.runLocalAPIKey)
         let storedPort = defaults.integer(forKey: Self.localAPIPortKey)
@@ -156,6 +163,7 @@ public final class AppPreferences {
     static let developerModeKey = "com.reolens.developerMode"
     static let showCameraNameKey = "com.reolens.showCameraNameOnFeed"
     static let defaultRecordingQualityKey = "com.reolens.defaultRecordingQuality"
+    static let hasScannedNetworkKey = "com.reolens.hasScannedNetwork"
     static let lastViewedCameraKey = "com.reolens.lastViewedCameraID"
     /// Public so the macOS Settings "Run as Hub" toggle can bind to it
     /// via `@AppStorage` (mirrors `MotionEventRelaySettings.publisherEnabledKey`).

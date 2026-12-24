@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The add-camera sheet on Mac, iPhone and iPad: `AddCameraForm` with a title
-/// and a Cancel button.
+/// and a button to leave.
 ///
 /// Platform differences:
 /// - Only iPhone and iPad have an inline title.
@@ -9,19 +9,21 @@ import SwiftUI
 public struct AddCameraView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = CameraEntryDraft(displayName: "", host: "", port: "80", username: "admin")
+    @State private var model = AddCameras()
 
     public init() {}
 
     public var body: some View {
         NavigationStack {
-            AddCameraForm(draft: $draft) { _ in dismiss() }
+            AddCameraForm(model: model, draft: $draft) { _ in dismiss() }
                 .navigationTitle("Add Camera")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        // Some cameras can be saved while others still need a password.
+                        Button(model.added.isEmpty ? "Cancel" : "Done") { dismiss() }
                     }
                 }
         }

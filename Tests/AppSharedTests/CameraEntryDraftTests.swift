@@ -99,70 +99,37 @@ struct CameraEntryDraftTests {
         #expect(!message.contains("@"))
     }
 
-    private func device(_ host: String, port: Int, name: String, _ transport: ControlTransport) -> DiscoveredDevice {
-        DiscoveredDevice(
-            host: host, port: port, displayName: name, kindHint: "Camera",
-            confirmedReolink: true, controlTransport: transport
+    private func found(_ host: String = "10.0.0.5", port: Int = 80, name: String? = nil, _ transport: ControlTransport?) -> CameraEntryDraft {
+        CameraEntryDraft(
+            DiscoveredDevice(host: host, port: port, name: name, kindHint: "Camera", controlTransport: transport),
+            username: "admin"
         )
     }
 
-    @Test("picking a found camera fills the form and follows a second pick")
-    func appliesDevice() {
-        var form = draft(host: "", port: "80", name: "")
-        form.apply(device("10.0.0.5", port: 8000, name: "Argus", .http))
-        #expect(form.host == "10.0.0.5")
-        #expect(form.port == "8000")
-        #expect(form.displayName == "Argus")
-        #expect(form.controlTransport == .http)
-
-        form.apply(device("10.0.0.6", port: 9000, name: "Hub", .baichuan))
-        #expect(form.displayName == "Hub")
-        #expect(form.port == "80")
-        #expect(form.controlTransport == .baichuan)
+    @Test("a found camera keeps its name, address and connection type", arguments: [
+        // 9000 isn't a port of the web API.
+        (8000, ControlTransport.http, 8000, false), (443, .https, 443, true), (9000, .baichuan, 80, false), (80, nil, 80, false),
+    ] as [(Int, ControlTransport?, Int, Bool)])
+    func foundCamera(port: Int, transport: ControlTransport?, savedPort: Int, useHTTPS: Bool) {
+        guard case .valid(let entry) = found(port: port, name: "Argus", transport).validate(existing: []) else {
+            Issue.record("expected valid")
+            return
+        }
+        #expect(entry.host == "10.0.0.5" && entry.port == savedPort && entry.useHTTPS == useHTTPS)
+        #expect(entry.displayName == "Argus")
+        #expect(entry.controlTransport == transport)
     }
 
-    @Test("picking a found camera keeps a name the user typed")
-    func keepsTypedName() {
-        var form = draft(host: "", name: "Front Door")
-        form.apply(device("10.0.0.5", port: 80, name: "Argus", .http))
-        #expect(form.displayName == "Front Door")
-    }
-
-    @Test("a found camera with no name leaves the name field empty")
-    func unnamedDeviceLeavesNameEmpty() {
-        var form = draft(host: "", name: "")
-        form.apply(device("10.0.0.5", port: 80, name: "Argus", .http))
-        form.apply(device("10.0.0.6", port: 80, name: "10.0.0.6", .http))
-        #expect(form.displayName.isEmpty)
-    }
-
-    @Test("editing the address drops the picked camera's connection type")
-    func editingHostClearsTransport() {
-        var form = draft(host: "")
-        form.apply(device("10.0.0.5", port: 9000, name: "Argus", .baichuan))
-        form.host = "10.0.0.5"
-        #expect(form.controlTransport == .baichuan)
-        form.host = "10.0.0.50"
-        #expect(form.controlTransport == nil)
+    @Test("a found camera with no name gets its address")
+    func unnamedDevice() {
+        guard case .valid(let entry) = found(.http).validate(existing: []) else { Issue.record("expected valid"); return }
+        #expect(entry.displayName == "10.0.0.5")
     }
 
     @Test("a found camera that is already in the list is refused")
     func foundDuplicateRejected() {
         let existing = [CameraEntry(displayName: "Existing", host: "10.0.0.5", port: 8000, username: "admin")]
-        var form = draft(host: "")
-        form.apply(device("10.0.0.5", port: 8000, name: "Argus", .http))
-        #expect(errors(form.validate(existing: existing))?[.host] != nil)
-    }
-
-    @Test("HTTPS follows the scan, on and off again", arguments: [ControlTransport.http, .baichuan])
-    func httpsFollowsScan(next: ControlTransport) {
-        var form = draft(host: "")
-        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
-        #expect(form.port == "443")
-        #expect(form.useHTTPS)
-
-        form.apply(device("10.0.0.6", port: 80, name: "Hub", next))
-        #expect(!form.useHTTPS)
+        #expect(errors(found(port: 8000, .http).validate(existing: existing))?[.host] != nil)
     }
 
     @Test(
@@ -174,9 +141,7 @@ struct CameraEntryDraftTests {
             displayName: "Existing", host: "10.0.0.5", port: 80,
             username: "admin", controlTransport: saved
         )]
-        var form = draft(host: "")
-        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
-        #expect(errors(form.validate(existing: existing))?[.host] != nil)
+        #expect(errors(found(port: 443, .https).validate(existing: existing))?[.host] != nil)
     }
 
     @Test("typed ports 80 and 443 are different cameras")
