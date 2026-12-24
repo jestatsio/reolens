@@ -270,7 +270,7 @@ struct FullDownloadTests {
 }
 
 /// Answers requests on this Mac's loopback address. Without an answer it never does.
-private struct LoopbackCamera {
+struct LoopbackCamera {
     /// Gets the range that was asked for. A status can bring a header line along.
     typealias Answer = @Sendable (_ range: ClosedRange<Int>?) -> (status: String, body: Data)
 

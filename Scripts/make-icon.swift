@@ -8,17 +8,17 @@
 //
 // Output: Resources/icon-master.png
 //
-// Design: dark teal-to-indigo squircle backdrop with a centered "lens / eye"
-// glyph (camera-aperture ring + cyan iris + dark pupil + specular highlight).
-// Flat, modern, scales cleanly to 16 px.
+// Design: blue-to-navy squircle backdrop with a centered camera lens: a white
+// barrel, dark glass, and a cyan lens with a lighter reflection. Four filled
+// shapes, so it stays clear at 16 px.
 
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// With four arguments it draws one piece at any size, for the Apple TV and
-// Watch icons (see build-tv-watch-icons.sh):
+// With four arguments it draws one piece at any size, for the iPhone, iPad,
+// Apple TV and Watch icons (see build-ios-icons.sh, build-tv-watch-icons.sh):
 //
 //     swift Scripts/make-icon.swift <width> <height> <back|lens|flat> <output.png>
 
@@ -81,7 +81,7 @@ ctx.fill(CGRect(x: 0, y: 0, width: WIDTH, height: HEIGHT))
 // MARK: - Background squircle (gradient-filled)
 
 if piece != "lens" {
-    // Apple TV and Watch cut the corners themselves.
+    // iOS, tvOS and watchOS cut the corners themselves.
     let inset = piece == "master" ? SIZE * 0.045 : 0
     let bgRect = CGRect(x: inset, y: inset, width: WIDTH - 2 * inset, height: HEIGHT - 2 * inset)
     let bgRadius = piece == "master" ? SIZE * 0.225 : 0  // matches macOS Big Sur+ squircle curvature
@@ -91,8 +91,8 @@ if piece != "lens" {
     ctx.addPath(bgPath)
     ctx.clip()
 
-    let topColor = color(0.16, 0.34, 0.55)   // slate blue
-    let bottomColor = color(0.07, 0.13, 0.24) // deep indigo
+    let topColor = color(0.137, 0.361, 0.525)   // blue
+    let bottomColor = color(0.051, 0.125, 0.220) // navy
     let gradient = CGGradient(
         colorsSpace: space,
         colors: [topColor, bottomColor] as CFArray,
@@ -107,49 +107,35 @@ if piece != "lens" {
     ctx.restoreGState()
 }
 
-// MARK: - Lens body
+// MARK: - Lens
 
 if piece != "back" {
-    let cx = WIDTH / 2
-    let cy = HEIGHT / 2
-    let outerR = SIZE * 0.30
-    let ringW = SIZE * 0.045
+    let center = CGPoint(x: WIDTH / 2, y: HEIGHT / 2)
 
-    ctx.saveGState()
-    ctx.setStrokeColor(color(0.95, 0.97, 1.0, 0.95))
-    ctx.setLineWidth(ringW)
-    ctx.beginPath()
-    ctx.addArc(center: CGPoint(x: cx, y: cy), radius: outerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.strokePath()
-    ctx.restoreGState()
+    func disc(at point: CGPoint, radius: CGFloat) -> CGRect {
+        CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)
+    }
 
-    // Iris (cyan disc)
-    let irisR = outerR * 0.62
-    ctx.saveGState()
-    ctx.setFillColor(color(0.10, 0.65, 0.85))
-    ctx.beginPath()
-    ctx.addArc(center: CGPoint(x: cx, y: cy), radius: irisR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.fillPath()
-    ctx.restoreGState()
+    // Barrel
+    ctx.setFillColor(color(0.929, 0.957, 0.980))
+    ctx.fillEllipse(in: disc(at: center, radius: SIZE * 0.328))
 
-    // Pupil
-    let pupilR = irisR * 0.45
-    ctx.saveGState()
-    ctx.setFillColor(color(0.05, 0.08, 0.16))
-    ctx.beginPath()
-    ctx.addArc(center: CGPoint(x: cx, y: cy), radius: pupilR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.fillPath()
-    ctx.restoreGState()
+    // Glass
+    ctx.setFillColor(color(0.055, 0.141, 0.251))
+    ctx.fillEllipse(in: disc(at: center, radius: SIZE * 0.248))
 
-    // Specular highlight
-    let hiR = pupilR * 0.42
-    let hx = cx - pupilR * 0.35
-    let hy = cy + pupilR * 0.35
+    // Lens
+    let lens = disc(at: center, radius: SIZE * 0.180)
+    ctx.setFillColor(color(0.075, 0.608, 0.788))
+    ctx.fillEllipse(in: lens)
+
+    // Reflection: a disc up and to the left, cut off at the lens edge.
+    let shift = SIZE * 0.080
     ctx.saveGState()
-    ctx.setFillColor(color(1.0, 1.0, 1.0, 0.92))
-    ctx.beginPath()
-    ctx.addArc(center: CGPoint(x: hx, y: hy), radius: hiR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.fillPath()
+    ctx.addEllipse(in: lens)
+    ctx.clip()
+    ctx.setFillColor(color(0.498, 0.859, 0.961))
+    ctx.fillEllipse(in: disc(at: CGPoint(x: center.x - shift, y: center.y + shift), radius: SIZE * 0.172))
     ctx.restoreGState()
 }
 
