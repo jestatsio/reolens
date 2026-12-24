@@ -41,6 +41,12 @@ public enum LivePlayerState: Sendable, Equatable {
     public var isPasswordRefused: Bool {
         [RTSPError.authenticationFailed, .closedAtLogin].contains { self == .failed($0.description) }
     }
+
+    /// The camera fell silent when it got the login. That says nothing about
+    /// the password, but here too only a person may try again.
+    public var isLoginUnanswered: Bool {
+        self == .failed(RTSPError.unansweredLogin.description)
+    }
 }
 
 /// Unchecked-Sendable wrapper for a `CVPixelBuffer` reference being
@@ -268,14 +274,19 @@ public final class LiveVideoPlayer {
                 removePicture()
                 log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 var error = error as? RTSPError ?? .interrupted(error)
-                // The camera has taken the password, so the close has another cause.
-                if signedIn, case .closedAtLogin = error { error = .interrupted(error) }
+                // The camera has taken the password, so this has another cause.
+                switch error {
+                case .closedAtLogin where signedIn: error = .interrupted(error)
+                case .unansweredLogin where signedIn: error = .connectionFailed(error)
+                default: break
+                }
                 var isLast = index == urls.count - 1
                 switch (error, reason) {
                 // It worked a moment ago, so it may come back.
                 case (.connectionFailed, _) where hadPicture: reason = error
                 // The other addresses have the same host, port and password.
-                case (.connectionFailed, _), (.authenticationFailed, _), (.closedAtLogin, _), (.unsupportedLogin, _):
+                case (.connectionFailed, _), (.authenticationFailed, _), (.closedAtLogin, _), (.unansweredLogin, _),
+                     (.unsupportedLogin, _):
                     reason = error
                     isLast = true
                 // Models differ, so an unknown address says the least.

@@ -152,6 +152,8 @@ struct TVCameraCard: View {
 /// What the live view shows for a player's state.
 enum TVLiveStatus: Hashable {
     case connecting, playing, refused, failed
+    /// Failed too, but starting over would send the login again.
+    case unanswered
 
     /// `details` is the camera's `connection`, and `refused` the one a camera
     /// last refused. Without a player, a refused password stays refused.
@@ -159,17 +161,15 @@ enum TVLiveStatus: Hashable {
         switch state {
         case nil where refused != nil && refused == details: self = .refused
         case .playing: self = .playing
-        case .failed(let text):
-            // The player gives only a text, with the error of every address
-            // it tried. So ask the errors for their own words.
-            let refusals: [RTSPError] = [.authenticationFailed, .status(401)]
-            self = refusals.contains { text.contains($0.description) } ? .refused : .failed
+        case let state? where state.isPasswordRefused: self = .refused
+        case let state? where state.isLoginUnanswered: self = .unanswered
+        case .failed: self = .failed
         default: self = .connecting
         }
     }
 
-    /// Starts over 10 seconds after a failure. Never after a refused password:
-    /// cameras lock an account after a few.
+    /// Starts over 10 seconds after a failure. Never after a refused password
+    /// or a login without an answer: cameras lock an account after a few.
     @MainActor
     func startOver(
         inFront: Bool,
@@ -216,7 +216,7 @@ struct TVLiveFullscreenView: View {
                     "The camera refuses the password", icon: "lock",
                     "Correct it in Reolens on your iPhone or Mac. The picture starts here by itself."
                 )
-            } else if status == .failed {
+            } else if status == .failed || status == .unanswered {
                 // The text inside `.failed` is technical, so it isn't shown.
                 problem(
                     "Can't reach this camera", icon: "video.slash",
@@ -268,8 +268,7 @@ struct TVLiveFullscreenView: View {
         .onChange(of: status) {
             if status == .refused { refused = details }
         }
-        // The player says "playing" before it has a picture.
-        .onChange(of: status == .playing && player?.naturalSize != nil) { _, hasPicture in
+        .onChange(of: status == .playing) { _, hasPicture in
             setIdleTimerDisabled(hasPicture)
         }
         .task(id: [starts, status, scenePhase] as [AnyHashable]) {
@@ -315,6 +314,7 @@ struct TVLiveFullscreenView: View {
         let newPlayer = LiveVideoPlayer(urls: urls, username: camera.username, password: credential.password)
         // The whole picture, also of a doorbell or a camera with two lenses.
         newPlayer.displayLayer.videoGravity = .resizeAspect
+        newPlayer.keepsSnapshots = false
         newPlayer.start()
         player = newPlayer
         refused = nil

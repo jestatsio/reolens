@@ -17,6 +17,8 @@ public enum RTSPError: Error, CustomStringConvertible, CustomNSError {
     /// The camera closed the connection when it got the login. That can be its
     /// way to refuse a password, but a full hub does it too.
     case closedAtLogin
+    /// The camera fell silent when it got the login. It may have counted it.
+    case unansweredLogin
     /// The camera wants a login, but offers no kind that the app can do.
     case unsupportedLogin
     case status(Int)
@@ -33,6 +35,7 @@ public enum RTSPError: Error, CustomStringConvertible, CustomNSError {
         case .interrupted: "The connection to the camera broke off."
         case .authenticationFailed: "Authentication failed"
         case .closedAtLogin: "The camera closed the connection while signing in."
+        case .unansweredLogin: "The camera didn't answer while signing in."
         case .unsupportedLogin: "The camera asks for a kind of sign-in that this app doesn't support."
         case .status(404): "The camera doesn't offer this video stream."
         case .status(let code): "The camera reported a problem (error \(code))."
@@ -60,6 +63,7 @@ public enum RTSPError: Error, CustomStringConvertible, CustomNSError {
         case .cancelled: 7
         case .closedAtLogin: 8
         case .unsupportedLogin: 9
+        case .unansweredLogin: 10
         }
     }
 
@@ -599,9 +603,8 @@ public actor RTSPClient {
             case NWError.posix(.ECONNRESET):
                 throw RTSPError.closedAtLogin
             case POSIXError.ETIMEDOUT:
-                // The camera may have counted the login.
                 loginRefused = true
-                throw RTSPError.connectionFailed(cause)
+                throw RTSPError.unansweredLogin
             default:
                 throw RTSPError.interrupted(cause)
             }

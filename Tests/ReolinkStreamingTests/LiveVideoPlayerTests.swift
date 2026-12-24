@@ -367,12 +367,31 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["1", "2", "3", "4", "5", "6"])
 
         player.start()
-        #expect(try await failure(of: player) == Self.noAnswerText)
+        #expect(try await failure(of: player) == "The camera didn't answer while signing in.")
+        #expect(player.state.isLoginUnanswered)
         #expect(!player.state.isPasswordRefused)
         await player.task?.value
         #expect(camera.logins == ["DESCRIBE"])
         #expect(!camera.saw("TEARDOWN", on: 1))
         #expect(camera.connectionCount == 1)
+    }
+
+    /// Takes the client's eight seconds.
+    @Test("Once the camera has accepted the password, its silence is an ordinary one")
+    func silentAtLaterLogin() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS" { return .ok }
+            if request.login == nil { return .status(FakeCamera.challenge()) }
+            if request.connection == 2 { return .wait }
+            return request.method == "SETUP" ? .status("404 Not Found") : .ok
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2", "3"])
+
+        player.start()
+        #expect(try await failure(of: player) == Self.noAnswerText)
+        #expect(!player.state.isLoginUnanswered)
+        #expect(camera.connectionCount == 2)
     }
 
     @Test("A 403 after the camera has accepted the password is about this stream")

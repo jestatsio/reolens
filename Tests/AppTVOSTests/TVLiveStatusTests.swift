@@ -1,20 +1,24 @@
 import Foundation
 import ReolinkStreaming
+import Synchronization
 import Testing
 @testable import AppTVOS
 
 @Suite("Apple TV live view")
 @MainActor
 struct TVLiveStatusTests {
-    /// A real player against a camera in this process, so new words for a
-    /// refused password in `ReolinkStreaming` break this test.
+    private nonisolated static let challenge = "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"r\", nonce=\"n\""
+
+    /// A real player against a camera in this process, so this test breaks if
+    /// `ReolinkStreaming` no longer tells a refused password from the rest.
     @Test(
         "A refused password isn't shown as a camera that can't be reached", .timeLimit(.minutes(1)),
         arguments: [
-            (["401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"r\", nonce=\"n\""], TVLiveStatus.refused),
-            (["401 Unauthorized"], .refused),
-            (["401 Unauthorized", "404 Not Found"], .refused),
-            (["404 Not Found", "401 Unauthorized"], .refused),
+            ([challenge], TVLiveStatus.refused),
+            ([challenge, "404 Not Found"], .refused),
+            (["404 Not Found", challenge], .refused),
+            // Asks for no login that the app can do, so it never gets one.
+            (["401 Unauthorized"], .failed),
             (["404 Not Found"], .failed)
         ]
     )
@@ -34,9 +38,40 @@ struct TVLiveStatusTests {
         #expect(TVLiveStatus(player.state) == expected)
     }
 
+    /// Either can be a camera's way to refuse a password. The silent one takes
+    /// the player's eight seconds.
+    @Test("A camera that closes or is silent at the login gets one, however long the TV waits", .timeLimit(.minutes(1)), arguments: [
+        (nil, TVLiveStatus.refused), ("", .unanswered)
+    ] as [(String?, TVLiveStatus)])
+    func loginsInAMinute(answer: String?, expected: TVLiveStatus) async throws {
+        let logins = Mutex(0)
+        let (listener, port) = try await localCamera { request in
+            guard request.contains("Authorization: ") else { return "RTSP/1.0 \(Self.challenge)\r\n\r\n" }
+            logins.withLock { $0 += 1 }
+            return answer
+        }
+        defer { listener.cancel() }
+        let urls = ["main", "sub"].compactMap { URL(string: "rtsp://127.0.0.1:\(port)/\($0)") }
+
+        var status = TVLiveStatus.connecting
+        var waited = Duration.zero
+        var startsOver = true
+        while startsOver, waited < .seconds(60) {
+            let player = LiveVideoPlayer(urls: urls, username: "admin", password: "wrong")
+            player.start()
+            while TVLiveStatus(player.state) == .connecting { try await Task.sleep(for: .milliseconds(2)) }
+            status = TVLiveStatus(player.state)
+            player.stop()
+            startsOver = false
+            await status.startOver(inFront: true, sleep: { waited += $0 }) { startsOver = true }
+        }
+        #expect(status == expected)
+        #expect(logins.withLock { $0 } == 1)
+    }
+
     @Test("Only a failure starts over, after 10 seconds and with the app in front", arguments: [
         (TVLiveStatus.failed, true, 1), (.failed, false, 0),
-        (.refused, true, 0), (.connecting, true, 0), (.playing, true, 0)
+        (.refused, true, 0), (.unanswered, true, 0), (.connecting, true, 0), (.playing, true, 0)
     ])
     func startsOver(status: TVLiveStatus, inFront: Bool, times: Int) async {
         var waits: [Duration] = []

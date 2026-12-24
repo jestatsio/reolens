@@ -45,6 +45,7 @@ struct LiveTileRulesTests {
         (RTSPError.authenticationFailed.description, .connected, "Check password"),
         // A full hub does this too.
         (RTSPError.closedAtLogin.description, .connected, "Live unavailable"),
+        (RTSPError.unansweredLogin.description, .connected, "Live unavailable"),
         (RTSPError.unsupportedLogin.description, .connected, "Live unavailable"),
     ])
     func failureTitle(message: String, stage: ConnectionStage, expected: String) {
