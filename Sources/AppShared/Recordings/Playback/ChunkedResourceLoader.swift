@@ -46,7 +46,7 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
     /// completion / total size if needed.
     public let engine: StreamingEngine
 
-    public init(upstreamURL: URL, camera: UUID) {
+    public init(upstreamURL: URL, camera: UUID, keepsClip: Bool = true) {
         self.upstreamURL = upstreamURL
         // Use a stable host derived from the camera and the upstream URL's
         // `source=` query item so two different clips never collide on the
@@ -60,7 +60,7 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
         components.path = "/clip.mp4"
         // safe: components are all valid characters
         self.placeholderURL = components.url!
-        self.engine = StreamingEngine(upstreamURL: upstreamURL, camera: camera)
+        self.engine = StreamingEngine(upstreamURL: upstreamURL, camera: camera, keepsClip: keepsClip)
         super.init()
     }
 
@@ -139,8 +139,14 @@ private extension String {
 /// peeks for the engine's progress UI.
 public actor StreamingEngine {
 
+    /// How much is loaded per request. AVPlayer often asks for everything to the
+    /// end, and gives up if the first of it takes too long.
+    static let piece: Int64 = 512 * 1024
+
     public let upstreamURL: URL
     private let camera: UUID
+    /// Without it a complete clip stays in the scratch file, and `isComplete` stays false.
+    let keepsClip: Bool
 
     /// Total file size from the upstream. Nil until the first probe
     /// resolves. Reolink returns 206 with `Content-Range: bytes
@@ -172,10 +178,17 @@ public actor StreamingEngine {
     /// `AVURLAsset` or to the export router.
     public private(set) var completedFileURL: URL?
 
-    /// True when a contentInformationRequest is needed but we've
+    /// Whether loading a piece failed, for example because the login token
+    /// ran out, and no other has been asked for since.
+    private(set) var hasFailed = false
+
+    /// After `cancelAll()`. A request that comes late must not make a new file.
+    private var isClosed = false
+
+    /// Set when a contentInformationRequest is needed but we've
     /// already issued the probe — avoids re-probing on every
     /// AVPlayer ask.
-    private var probeStarted: Bool = false
+    private var probeTask: Task<Void, Never>?
     /// Continuations to fulfill once the probe lands. Awaiting these
     /// means callers block until `totalBytes` is set.
     private var probeWaiters: [CheckedContinuation<Int64, any Error>] = []
@@ -201,9 +214,10 @@ public actor StreamingEngine {
         return URLSession(configuration: config)
     }()
 
-    public init(upstreamURL: URL, camera: UUID) {
+    public init(upstreamURL: URL, camera: UUID, keepsClip: Bool = true) {
         self.upstreamURL = upstreamURL
         self.camera = camera
+        self.keepsClip = keepsClip
     }
 
     // MARK: - Public entry points
@@ -213,29 +227,32 @@ public actor StreamingEngine {
     /// delegate. Honors both contentInformationRequest (file size
     /// metadata) and dataRequest (byte range fetch).
     public func handle(request: AVAssetResourceLoadingRequest) async {
-        // Cache-hit fast path: if the upstream URL already has a
-        // completed file in the recordings cache (from a prior
-        // session or a parallel `RecordingDownloader`), serve that
-        // and skip the network entirely.
-        if !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL, camera: camera) {
-            let size = (try? FileManager.default.attributesOfItem(atPath: cached.path)[.size] as? Int64) ?? 0
-            if size > 0 {
-                totalBytes = size
-                bytesReceived = size
-                coverage = [0..<size]
-                scratchURL = cached
-                completedFileURL = cached
-                isComplete = true
-                fulfillProbeWaiters(.success(size))
-            }
-        }
-
+        useStoredClip()
         let id = ObjectIdentifier(request)
         let task = Task { [weak self] in
             await self?.serve(request: request)
             await self?.removeInFlight(id)
         }
         inFlight[id] = task
+    }
+
+    /// Cache-hit fast path: if the upstream URL already has a
+    /// completed file in the recordings cache (from a prior
+    /// session or a parallel `RecordingDownloader`), serve that
+    /// and skip the network entirely.
+    func useStoredClip() {
+        guard !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL, camera: camera) else { return }
+        let size = (try? FileManager.default.attributesOfItem(atPath: cached.path)[.size] as? Int64) ?? 0
+        if size > 0 {
+            if let scratchURL { try? FileManager.default.removeItem(at: scratchURL) }
+            totalBytes = size
+            bytesReceived = size
+            coverage = [0..<size]
+            scratchURL = cached
+            completedFileURL = cached
+            isComplete = true
+            fulfillProbeWaiters(.success(size))
+        }
     }
 
     public func cancel(request: AVAssetResourceLoadingRequest) {
@@ -245,6 +262,8 @@ public actor StreamingEngine {
     }
 
     public func cancelAll() {
+        isClosed = true
+        probeTask?.cancel()
         for task in inFlight.values { task.cancel() }
         inFlight.removeAll()
         fulfillProbeWaiters(.failure(CancellationError()))
@@ -263,9 +282,9 @@ public actor StreamingEngine {
     /// first dataRequest arrives.
     public func awaitTotalSize() async throws -> Int64 {
         if let totalBytes { return totalBytes }
-        if !probeStarted {
-            probeStarted = true
-            Task { [weak self] in await self?.probe() }
+        if isClosed { throw CancellationError() }
+        if probeTask == nil {
+            probeTask = Task { [weak self] in await self?.probe() }
         }
         return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Int64, any Error>) in
             probeWaiters.append(c)
@@ -334,13 +353,11 @@ public actor StreamingEngine {
                 } else {
                     endExclusive = min(total, start + Int64(dataReq.requestedLength))
                 }
-                if start >= endExclusive {
-                    request.finishLoading()
-                    return
+                for offset in stride(from: start, to: endExclusive, by: Int(Self.piece)) {
+                    let bytes = try await bytes(in: offset..<min(offset + Self.piece, endExclusive))
+                    if Task.isCancelled { return }
+                    dataReq.respond(with: bytes)
                 }
-                let bytes = try await bytes(in: start..<endExclusive)
-                if Task.isCancelled { return }
-                dataReq.respond(with: bytes)
             }
 
             if !Task.isCancelled {
@@ -351,6 +368,8 @@ public actor StreamingEngine {
             // call after a didCancel.
             return
         } catch {
+            // A canceled request ends here too, with an error of its own.
+            if !Task.isCancelled { hasFailed = true }
             log.warning("Loader request failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             request.finishLoading(with: error)
         }
@@ -377,6 +396,7 @@ public actor StreamingEngine {
     /// known.
     private func ensureScratch() async throws {
         if scratchURL != nil { return }
+        if isClosed { throw CancellationError() }
         guard let total = totalBytes else {
             // We only get here from `fetch` after the probe response
             // populates `totalBytes`. If it's still nil, the upstream
@@ -400,6 +420,7 @@ public actor StreamingEngine {
     /// callers that need them inline (the probe path).
     @discardableResult
     private func fetch(range: Range<Int64>, isProbe: Bool) async throws -> Data {
+        hasFailed = false
         var req = URLRequest(url: upstreamURL)
         // RFC 7233: Range header uses inclusive end.
         req.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
@@ -407,6 +428,8 @@ public actor StreamingEngine {
 
         let (data, response) = try await session.data(for: req)
         try Task.checkCancellation()
+        // A clip that was stored meanwhile stays as it is.
+        if isComplete { return data }
 
         guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
@@ -559,7 +582,7 @@ public actor StreamingEngine {
     /// layout (path + naming) so the parallel-Range downloader and
     /// the streaming loader share state.
     private func completePromotion() {
-        guard let scratchURL,
+        guard keepsClip, let scratchURL,
               let cached = RecordingDownloader.promoteToCache(tempURL: scratchURL, downloadURL: upstreamURL, camera: camera)
         else { return }
         completedFileURL = cached

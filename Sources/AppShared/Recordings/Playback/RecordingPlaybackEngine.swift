@@ -58,6 +58,9 @@ public final class RecordingPlaybackEngine {
     // MARK: - Inputs
 
     public let recording: PlayableRecording
+    private let startsAt: TimeInterval
+    private let playsAtOnce: Bool
+    private let keepsClip: Bool
 
     // MARK: - Private
 
@@ -75,8 +78,14 @@ public final class RecordingPlaybackEngine {
     /// while a streaming variant is active.
     private var loaderPollTask: Task<Void, Never>?
 
-    public init(recording: PlayableRecording) {
+    /// `startsAt` is in seconds from the start of the file. With `playsAtOnce: false` the
+    /// player waits, paused, on its first picture. With `keepsClip: false` `stop()`
+    /// deletes what was loaded, and nothing is added to the clip cache.
+    public init(recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true) {
         self.recording = recording
+        self.startsAt = startsAt
+        self.playsAtOnce = playsAtOnce
+        self.keepsClip = keepsClip
     }
 
     // MARK: - Lifecycle
@@ -86,7 +95,7 @@ public final class RecordingPlaybackEngine {
     /// variant (useful for an explicit "Retry" button).
     public func start() {
         currentQuality = recording.initialQuality
-        load(quality: currentQuality, resumingFrom: nil)
+        load(quality: currentQuality, resumingFrom: startsAt)
     }
 
     /// Tear down playback and cancel any in-flight downloads.
@@ -135,7 +144,7 @@ public final class RecordingPlaybackEngine {
                 bytesReceived = size
                 isFullyCached = true
             }
-            player.play()
+            if playsAtOnce { player.play() }
             return
         }
 
@@ -152,13 +161,13 @@ public final class RecordingPlaybackEngine {
                 bytesReceived = size
                 isFullyCached = true
             }
-            player.play()
+            if playsAtOnce { player.play() }
             return
         }
 
         // Streaming path: install the resource loader against a
         // `reolens-stream://` placeholder URL.
-        let loader = ChunkedResourceLoader(upstreamURL: variant.url, camera: recording.cameraID)
+        let loader = ChunkedResourceLoader(upstreamURL: variant.url, camera: recording.cameraID, keepsClip: keepsClip)
         self.loader = loader
         let asset = AVURLAsset(url: loader.placeholderURL)
         asset.resourceLoader.setDelegate(loader, queue: .main)
@@ -167,7 +176,7 @@ public final class RecordingPlaybackEngine {
         self.player = player
         observe(item: item, player: player, resumingFrom: resumingFrom)
         beginLoaderPolling()
-        player.play()
+        if playsAtOnce { player.play() }
     }
 
     /// Wire AVPlayer item observations so the engine's UI state
@@ -179,12 +188,14 @@ public final class RecordingPlaybackEngine {
             Task { @MainActor in
                 switch item.status {
                 case .readyToPlay:
-                    if case .loading = self.status { self.status = .ready }
                     if let t = resumingFrom, t > 0.5 {
+                        // Up to one key frame early, never late.
                         await player.seek(to: CMTime(seconds: t, preferredTimescale: 600),
                                           toleranceBefore: .positiveInfinity,
-                                          toleranceAfter: .positiveInfinity)
+                                          toleranceAfter: .zero)
                     }
+                    // During the jump, another variant may have started to load.
+                    if self.player === player, case .loading = self.status { self.status = .ready }
                 case .failed:
                     let msg = item.error.map(ConnectFailureMessage.safeText) ?? "Playback failed"
                     self.status = .failed(msg)
@@ -207,6 +218,7 @@ public final class RecordingPlaybackEngine {
     private func beginLoaderPolling() {
         loaderPollTask?.cancel()
         loaderPollTask = Task { [weak self] in
+            var stuck = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 guard let loader = await self.loader else { return }
@@ -219,6 +231,14 @@ public final class RecordingPlaybackEngine {
                     if complete && !self.isFullyCached { self.isFullyCached = true }
                 }
                 if complete { return }
+                // Once a clip plays, AVPlayer doesn't report a piece that failed to load.
+                // It waits, and may ask again. After 2 seconds of that, it's an error.
+                let hasFailed = await loader.engine.hasFailed
+                if self.player?.timeControlStatus != .waitingToPlayAtSpecifiedRate { stuck = 0 } else if hasFailed { stuck += 1 }
+                if stuck == 8, self.player?.currentItem?.status != .failed, !Task.isCancelled {
+                    self.teardown()
+                    self.status = .failed("This recording stopped loading. Close it and open it again.")
+                }
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
