@@ -51,7 +51,7 @@ extensions, and the Live Activity extension.
 Package.swift            — SwiftPM manifest (libs + macOS executable + tests)
 App/                     — macOS SwiftUI executable
   ReolensApp.swift       — @main, About panel, Check-for-Updates menu
-  Views/                 — sidebar, grid, detail, PTZ, settings, scrubber,
+  Views/                 — sidebar, grid, detail, PTZ, settings,
                            bookmarks, schedule editors, About
 AppiOS/                  — iOS / iPadOS Xcode project (xcodegen-managed)
   Sources/               — RootView, iPadSplitShell, iPhoneTabShell,
