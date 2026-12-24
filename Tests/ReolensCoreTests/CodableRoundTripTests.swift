@@ -96,6 +96,7 @@ struct CodableRoundTripTests {
     @Test("Words are whole: case, accents, punctuation and a final s don't matter, pieces of words don't count", arguments: [
         ("tree", "Car parked on street", false), ("red truck", "Truck covered in snow", false), ("car", "Cardboard on a porch", false),
         ("dogs", "Dog lying on a couch", true), ("dog", "Dogs lying on a couch", true),
+        ("dog's", "Dog lying on a couch", true), ("s", "Dog's bed by a door", false), ("12", "Person outside unit 12", true),
         ("cafe", "Person outside a CAF\u{C9}", true), ("caf\u{E9}", "Person outside a cafe\u{301}", true), ("Caf\u{E9}", "Person outside a cafe", true),
         ("door.", "Person standing by a door", true), ("\"by a door\"", "Person standing by a door", true), ("a+door", "Person standing by a door", true),
         ("vehicles", "Truck by a tree", true),

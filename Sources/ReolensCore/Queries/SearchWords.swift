@@ -11,6 +11,7 @@ public enum SearchWords {
 
     /// The same words without a final "s", so "dogs" finds "dog" and "dog" finds "dogs".
     public static func set(_ text: String) -> Set<String> {
-        Set(split(text).map { $0.hasSuffix("s") ? String($0.dropLast()) : $0 })
+        // An "s" alone, as in "dog's", would leave an empty word that no text has.
+        Set(split(text).map { $0.hasSuffix("s") ? String($0.dropLast()) : $0 }).subtracting([""])
     }
 }
