@@ -33,8 +33,7 @@ public extension View {
     }
 
     /// Apply Liquid Glass to a card-shaped surface (settings rows,
-    /// sheet sections, the trust-changed alert, AddCameraSheet's
-    /// container).
+    /// sheet sections, the trust-changed alert).
     func reolensGlassCard() -> some View {
         self.glassEffect(.regular, in: .rect(cornerRadius: ReolensGlass.cardRadius))
     }

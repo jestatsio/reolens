@@ -49,7 +49,7 @@ AppiOS/
 │   │   ├── SingleChannelView.swift # full-screen single-camera view
 │   │   ├── LiveTileView.swift, CameraGridView.swift,
 │   │   ├── RecordingsView.swift, ChannelDetailContent.swift,
-│   │   ├── PTZControlView.swift, AddCameraView.swift, SettingsView.swift
+│   │   ├── PTZControlView.swift, SettingsView.swift
 │   │   └── …
 │   └── LiveActivities/             # 0.5.0
 │       └── MotionEventActivityController.swift
