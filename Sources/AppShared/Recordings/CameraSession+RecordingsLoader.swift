@@ -73,9 +73,9 @@ extension CameraSession: RecordingsDataSource {
                 return .failure("Camera returned no Search envelope. Try again — if it persists, reconnect the camera.")
             }
             if let cgiError = envelope.error {
+                if cgiError.rspCode == CGIErrorCode.receiveFailed.rawValue { return .busy("Camera is busy — retry in a moment.") }
                 let detail: String = {
                     if cgiError.asksForLogin { return "Session expired. Reolens will retry on the next refresh." }
-                    if cgiError.rspCode == CGIErrorCode.receiveFailed.rawValue { return "Camera is busy — retry in a moment." }
                     if cgiError.isAccountLocked || cgiError.isTooManyLogins {
                         return ConnectFailureMessage.text(for: ReolinkClientError.commandFailed(cmd: command.cmd, error: cgiError))
                     }

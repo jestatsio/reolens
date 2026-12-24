@@ -98,6 +98,8 @@ public struct RecordingsView: View {
         }
         .task(id: loader.selectedDate) { await reload() }
         .task { await loadBookmarks() }
+        // SwiftUI cancels only the load in `task`, not one from a button.
+        .onDisappear { loader.cancel() }
         // An alert about the camera whose recordings are on screen already.
         .onChange(of: scrollTarget) { _, target in
             guard let target else { return }

@@ -139,6 +139,101 @@ struct RecordingsLoaderTests {
         #expect(loader.files.isEmpty)
     }
 
+    // MARK: - A busy hub
+
+    /// A source that answers the main searches of today in this order.
+    private func source(answering outcomes: RecordingsSearchOutcome...) -> FakeRecordingsDataSource {
+        let source = FakeRecordingsDataSource()
+        source.recordSearchTimings = true
+        outcomes.forEach(source.queueMainResult)
+        return source
+    }
+
+    private func found(_ name: String) -> RecordingsSearchOutcome {
+        .success([file(name: name, startOffset: 0)], rawPretty: "", statuses: [])
+    }
+
+    private func mainSearches(_ source: FakeRecordingsDataSource) -> Int {
+        source.searchCalls.count { $0.streamType == "main" }
+    }
+
+    @Test("A busy hub is asked once more, after a wait")
+    func busyThenFine() async {
+        let source = source(answering: .busy("busy"), found("m1"))
+        let loader = makeLoader(source: source)
+        var waits = 0
+        loader.waitWhileBusy = {
+            waits += 1
+            #expect(loader.isLoading)
+            #expect(self.mainSearches(source) == 1)
+        }
+
+        await loader.reload()
+
+        #expect(waits == 1)
+        #expect(loader.phase == .ready)
+        #expect(loader.files.map(\.name) == ["m1"])
+    }
+
+    @Test("A hub that is still busy the second time is an error, not a third search")
+    func busyTwice() async {
+        let source = source(answering: .busy("busy"), .busy("still busy"), found("m1"))
+        let loader = makeLoader(source: source)
+        loader.waitWhileBusy = {}
+
+        await loader.reload()
+
+        #expect(loader.phase == .error("still busy"))
+        #expect(mainSearches(source) == 2)
+    }
+
+    @Test("Any other error is shown at once")
+    func otherErrorIsNotRepeated() async {
+        let source = source(answering: .failure("no answer"), found("m1"))
+        let loader = makeLoader(source: source)
+        loader.waitWhileBusy = { Issue.record("waited") }
+
+        await loader.reload()
+
+        #expect(loader.phase == .error("no answer"))
+        #expect(mainSearches(source) == 1)
+    }
+
+    @Test("No second search once the screen has gone")
+    func canceledWhileWaiting() async {
+        // SwiftUI cancels the screen's own load, and the screen the others.
+        let ends: [@MainActor (RecordingsLoader) -> Void] = [
+            { _ in withUnsafeCurrentTask { $0?.cancel() } },
+            { $0.cancel() },
+        ]
+        for end in ends {
+            let source = source(answering: .busy("busy"), found("m1"))
+            let loader = makeLoader(source: source)
+            loader.waitWhileBusy = { end(loader) }
+
+            await Task { await loader.reload() }.value
+
+            #expect(mainSearches(source) == 1)
+            #expect(loader.files.isEmpty)
+            #expect(loader.errorMessage == nil)
+        }
+    }
+
+    @Test("Another day picked during the wait is searched instead")
+    func otherDayWhileWaiting() async {
+        let source = source(answering: .busy("busy"), found("other day"), found("first day"))
+        let loader = makeLoader(source: source)
+        loader.waitWhileBusy = {
+            loader.selectedDate = loader.selectedDate.addingTimeInterval(-86400)
+            await loader.reload()
+        }
+
+        await loader.reload()
+
+        #expect(mainSearches(source) == 2)
+        #expect(loader.files.map(\.name) == ["other day"])
+    }
+
     // MARK: - effectiveDetections three-tier fallback
 
     @Test("Tier 1: SearchFile.triggers takes precedence over Baichuan + eventLog")

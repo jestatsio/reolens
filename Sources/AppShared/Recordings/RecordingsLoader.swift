@@ -13,7 +13,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "recordings-loa
 /// Responsibilities:
 /// - Run the main → sub stream Search sequence, serialized to dodge
 ///   Home Hub Pro's `rcv failed` (-17) collision on concurrent Search
-///   commands.
+///   commands. A main Search that is refused all the same runs once more.
 /// - Kick off the Baichuan `findAlarmVideo` and CGI `GetEvents`
 ///   enrichment passes in parallel once main has returned.
 /// - Cancel stale reloads via a monotonically increasing generation
@@ -80,6 +80,8 @@ public final class RecordingsLoader {
     private let channelUID: String?
     /// Read by each `reload()`, so it can change while the screen is open.
     var captureRawResponses = false
+    /// Longer than most searches take.
+    var waitWhileBusy: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(2)) }
     /// 0.6.0 — Identity used by cross-day ingestion. Optional so
     /// existing call sites can adopt the loader without simultaneously
     /// turning on the index; when nil the loader skips index writes.
@@ -160,14 +162,25 @@ public final class RecordingsLoader {
         // Main Search — user-blocking. Once this resolves, the row list
         // can render and we drop the loading flag. Enrichment continues
         // in the background and decorates rows in-place.
-        let mainOutcome = await source.search(
-            channel: channel,
-            streamType: "main",
-            start: start,
-            end: end,
-            captureRaw: captureRawResponses
-        )
+        func searchMain() async -> RecordingsSearchOutcome {
+            await source.search(
+                channel: channel,
+                streamType: "main",
+                start: start,
+                end: end,
+                captureRaw: captureRawResponses
+            )
+        }
+        var mainOutcome = await searchMain()
         guard generation == currentGeneration else { return }
+        // A hub does one search at a time. It can still be at the one for the
+        // screen or day before, which only the app has given up on.
+        if case .busy = mainOutcome {
+            await waitWhileBusy()
+            guard generation == currentGeneration, !Task.isCancelled else { return }
+            mainOutcome = await searchMain()
+            guard generation == currentGeneration else { return }
+        }
 
         switch mainOutcome {
         case .success(let mainFiles, let raw, let statuses):
@@ -196,7 +209,7 @@ public final class RecordingsLoader {
             // `cameraID` wasn't supplied (call sites that haven't
             // opted in yet).
             ingestIntoIndex(sortedFiles, day: selectedDate)
-        case .failure(let message):
+        case .failure(let message), .busy(let message):
             publishError(message, generation: generation)
             return
         }
@@ -365,7 +378,7 @@ public final class RecordingsLoader {
                 }
             }
             log.info("Sub-stream Search returned \(subResults.count) files")
-        case .failure(let message):
+        case .failure(let message), .busy(let message):
             log.info("Sub-stream Search unavailable on channel \(self.channel): \(message, privacy: .public). Falling back to main-only.")
             publish(generation: generation) {
                 self.subFiles = []
@@ -547,6 +560,9 @@ public protocol RecordingsDataSource: AnyObject, Sendable {
 public enum RecordingsSearchOutcome: Sendable {
     case success([SearchFile], rawPretty: String, statuses: [SearchStatus])
     case failure(String)
+    /// The hub still does another search, and refused this one. The text is
+    /// for the user, as in `failure`.
+    case busy(String)
 }
 
 /// Result of a CGI `GetEvents` probe. Three-state because the
