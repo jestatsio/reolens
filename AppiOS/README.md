@@ -176,10 +176,8 @@ that stay platform-specific are called out below.
   `URLSessionConfiguration.background(...)` session so downloads
   continue across app suspensions / relaunches. Wi-Fi only by
   default; Settings → Background downloads toggles cellular.
-- ✅ **FoundationModels "Today" digest (0.5.1)** — `EventSummarizer`
-  produces a 1-line headline + bullets on-device. Falls back to a
-  deterministic count-based summary on devices without Apple
-  Intelligence.
+- ✅ **"Today" digest (0.5.1)** — `EventSummarizer` writes a 1-line
+  headline + bullets from the clip and detection counts.
 - ✅ **Two new App Intents (0.5.1)** — `ShowTodayEventsIntent` and
   `MuteCameraNotificationsIntent` join `OpenCameraIntent` in
   `ReolensShortcuts`. All three reachable from Spotlight / Siri /
