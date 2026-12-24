@@ -467,15 +467,17 @@ public final class EventNotifier {
             return
         }
 
-        // Download once and reuse the temp file for both CloudKit relay
-        // and the local notification. Reolink snapshot requests are
-        // expensive on busy hubs; doing this before throttle checks was
-        // the source of the macOS timeout storm seen in unified logs.
-        let attachment: UNNotificationAttachment?
+        // Download once and reuse the data for the CloudKit relay, the
+        // local notification and the Live Activity. Reolink snapshot
+        // requests are expensive on busy hubs; doing this before throttle
+        // checks was the source of the macOS timeout storm seen in unified
+        // logs. Pass the data on, never the notification's file: the system
+        // moves that file away when the notification is posted.
+        let snapshot: Data?
         if let snapshotURL {
-            attachment = await downloadSnapshotAttachment(from: snapshotURL)
+            snapshot = await downloadSnapshot(from: snapshotURL)
         } else {
-            attachment = nil
+            snapshot = nil
         }
 
         #if os(macOS)
@@ -484,7 +486,7 @@ public final class EventNotifier {
                 event: event,
                 cameraID: cameraID,
                 cameraName: cameraName,
-                snapshotFileURL: attachment?.url
+                snapshot: snapshot
             )
         }
         #endif
@@ -512,7 +514,7 @@ public final class EventNotifier {
         // under a second, and the user shouldn't have a notification
         // delayed by a slow camera. If we can't get the JPEG, we still
         // post the notification with just the text.
-        if let attachment {
+        if let snapshot, let attachment = snapshotAttachment(for: snapshot) {
             content.attachments = [attachment]
         }
 
@@ -580,8 +582,7 @@ public final class EventNotifier {
         Self.publishToWidgetContainer(
             event: event,
             cameraID: cameraID,
-            cameraName: cameraName,
-            snapshotURL: attachment?.url
+            cameraName: cameraName
         )
 
         // 0.6.0 — refresh the per-camera health badge driver after
@@ -601,7 +602,7 @@ public final class EventNotifier {
             event: event,
             cameraID: cameraID,
             cameraName: cameraName,
-            snapshotURL: attachment?.url
+            snapshot: snapshot
         )
         #endif
     }
@@ -614,23 +615,13 @@ public final class EventNotifier {
     private static func publishToWidgetContainer(
         event: BaichuanEvent,
         cameraID: UUID,
-        cameraName: String,
-        snapshotURL: URL?
+        cameraName: String
     ) {
         let aiTags: [String]
         switch event.kind {
         case .ai(let tag): aiTags = [tag]
         case .motionStart, .motionStop: aiTags = ["motion"]
         case .other: aiTags = []
-        }
-        // Copy the snapshot into the App-Group `activity-assets/`
-        // folder so the widget extension can read it without
-        // re-downloading (it has no network entitlement).
-        var assetRelativePath: String?
-        if let snapshotURL,
-           let jpegData = try? Data(contentsOf: snapshotURL),
-           let assetURL = try? SharedContainer.writeActivityFrame(eventID: UUID(), jpegData: jpegData) {
-            assetRelativePath = assetURL.lastPathComponent
         }
         let record = SharedContainer.RecentMotionEvent(
             id: UUID(),
@@ -639,7 +630,8 @@ public final class EventNotifier {
             cameraName: cameraName,
             timestamp: Date(),
             aiTags: aiTags,
-            triggerFrameRelativePath: assetRelativePath
+            // No widget shows this picture, and a Mac never purges the folder.
+            triggerFrameRelativePath: nil
         )
         try? SharedContainer.appendMotionEvent(record, cap: 50)
 
@@ -672,7 +664,7 @@ public final class EventNotifier {
         event: BaichuanEvent,
         cameraID: UUID,
         cameraName: String,
-        snapshotURL: URL?
+        snapshot: Data?
     ) async {
         let aiTags: [String]
         switch event.kind {
@@ -680,7 +672,6 @@ public final class EventNotifier {
         case .motionStart: aiTags = ["motion"]
         case .motionStop, .other: return
         }
-        let jpegData = snapshotURL.flatMap { try? Data(contentsOf: $0) }
         // The controller lives in `AppiOS/Sources/LiveActivities/` —
         // not built by SPM. EventNotifier hands off via a small
         // protocol-typed bridge so AppShared doesn't import iOS-only
@@ -691,7 +682,7 @@ public final class EventNotifier {
             channel: Int(event.channelID),
             cameraName: cameraName,
             aiTags: aiTags,
-            triggerFrameJPEG: jpegData
+            triggerFrameJPEG: snapshot
         )
     }
 
@@ -713,7 +704,7 @@ public final class EventNotifier {
         event: BaichuanEvent,
         cameraID: UUID,
         cameraName: String,
-        snapshotFileURL: URL?
+        snapshot: Data?
     ) async {
         let detection: String
         switch event.kind {
@@ -721,16 +712,17 @@ public final class EventNotifier {
         case .motionStart: detection = "motion"
         case .motionStop, .other: return
         }
-        let payload = MotionEvent(
-            cameraID: cameraID,
-            channel: Int(event.channelID),
-            detection: detection,
-            timestamp: Date(),
-            snapshotFileURL: snapshotFileURL,
-            cameraName: cameraName
-        )
-        let publisher = CloudKitMotionEventPublisher()
-        await publisher.publish(payload)
+        await Self.withSnapshotFile(snapshot) { file in
+            let payload = MotionEvent(
+                cameraID: cameraID,
+                channel: Int(event.channelID),
+                detection: detection,
+                timestamp: Date(),
+                snapshotFileURL: file,
+                cameraName: cameraName
+            )
+            await CloudKitMotionEventPublisher().publish(payload)
+        }
     }
     #endif
 
@@ -752,7 +744,7 @@ public final class EventNotifier {
         event: BaichuanEvent,
         cameraID: UUID,
         cameraName: String,
-        snapshotFileURL: URL?
+        snapshot: Data?
     ) async {
         let camera = CameraNotificationPreferences.ChannelKey(
             deviceID: cameraID,
@@ -765,7 +757,7 @@ public final class EventNotifier {
                 event: event,
                 cameraID: cameraID,
                 cameraName: cameraName,
-                snapshotFileURL: snapshotFileURL
+                snapshot: snapshot
             )
         case .motionStart:
             if relayMerge.aiCoversMotion(from: camera, at: Date()) {
@@ -775,7 +767,6 @@ public final class EventNotifier {
             let capturedEvent = event
             let capturedCameraID = cameraID
             let capturedCameraName = cameraName
-            let capturedSnapshot = snapshotFileURL
             let delaySeconds = MotionRelayMerge.window
             let relay = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
@@ -784,7 +775,7 @@ public final class EventNotifier {
                     event: capturedEvent,
                     cameraID: capturedCameraID,
                     cameraName: capturedCameraName,
-                    snapshotFileURL: capturedSnapshot
+                    snapshot: snapshot
                 )
                 self?.relayMerge.motionRelayed(from: camera)
             }
@@ -907,11 +898,42 @@ public final class EventNotifier {
         await NotificationHistory.shared.record(record)
     }
 
-    /// Download the snapshot JPEG to a temp file and wrap it in a
-    /// `UNNotificationAttachment`. AppKit auto-moves the file into its
-    /// own storage on `add(request:)`, so we don't need to keep the temp
-    /// path around afterward.
-    private func downloadSnapshotAttachment(from url: URL) async -> UNNotificationAttachment? {
+    /// Save a snapshot to a temp file of its own. The `.jpg` extension is
+    /// what `UNNotificationAttachment` goes by.
+    static func writeSnapshotFile(_ jpeg: Data) throws -> URL {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reolens-snap-\(UUID().uuidString).jpg")
+        try jpeg.write(to: file)
+        return file
+    }
+
+    /// Run `body` with the snapshot in its own temp file, which is removed
+    /// when `body` is done. Without a snapshot, or if it can't be saved,
+    /// `body` runs with nil.
+    static func withSnapshotFile(_ jpeg: Data?, _ body: @MainActor (URL?) async -> Void) async {
+        let file = jpeg.flatMap { try? writeSnapshotFile($0) }
+        defer { if let file { try? FileManager.default.removeItem(at: file) } }
+        await body(file)
+    }
+
+    /// Wrap the snapshot in a `UNNotificationAttachment`. The system moves
+    /// the file into its own storage on `add(request:)`, so nobody else may
+    /// use its path.
+    private func snapshotAttachment(for jpeg: Data) -> UNNotificationAttachment? {
+        do {
+            let file = try Self.writeSnapshotFile(jpeg)
+            return try UNNotificationAttachment(
+                identifier: file.lastPathComponent,
+                url: file,
+                options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
+            )
+        } catch {
+            log.warning("Couldn't attach the snapshot: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    private func downloadSnapshot(from url: URL) async -> Data? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 2
         config.timeoutIntervalForResource = 4
@@ -922,17 +944,7 @@ public final class EventNotifier {
                 log.warning("Snap returned HTTP \(http.statusCode); skipping attachment")
                 return nil
             }
-            // UNNotificationAttachment requires the file to exist at the
-            // referenced URL with a recognized extension. Save the JPEG to
-            // a uniquely-named file under the temp directory.
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("reolens-snap-\(UUID().uuidString).jpg")
-            try data.write(to: dest)
-            return try UNNotificationAttachment(
-                identifier: dest.lastPathComponent,
-                url: dest,
-                options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
-            )
+            return data
         } catch {
             log.warning("Snapshot download failed: \(error.localizedDescription, privacy: .public)")
             return nil
