@@ -34,6 +34,11 @@ public struct PendingRecordingScroll: Sendable, Equatable {
         self.channel = channel
         self.at = at
     }
+
+    /// Nil for every camera but the one the alert is about.
+    public func time(deviceID: UUID, channel: Int) -> Date? {
+        self.deviceID == deviceID && self.channel == channel ? at : nil
+    }
 }
 
 /// Persisted camera definition (no password — that's in Keychain).
@@ -515,11 +520,9 @@ public final class CameraStore {
     /// `RecordingsView` on appear so the scroll target only triggers
     /// once per notification tap.
     public func consumePendingRecordingScroll(deviceID: UUID, channel: Int) -> Date? {
-        guard let pending = pendingRecordingScroll,
-              pending.deviceID == deviceID,
-              pending.channel == channel else { return nil }
+        guard let time = pendingRecordingScroll?.time(deviceID: deviceID, channel: channel) else { return nil }
         pendingRecordingScroll = nil
-        return pending.at
+        return time
     }
 
     /// False when the list couldn't be saved; then nothing was added, and the caller says so.

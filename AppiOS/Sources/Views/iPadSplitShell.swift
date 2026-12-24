@@ -306,8 +306,12 @@ struct iPadSplitShell: View {
             SettingsPlaceholderView()
                 .navigationTitle("Settings")
         case .channel(let deviceID, let channelID):
-            CameraDetailView(selection: .channel(deviceID: deviceID, channel: channelID), recordingAt: alert?.at)
-                .id(selectedSection)
+            CameraDetailView(
+                selection: .channel(deviceID: deviceID, channel: channelID),
+                // Another camera can be shown before `alert` is cleared.
+                recordingAt: alert?.time(deviceID: deviceID, channel: channelID)
+            )
+            .id(selectedSection)
         case .device(let id):
             DevicePlaceholderView(deviceID: id)
                 .id(selectedSection)
