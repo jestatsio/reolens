@@ -69,4 +69,4 @@ Annotation-only sweep — none of these are migration candidates; they're correc
 
 ## Long tail (deferred to 0.7.x)
 
-After 0.6.2: ~140 `try?` sites remaining, none in user-facing action paths. Tracked in [docs/ROADMAP.md](ROADMAP.md) for incremental migration as the typed-throws surface widens.
+After 0.6.2: ~140 `try?` sites remaining, none in user-facing action paths. Tracked in [docs/ROADMAP.md](../ROADMAP.md) for incremental migration as the typed-throws surface widens.
