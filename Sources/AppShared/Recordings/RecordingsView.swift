@@ -29,6 +29,7 @@ public struct RecordingsView: View {
     @State private var nowPlaying: PlayableRecording?
     @State private var aiFilter: Set<DetectionType> = []
     @State private var showingRawResponse = false
+    @State private var measuringPictures = false
     @State private var bookmarkFailed = false
 
     @State private var bookmarks: [RecordingBookmark] = []
@@ -95,6 +96,14 @@ public struct RecordingsView: View {
                         .help("Show the raw JSON response from the camera. Useful for diagnosing why detection icons don't match.")
                 }
             }
+            if store.developerMode, !loader.files.isEmpty {
+                ToolbarItem {
+                    let whyOff = ClipPictureCheck.whyOff(on: session, channel: channel.channel, isLoading: loader.isLoading || loader.subFilesLoading)
+                    Button("Measure Clip Pictures", systemImage: "gauge.with.needle") { measuringPictures = true }
+                        .disabled(whyOff != nil)
+                        .help(whyOff ?? "Take a picture from the newest clips of this day, and show how long it took and how much was loaded.")
+                }
+            }
         }
         .task(id: loader.selectedDate) { await reload() }
         .task { await loadBookmarks() }
@@ -116,6 +125,7 @@ public struct RecordingsView: View {
         .sheet(isPresented: $showingRawResponse) {
             RawResponseView(text: loader.lastRawResponse ?? "")
         }
+        .sheet(isPresented: $measuringPictures) { ClipPictureCheckSheet(session: session, loader: loader) }
         .sheet(isPresented: $showingBookmarks) {
             bookmarksSheet
                 .onDisappear { saveTask?.cancel() }
