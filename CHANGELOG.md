@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   on-device model, which could say nothing happened on a busy day.
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
+- **A new app icon.** A clearer camera lens on every device. On iPhone and
+  iPad it now fills the whole icon, without a dark edge.
 
 ### Removed
 
@@ -31,9 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Live video no longer repeats a refused password.** Cameras lock the
+  account after a few wrong ones. Reolens now stops and says what to do.
+- **A camera that doesn't answer shows an error** instead of loading forever,
+  also on Apple TV.
 - **Cameras no longer disappear when two of your devices save the camera list
   at the same time.** Reolens now joins both lists. A camera you removed just
   before may come back once.
+- **Long recordings start after about a second.** Reolens used to load the
+  whole clip first and could give up on a slow connection.
+- **A recording that stops loading says so** instead of waiting forever.
 
 ## [0.10.5] — 2026-12-24
 
