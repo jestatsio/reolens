@@ -474,6 +474,11 @@ public final class EventNotifier {
             return
         }
 
+        #if os(iOS)
+        let background = BackgroundTime()
+        defer { background.end() }
+        #endif
+
         // Allocate the UUID once so the same id flows into the
         // notification request and into the notification log — that
         // way `NotificationTapDelegate` can mark the right record as
@@ -1087,6 +1092,26 @@ public final class EventNotifier {
         }
     }
 }
+
+#if os(iOS)
+/// Without this, iOS suspends the app soon after the person leaves it, and an
+/// alert that isn't out yet waits until they return.
+@MainActor
+private final class BackgroundTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        // iOS ends an app that still holds on when the time is up.
+        task = UIApplication.shared.beginBackgroundTask { self.end() }
+    }
+
+    func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
+}
+#endif
 
 /// `UNUserNotificationCenterDelegate` that translates notification taps
 /// into `AppIntentFocus` requests. Install via `installNotificationTapHandler()`
