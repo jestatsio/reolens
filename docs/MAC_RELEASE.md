@@ -90,10 +90,8 @@ export AC_API_KEY_P8_BASE64="$(base64 < /path/to/AuthKey_<ID>.p8)"
 git tag v0.10.0 && git push origin v0.10.0
 ```
 
-fires `release.yml` → `mac-testflight` + `ios-testflight` + `cli` run in
-parallel (the apps upload to the one record; `cli` builds the Apple silicon
-`reolens-cli` tarball); `github-release` then publishes the GitHub Release
-with the CLI tarball attached.
+fires `release.yml`. [`RELEASE.md`](RELEASE.md#3-cut-the-release) lists its
+jobs.
 The job stamps `CURRENT_PROJECT_VERSION` with `${{ github.run_number }}`, and
 `ReolensMac`'s `CFBundleVersion` is `$(CURRENT_PROJECT_VERSION)`, so each upload
 gets a unique, increasing build number automatically.

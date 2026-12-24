@@ -21,16 +21,29 @@ once:
 cert. Do these once, by hand, before the first tag that uploads it:
 
 1. In App Store Connect > Reolens, add the **tvOS** platform (the API key
-   can't). Missed: the Apple TV upload fails.
+   can't). Missed: the Apple TV upload may fail.
 2. In developer.apple.com > Identifiers > `com.reolens.Reolens`, confirm that
    iCloud is on with container `iCloud.com.reolens.Reolens`. Missed: the Apple
-   TV archive fails to sign.
+   TV archive fails to sign. If you had to change anything there, Apple marks
+   the App ID's profiles invalid, the iPhone and Mac ones too. Delete the old
+   Reolens profiles before the next tag: `Scripts/asc_list_profiles.py` lists
+   them, and `--delete <profile-id>` removes one.
 
-Then check signing with `./Scripts/build-tvos.sh archive`, with
-`AC_API_KEY_ID`, `AC_API_ISSUER_ID` and `AC_API_KEY_P8_PATH` set. The first
-run creates the tvOS profile. In
-`codesign -d --entitlements - build-tvos/ReolensTVOS.xcarchive/Products/Applications/Reolens.app`,
-look for `CloudKit` and the container name.
+Then check signing on your Mac. It needs the **Apple Distribution** identity in
+your login keychain, and `pyjwt` and `cryptography` for `python3`. A virtual
+environment, as in the release job, keeps them out of the system's Python:
+
+```sh
+python3 -m venv /tmp/ascvenv && source /tmp/ascvenv/bin/activate
+pip install pyjwt cryptography
+export AC_API_KEY_ID="<key ID>" AC_API_ISSUER_ID="<issuer ID>"
+export AC_API_KEY_P8_PATH="/path/to/AuthKey_<ID>.p8"
+./Scripts/build-tvos.sh archive
+codesign -d --entitlements - build-tvos/ReolensTVOS.xcarchive/Products/Applications/Reolens.app
+```
+
+The first run creates the tvOS profile. In the `codesign` output, look for
+`CloudKit` and the container name.
 
 GitHub secrets the release workflow needs (all already configured):
 
@@ -119,7 +132,12 @@ five jobs:
 - [ ] Both builds process on App Store Connect (~10–30 min), then appear in
   **TestFlight** under the one app (iOS + macOS sections).
 - [ ] Check the `tvos-testflight` job too; a GitHub Release doesn't mean it
-  passed. Don't invite testers to the Apple TV build until iPhone and Mac can
+  passed. A green job only means the upload worked: the build must also appear
+  under **tvOS** in TestFlight.
+- [ ] Answer the encryption (export compliance) question for each new build,
+  the Apple TV one too: no app sets `ITSAppUsesNonExemptEncryption`.
+- [ ] Check that no TestFlight group with automatic distribution gets the Apple
+  TV build. Don't invite testers to the Apple TV build until iPhone and Mac can
   share cameras with it: until then it finds none.
 - [ ] Invite testers if needed (internal = instant; external = one-time Beta
   App Review on the first build).

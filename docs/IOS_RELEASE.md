@@ -104,15 +104,10 @@ git tag v0.2.0
 git push --tags
 ```
 
-This fires `.github/workflows/release.yml`, which runs three jobs:
+This fires `.github/workflows/release.yml`.
+[RELEASE.md](RELEASE.md#3-cut-the-release) lists its jobs.
 
-- **`mac-testflight`** — archives the macOS app and uploads it to the Mac
-  App Store / TestFlight (see [MAC_RELEASE.md](MAC_RELEASE.md)).
-- **`ios-testflight`** — regenerates the iOS Xcode project, archives,
-  exports an IPA, and uploads to TestFlight.
-- **`github-release`** — publishes the GitHub Release once both succeed.
-
-Both use the same `AC_API_KEY_*` secrets — they're already configured.
+The uploads use the same `AC_API_KEY_*` secrets — they're already configured.
 The iOS job bumps `CURRENT_PROJECT_VERSION` to `${{ github.run_number }}`
 so every upload is strictly increasing (App Store Connect rejects
 duplicates).

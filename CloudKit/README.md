@@ -81,7 +81,9 @@ iCloud Drive.
   exists.
 
 The release workflow uploads the Apple TV app to TestFlight, so it reads
-**Production** too: without `CameraCredential` there, it finds no cameras.
+**Production** too. It finds no cameras until `CameraCredential` and its
+`camera` field are there. A later change adds that field: see
+[`Sources/AppTVOS/README.md`](../Sources/AppTVOS/README.md).
 
 ## Materialize + promote the snapshot
 
