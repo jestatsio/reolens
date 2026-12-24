@@ -379,6 +379,12 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         let dest = FileManager.default.temporaryDirectory
             .appendingPathComponent("reolens-nse-\(UUID().uuidString).jpg")
         do {
+            // Same check as `EventNotifier.isPicture`: a Mac on an older
+            // version can relay a camera's error text as the picture.
+            guard try Data(contentsOf: snapshotURL, options: .mappedIfSafe).starts(with: [0xFF, 0xD8]) else {
+                log.warning("Relayed snapshot is no JPEG; skipping attachment")
+                return
+            }
             try FileManager.default.copyItem(at: snapshotURL, to: dest)
             let attachment = try UNNotificationAttachment(
                 identifier: dest.lastPathComponent,
