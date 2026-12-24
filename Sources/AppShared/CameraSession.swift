@@ -186,21 +186,18 @@ public final class CameraSession {
         }
     }
 
-    /// Result of one host's attempt loop. Drives the LAN →
-    /// remote fallback decision in `runConnect`.
+    /// Result of the attempt loop, turned into a connection
+    /// state by `runConnect`.
     private enum HostAttemptOutcome {
         /// Connect succeeded — the session is now `.connected`.
         case succeeded
-        /// Credentials were rejected. Terminal — never falls
-        /// back to remote because the same creds will fail
-        /// there too.
+        /// Credentials were rejected, so retrying won't help.
         case authFailure(reason: String)
-        /// Couldn't reach this host (timeout / network error
-        /// / non-auth error). Caller may try the next host.
+        /// Couldn't reach the host (timeout / network error
+        /// / non-auth error).
         case unreachable(any Error)
         /// Overall deadline elapsed while retries were in
-        /// flight. Caller may still try a remote host within
-        /// any remaining time.
+        /// flight.
         case deadlineExceeded(lastError: (any Error)?)
     }
 
@@ -587,9 +584,6 @@ public final class CameraSession {
         baichuanTask?.cancel()
         baichuanTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            // Use the host the CGI connect actually succeeded
-            // against — LAN normally, remote (DDNS / WAN) when
-            // the LAN attempt timed out and the fallback fired.
             // Baichuan rides the same TCP path as CGI, so reusing the
             // session's credentials keeps the two control planes in
             // sync.

@@ -188,11 +188,7 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
         // cameras.json without the field decodes cleanly. Per
         // AGENTS.md §7's forward-compatible-decode rule.
         self.homeKitEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .homeKitEnabled)) ?? false
-        // 0.7.0 Phase 4b — optional, decode-and-ignore. Older
-        // Reolens builds reading a newer cameras.json silently
-        // drop the field; the user keeps LAN-only behavior on
-        // those installs while the newer install has remote
-        // access available.
+        // Optional: files from before 0.7.0 don't have it.
         self.uid = try? c.decodeIfPresent(String.self, forKey: .uid)
         // 0.9.0 A4 — optional + `try?` so an absent key (legacy cameras.json)
         // OR an unrecognized future transport string both decode to nil rather
