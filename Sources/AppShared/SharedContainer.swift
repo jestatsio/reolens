@@ -203,8 +203,8 @@ public enum SharedContainer {
 
     /// The cameras the person removed on this device and that aren't back in the list.
     /// A picture or an alert of one can still be on its way. Only in memory, because
-    /// none arrives after a restart. Has its own lock, so the main thread never waits
-    /// for a file.
+    /// none arrives after a restart. Has its own lock, so a change to the camera list
+    /// never waits for a file.
     private static let removed = Mutex<Set<UUID>>([])
 
     private static func wasRemoved(_ id: UUID) -> Bool { removed.withLock { $0.contains(id) } }
