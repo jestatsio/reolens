@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   account after a few wrong ones. Reolens now stops and says what to do.
 - **A camera that doesn't answer shows an error** instead of loading forever,
   also on Apple TV.
+- **Cameras no longer disappear when two of your devices save the camera list
+  at the same time.** Reolens now joins both lists. A camera you removed just
+  before may come back once.
 
 ## [0.10.5] — 2026-12-24
 
