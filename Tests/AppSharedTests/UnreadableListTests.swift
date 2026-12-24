@@ -87,9 +87,10 @@ final class UnreadableListTests {
             await history.record(alert())
             await history.markTapped(id: earlier.id)
             #expect(await history.snapshot().isEmpty)
+            #expect(await history.load() == nil)
         }
 
-        #expect(await history.snapshot() == [earlier])
+        #expect(await history.load() == [earlier])
         await history.record(later)
         #expect(await NotificationHistory(storeURL: file, errors: errors).snapshot() == [later, earlier])
     }
@@ -100,7 +101,9 @@ final class UnreadableListTests {
         let new = alert()
 
         let history = NotificationHistory(storeURL: file, errors: errors)
+        #expect(await history.load() == nil)
         await history.clear()
+        #expect(await history.load() == [])
         await history.record(new)
 
         #expect(await NotificationHistory(storeURL: file, errors: errors).snapshot() == [new])

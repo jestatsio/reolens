@@ -74,21 +74,35 @@ public struct SettingsNotificationsBucket: View {
             MotionRelayPublisherSection()
             #endif
 
-            Section("Notification log") {
+            Section {
                 #if os(iOS)
                 NavigationLink {
-                    NotificationLogView()
+                    ActivityView()
                 } label: {
-                    Label("View notification history", systemImage: "list.bullet.rectangle.portrait")
+                    Label("Activity", systemImage: "list.bullet.rectangle.portrait")
                 }
                 #else
                 Button {
                     showingLog = true
                 } label: {
-                    Label("View notification history…", systemImage: "list.bullet.rectangle.portrait")
+                    Label("Activity…", systemImage: "list.bullet.rectangle.portrait")
+                }
+                // Here and not in the Mac app, because only this module can say `isInSheet`.
+                .sheet(isPresented: $showingLog) {
+                    NavigationStack {
+                        ActivityView()
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Done") { showingLog = false }
+                                }
+                            }
+                    }
+                    // Room for the camera that an alert opens, as in `CameraGridView`.
+                    .frame(minWidth: 920, minHeight: 600, idealHeight: 760)
+                    .environment(\.isInSheet, true)
                 }
                 #endif
-                Text("Browse the last 1,000 notifications delivered or silenced on this device. New in 0.6.0.")
+                Text("The last 1,000 alerts on this device, delivered or silenced.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
