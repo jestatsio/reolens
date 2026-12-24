@@ -15,13 +15,16 @@ package struct SystemKeychainItems: KeychainItems {
     package init() {}
 
     package func read(account: String, synced: Bool) -> String? {
+        copy(account: account, synced: synced).value
+    }
+
+    private func copy(account: String, synced: Bool) -> (status: OSStatus, value: String?) {
         var query = query(account: account, synced: synced)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return (status, (result as? Data).flatMap { String(data: $0, encoding: .utf8) })
     }
 
     package func write(_ password: String, account: String, synced: Bool) -> Bool {
@@ -34,6 +37,10 @@ package struct SystemKeychainItems: KeychainItems {
         if status == errSecItemNotFound {
             let addQuery = item.merging(attributes) { _, new in new }
             status = SecItemAdd(addQuery as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                // An iCloud copy arrived between the update and the add.
+                status = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
+            }
         }
         guard status == errSecSuccess else {
             Self.log.error("Keychain write failed status=\(status, privacy: .public) sync=\(synced, privacy: .public)")
@@ -41,8 +48,9 @@ package struct SystemKeychainItems: KeychainItems {
         }
         // Some failures (an access-group mismatch under a new signing
         // identity) report success and store nothing retrievable.
-        guard read(account: account, synced: synced) == password else {
-            Self.log.error("Keychain write reported success but read-back failed sync=\(synced, privacy: .public)")
+        let readBack = copy(account: account, synced: synced)
+        guard readBack.value == password else {
+            Self.log.error("Keychain write reported success but read-back failed status=\(readBack.status, privacy: .public) sync=\(synced, privacy: .public)")
             return false
         }
         return true

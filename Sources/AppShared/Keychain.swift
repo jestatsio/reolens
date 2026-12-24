@@ -86,7 +86,8 @@ package enum Keychain {
 
     /// Re-save each known password with the new synchronization side.
     /// Used when the user toggles the iCloud Keychain Sync setting.
-    /// Accounts without a password, and refused writes, count as skipped.
+    /// Accounts with no password stored count as skipped; refused writes
+    /// count as failed.
     ///
     /// Returns counts for UI feedback. Never throws; OSStatus errors are
     /// logged but don't abort the loop.
@@ -98,22 +99,27 @@ package enum Keychain {
     ) -> MigrationResult {
         var migrated = 0
         var skipped = 0
+        var failed = 0
         for id in accounts {
             // Read the side being left first: it's the one in use here.
-            if let existing = password(for: id, preferSynced: !syncOn, items: items),
-               set(password: existing, for: id, synchronized: syncOn, items: items) {
+            guard let existing = password(for: id, preferSynced: !syncOn, items: items) else {
+                skipped += 1
+                continue
+            }
+            if set(password: existing, for: id, synchronized: syncOn, items: items) {
                 migrated += 1
             } else {
-                skipped += 1
+                failed += 1
             }
         }
-        log.info("Keychain migration toSync=\(syncOn, privacy: .public) migrated=\(migrated, privacy: .public) skipped=\(skipped, privacy: .public)")
-        return MigrationResult(migrated: migrated, skipped: skipped)
+        log.info("Keychain migration toSync=\(syncOn, privacy: .public) migrated=\(migrated, privacy: .public) skipped=\(skipped, privacy: .public) failed=\(failed, privacy: .public)")
+        return MigrationResult(migrated: migrated, skipped: skipped, failed: failed)
     }
 
     package struct MigrationResult: Sendable, Equatable {
         package let migrated: Int
         package let skipped: Int
+        package let failed: Int
     }
 
     private static let log = Logger(subsystem: "com.reolens.Reolens", category: "Keychain")

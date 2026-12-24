@@ -91,7 +91,7 @@ public final class CameraKeychainStore {
     @discardableResult
     public func migrate(accounts: [UUID], toSync syncOn: Bool) -> MigrationResult {
         let kcResult = Keychain.migrate(accounts: accounts, toSync: syncOn)
-        return MigrationResult(migrated: kcResult.migrated, skipped: kcResult.skipped)
+        return MigrationResult(migrated: kcResult.migrated, skipped: kcResult.skipped, failed: kcResult.failed)
     }
 
     /// Public-API mirror of `Keychain.MigrationResult` so call sites
@@ -99,10 +99,12 @@ public final class CameraKeychainStore {
     public struct MigrationResult: Sendable, Equatable {
         public let migrated: Int
         public let skipped: Int
+        public let failed: Int
 
-        public init(migrated: Int, skipped: Int) {
+        public init(migrated: Int, skipped: Int, failed: Int = 0) {
             self.migrated = migrated
             self.skipped = skipped
+            self.failed = failed
         }
     }
 }

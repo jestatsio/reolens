@@ -29,10 +29,16 @@ public struct ICloudKeychainSyncSection: View {
                     // app rely on the flag matching at write time.
                     store.iCloudKeychainSyncEnabled = newValue
                     let result = store.migrateKeychainSync(toSync: newValue)
+                    // A refused switch-on must not stay on: reads would
+                    // prefer a possibly stale iCloud copy.
+                    if newValue && result.failed > 0 {
+                        store.iCloudKeychainSyncEnabled = false
+                    }
                     lastMigration = MigrationFeedback(
                         toSync: newValue,
                         migrated: result.migrated,
-                        skipped: result.skipped
+                        skipped: result.skipped,
+                        failed: result.failed
                     )
                 }
             ))
@@ -60,8 +66,15 @@ public struct ICloudKeychainSyncSection: View {
 
     @ViewBuilder
     private func feedbackRow(for feedback: MigrationFeedback) -> some View {
-        let symbol = feedback.toSync ? "icloud.fill" : "lock.shield.fill"
+        let symbol = feedback.failed > 0 ? "exclamationmark.triangle.fill"
+            : feedback.toSync ? "icloud.fill" : "lock.shield.fill"
         let summary: String = {
+            if feedback.failed > 0 {
+                let passwords = "\(feedback.failed) password\(feedback.failed == 1 ? "" : "s")"
+                return feedback.toSync
+                    ? "Couldn't move \(passwords) to iCloud Keychain, so sharing is still off."
+                    : "Couldn't save \(passwords) on this device. They're still in iCloud Keychain."
+            }
             if feedback.migrated == 0 && feedback.skipped == 0 {
                 return "No cameras to migrate yet."
             }
@@ -80,5 +93,6 @@ public struct ICloudKeychainSyncSection: View {
         let toSync: Bool
         let migrated: Int
         let skipped: Int
+        let failed: Int
     }
 }

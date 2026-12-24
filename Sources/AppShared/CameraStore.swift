@@ -2,10 +2,9 @@ import Foundation
 import Observation
 import ReolinkAPI
 
-/// Surfaced when a Keychain password write silently fails — usually
-/// either a stale iCloud-synced item resisting deletion (now handled
-/// internally via SecItemUpdate fallback) or a keychain-access-group
-/// entitlement mismatch from a signing-identity change. Views
+/// Surfaced when a Keychain password write fails — usually a
+/// keychain-access-group or iCloud entitlement mismatch from a
+/// signing-identity change. Views
 /// observe `CameraStore.passwordSaveError` and present an alert,
 /// then clear the field by setting it back to nil.
 public struct PasswordSaveError: Sendable, Equatable, Identifiable {
@@ -532,8 +531,7 @@ public final class CameraStore {
     }
 
     /// Latest password-save failure, surfaced from `setPassword(_:for:)`
-    /// when Keychain reports the write succeeded but the read-back
-    /// finds nothing (or both add and update outright fail). Views
+    /// when Keychain refuses the write or the read-back fails. Views
     /// observe and present as an alert, then clear. Added in 0.4.1.
     /// 0.6.0 Slice 15b — backed by `CameraKeychainStore`. Setter
     /// retained so the existing "clear after presentation" pattern in
@@ -595,18 +593,16 @@ public final class CameraStore {
 
     /// Re-save every known camera password on the requested side
     /// (iCloud-synced or device-local). Use after flipping
-    /// `iCloudKeychainSyncEnabled` so existing items move to the
-    /// chosen side rather than staying on the old one until the user
-    /// happens to re-enter the password.
+    /// `iCloudKeychainSyncEnabled`. Turning sync on moves passwords to
+    /// iCloud; turning it off copies them here and keeps the iCloud copy.
     ///
-    /// Returns the count of entries that were migrated and skipped
-    /// (skipped means no password was stored on this device for that
-    /// camera — common for newly-synced cameras awaiting "Enter
-    /// Password"). Never throws; OSStatus errors are logged.
+    /// Returns counts of migrated, skipped (no password stored for that
+    /// camera) and failed (write refused). Never throws; OSStatus errors
+    /// are logged.
     @discardableResult
-    public func migrateKeychainSync(toSync syncOn: Bool) -> (migrated: Int, skipped: Int) {
+    public func migrateKeychainSync(toSync syncOn: Bool) -> (migrated: Int, skipped: Int, failed: Int) {
         let result = keychainStore.migrate(accounts: cameras.map(\.id), toSync: syncOn)
-        return (result.migrated, result.skipped)
+        return (result.migrated, result.skipped, result.failed)
     }
 
     /// Look up the user's persisted rotation for a specific (channel, stream).

@@ -28,7 +28,7 @@ struct KeychainSyncTests {
         let r = Keychain.migrate(accounts: [id], toSync: false, items: items)
         #expect(items.synced[key] == "a")
         #expect(items.local[key] == "a")
-        #expect(r == .init(migrated: 1, skipped: 0))
+        #expect(r == .init(migrated: 1, skipped: 0, failed: 0))
     }
     @Test("An edit after turning it off changes this device only")
     func editAfterOff() {
@@ -50,12 +50,26 @@ struct KeychainSyncTests {
         _ = Keychain.migrate(accounts: [id], toSync: true, items: items)
         #expect(items.synced[key] == "mine")
     }
-    @Test("A refused write loses nothing and isn't counted as moved")
+    @Test("A refused write loses nothing and is reported as failed")
     func refusedWrite() {
         items.local[key] = "a"; items.refuseWrites = true
         let r = Keychain.migrate(accounts: [id], toSync: true, items: items)
         #expect(items.local[key] == "a")
-        #expect(r == .init(migrated: 0, skipped: 1))
+        #expect(r == .init(migrated: 0, skipped: 0, failed: 1))
+    }
+    @Test("A refused switch-on leaves both copies, and this device keeps its own")
+    func refusedSwitchOnKeepsCurrent() {
+        items.local[key] = "current"; items.synced[key] = "stale"; items.refuseSyncedWrites = true
+        let r = Keychain.migrate(accounts: [id, UUID()], toSync: true, items: items)
+        #expect(r == .init(migrated: 0, skipped: 1, failed: 1))
+        #expect(items.local[key] == "current")
+        #expect(items.synced[key] == "stale")
+        #expect(Keychain.password(for: id, preferSynced: false, items: items) == "current")
+    }
+    @Test("A read falls back to the other side", arguments: [true, false])
+    func readFallsBack(preferSynced: Bool) {
+        if preferSynced { items.local[key] = "a" } else { items.synced[key] = "a" }
+        #expect(Keychain.password(for: id, preferSynced: preferSynced, items: items) == "a")
     }
     @Test("Removing a camera removes both copies")
     func removeDeletesBoth() {
