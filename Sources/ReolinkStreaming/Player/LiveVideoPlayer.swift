@@ -100,6 +100,8 @@ public final class LiveVideoPlayer {
     /// an authentication error, we try the next. Useful for "try main as H.265, fall back
     /// to H.264 if camera doesn't speak it" patterns.
     private let urls: [URL]
+    /// A file to play over and over instead of `urls`.
+    private let loop: URL?
     private let username: String
     private let password: String
     private var client: RTSPClient?
@@ -110,9 +112,19 @@ public final class LiveVideoPlayer {
         self.init(urls: [url], username: username, password: password)
     }
 
-    public init(urls: [URL], username: String, password: String, rotationDegrees: Int = 0) {
+    public convenience init(urls: [URL], username: String, password: String, rotationDegrees: Int = 0) {
         precondition(!urls.isEmpty, "at least one URL is required")
+        self.init(urls: urls, loop: nil, username: username, password: password, rotationDegrees: rotationDegrees)
+    }
+
+    /// Plays a short video file over and over, as if it were a camera.
+    public convenience init(looping file: URL, rotationDegrees: Int = 0) {
+        self.init(urls: [], loop: file, username: "", password: "", rotationDegrees: rotationDegrees)
+    }
+
+    private init(urls: [URL], loop: URL?, username: String, password: String, rotationDegrees: Int) {
         self.urls = urls
+        self.loop = loop
         self.username = username
         self.password = password
         let layer = AVSampleBufferDisplayLayer()
@@ -135,6 +147,7 @@ public final class LiveVideoPlayer {
         guard task == nil else { return }
         state = .connecting
         let urls = self.urls
+        let loop = self.loop
         let user = self.username
         let pass = self.password
 
@@ -149,7 +162,11 @@ public final class LiveVideoPlayer {
         )
 
         task = Task { [weak self] in
-            await self?.runSession(urls: urls, username: user, password: pass)
+            if let loop {
+                await self?.runLoop(loop)
+            } else {
+                await self?.runSession(urls: urls, username: user, password: pass)
+            }
         }
     }
 
@@ -176,6 +193,43 @@ public final class LiveVideoPlayer {
         snapshotSession = nil
         snapshotFormatDescription = nil
         latestPixelBuffer = nil
+    }
+
+    /// Needs no watchdog: the whole file is in memory, so no frame can fail to
+    /// arrive.
+    private func runLoop(_ url: URL) async {
+        do {
+            let file = try await LoopingFile.samples(of: url)
+            try Task.checkCancellation()
+            enqueuedSampleCount = 0
+            droppedSampleCount = 0
+            didSetTimebase = false
+            state = .playing
+            var start = ContinuousClock.now
+            for index in 0... {
+                let frame = try file.frame(index)
+                let due = start + .seconds(frame.presentationTimeStamp.seconds)
+                try await Task.sleep(until: due, clock: .continuous)
+                // The wait can end just before `stop()` is called.
+                try Task.checkCancellation()
+                let late = ContinuousClock.now - due
+                if late > .seconds(1) {
+                    // The Mac or the app slept. Go on from here: the layer's
+                    // clock stood still, and the missed frames would rush by.
+                    start += late
+                    didSetTimebase = false
+                }
+                enqueue(frame)
+            }
+        } catch {
+            // `stop()` has set the state, and a new session may own it now.
+            if Task.isCancelled { return }
+            removePicture()
+            // The error itself can hold the file's path.
+            let nsError = error as NSError
+            log.error("Looping a file failed: \(nsError.domain, privacy: .public) \(nsError.code)")
+            state = .failed("The video file can't be played.")
+        }
     }
 
     private func runSession(urls: [URL], username: String, password: String) async {

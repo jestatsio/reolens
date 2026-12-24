@@ -1,0 +1,191 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import ReolinkStreaming
+
+/// Writes a tiny clip to the temp folder. The caller deletes it.
+private func makeClip(frames: Int, fps: Int32 = 15) async throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: "loop-\(UUID().uuidString).mp4")
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
+        AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false]
+    ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180
+    ])
+    // The index goes before the frames, so a test can cut the frames off.
+    writer.shouldOptimizeForNetworkUse = true
+    writer.add(input)
+    #expect(writer.startWriting())
+    writer.startSession(atSourceTime: .zero)
+    for frame in 0..<frames {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, try #require(adaptor.pixelBufferPool), &buffer)
+        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(adaptor.append(try #require(buffer), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps)))
+    }
+    input.markAsFinished()
+    await writer.finishWriting()
+    return url
+}
+
+@MainActor
+@Suite("A video file that plays over and over", .timeLimit(.minutes(1)))
+struct LoopingPlayerTests {
+
+    @Test("It keeps playing after the end, and stops when told")
+    func loops() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let player = LiveVideoPlayer(looping: clip)
+
+        player.start()
+        try await play(player, past: 13)
+        #expect(player.state == .playing)
+        #expect(player.naturalSize == CGSize(width: 320, height: 180))
+        while player.currentSnapshot() == nil { try await Task.sleep(for: .milliseconds(20)) }
+
+        let session = player.task
+        player.stop()
+        try await end(of: session)
+        #expect(player.state == .stopped)
+        #expect(player.currentSnapshot() == nil)
+    }
+
+    @Test("Each round goes on where the last one ended, and starts with a whole picture")
+    func timesKeepGrowing() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+
+        let file = try await LoopingFile.samples(of: clip)
+        #expect(file.frames.count == 6)
+        for index in 0..<20 {
+            let frame = try file.frame(index)
+            #expect(frame.presentationTimeStamp == CMTime(value: CMTimeValue(index), timescale: 15))
+            #expect(frame.numSamples == 1)
+            if index.isMultiple(of: 6) {
+                #expect(frame.sampleAttachments.first?[.notSync] as? Bool != true)
+            }
+        }
+    }
+
+    @Test("A missing file is a failure, without its path in the message")
+    func missing() async throws {
+        let player = LiveVideoPlayer(looping: URL(filePath: "/nowhere/demo.mp4"))
+        player.start()
+        try await end(of: player.task)
+        #expect(player.state == .failed("The video file can't be played."))
+    }
+
+    @Test("A file without a frame is a failure")
+    func noFrames() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let bytes = try Data(contentsOf: clip)
+        let frames = try #require(bytes.range(of: Data("mdat".utf8))).upperBound
+        // The eight bytes after the name are the length of the frames.
+        try bytes[..<(frames + 8)].write(to: clip)
+
+        let player = LiveVideoPlayer(looping: clip)
+        player.start()
+        try await end(of: player.task)
+        #expect(player.state == .failed("The video file can't be played."))
+    }
+
+    @Test("stop() wins over a frame that is already due")
+    func stopWhenAFrameIsDue() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let player = LiveVideoPlayer(looping: clip)
+        player.start()
+        try await play(player, past: 1)
+
+        // The wait for the next frame ends while this test holds the main
+        // actor, so the player can only go on after `stop()`.
+        holdMainActor(milliseconds: 300)
+        let count = player.enqueuedSampleCount
+        let session = player.task
+        player.stop()
+
+        try await end(of: session)
+        #expect(player.state == .stopped)
+        #expect(player.enqueuedSampleCount == count)
+        #expect(player.snapshotSession == nil)
+    }
+
+    @Test("The end of an old session leaves the new one alone", arguments: [true, false])
+    func stopThenStart(oldSessionPlayed: Bool) async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let player = LiveVideoPlayer(looping: clip)
+        player.start()
+        if oldSessionPlayed { try await play(player, past: 8) }
+
+        let oldSession = player.task
+        let oldLayerClock = player.displayLayer.controlTimebase
+        player.stop()
+        player.start()
+        let newSession = player.task
+        try await end(of: oldSession)
+        #expect(player.state == .connecting || player.state == .playing)
+        #expect(player.task == newSession)
+
+        while player.state == .connecting { try await Task.sleep(for: .milliseconds(2)) }
+        try await play(player, past: 8)
+        #expect(player.state == .playing)
+        #expect(player.displayLayer.controlTimebase !== oldLayerClock)
+        player.stop()
+        try await end(of: newSession)
+        #expect(player.state == .stopped)
+    }
+
+    @Test("After the Mac or the app slept, it goes on at its own speed")
+    func goesOnAfterSleep() async throws {
+        let clip = try await makeClip(frames: 6)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let player = LiveVideoPlayer(looping: clip)
+        player.start()
+        try await play(player, past: 1)
+        let layerClock = player.displayLayer.controlTimebase
+
+        // More than 20 frames are missed.
+        holdMainActor(milliseconds: 1_500)
+        let count = player.enqueuedSampleCount
+        let awake = ContinuousClock.now
+        try await play(player, past: count + 3)
+
+        // A frame is never early, however slow this machine is. One was due
+        // already, and one is for rounding.
+        let most = (ContinuousClock.now - awake) / .seconds(1) * 15 + 2
+        #expect(Double(player.enqueuedSampleCount - count) <= most)
+        #expect(player.displayLayer.controlTimebase !== layerClock)
+        player.stop()
+    }
+
+    // The suite's time limit ends each of these waits if the player hangs.
+
+    private func play(_ player: LiveVideoPlayer, past count: Int) async throws {
+        while player.enqueuedSampleCount <= count {
+            if case .failed(let why) = player.state { throw Failure(why: why) }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    private struct Failure: Error { let why: String }
+
+    /// `value` alone can't be interrupted.
+    private func end(of session: Task<Void, Never>?) async throws {
+        var ended = false
+        Task {
+            await session?.value
+            ended = true
+        }
+        while !ended { try await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    private func holdMainActor(milliseconds: UInt32) {
+        usleep(milliseconds * 1_000)
+    }
+}
