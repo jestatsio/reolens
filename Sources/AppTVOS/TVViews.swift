@@ -168,7 +168,7 @@ struct TVLiveFullscreenView: View {
                     TVCameraGridView(store: store)
                 }
             } else if case .failed = player?.state {
-                // The text inside `.failed` lists addresses, so it isn't shown.
+                // The text inside `.failed` is technical, so it isn't shown.
                 TVProblemView(
                     title: "Can't reach this camera", icon: "video.slash",
                     text: "Check that the camera is on, and that this Apple TV is on the same network.",
