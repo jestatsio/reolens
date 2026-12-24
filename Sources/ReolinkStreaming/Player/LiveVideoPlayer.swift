@@ -267,13 +267,16 @@ public final class LiveVideoPlayer {
             do {
                 try await playOne(url: url, username: username, password: password)
             } catch {
-                if await client?.loginAccepted == true { signedIn = true }
+                let refusal = await client?.refusal
+                if refusal != nil { signedIn = false } else if await client?.loginAccepted == true { signedIn = true }
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
                 if state == .playing { (hadPicture, reason) = (true, nil) }
                 removePicture()
                 log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 var error = error as? RTSPError ?? .interrupted(error)
+                // A keepalive found out before the stream ended.
+                if refusal == .certain { error = .authenticationFailed }
                 // The camera has taken the password, so this can have another
                 // cause. But only once: the password may have changed.
                 switch error {

@@ -6,6 +6,7 @@ import CryptoKit
 public struct DigestChallenge: Sendable {
     public let realm: String
     public let nonce: String
+    /// `auth`, or nil if the camera didn't ask for it.
     public let qop: String?
     public let algorithm: String?
     public let opaque: String?
@@ -13,7 +14,7 @@ public struct DigestChallenge: Sendable {
     public let isStale: Bool
 
     /// Nil for a kind of login that `DigestAuth` can't do, so for anything but
-    /// Digest with MD5.
+    /// Digest with MD5, and for one that only offers `auth-int`.
     public init?(headerValue: String) {
         // `Digest realm="...", nonce="...", qop="auth", algorithm=MD5`
         let trimmed = headerValue.trimmingCharacters(in: .whitespaces)
@@ -43,9 +44,11 @@ public struct DigestChallenge: Sendable {
         }
         guard let realm = params["realm"], let nonce = params["nonce"],
               params["algorithm"].map({ $0.uppercased() == "MD5" }) ?? true else { return nil }
+        let qops = params["qop"]?.lowercased().split(whereSeparator: { $0 == "," || $0 == " " }) ?? []
+        guard qops.isEmpty || qops.contains("auth") else { return nil }
         self.realm = realm
         self.nonce = nonce
-        self.qop = params["qop"]
+        self.qop = qops.isEmpty ? nil : "auth"
         self.algorithm = params["algorithm"]
         self.opaque = params["opaque"]
         self.isStale = params["stale"]?.lowercased() == "true"
@@ -66,11 +69,9 @@ public enum DigestAuth {
         let cnonce = cnonce ?? randomCnonce()
         let ha1 = md5("\(username):\(challenge.realm):\(password)")
         let ha2 = md5("\(method):\(uri)")
-        let qop = challenge.qop?.split(separator: ",").first.map(String.init)?
-            .trimmingCharacters(in: .whitespaces)
 
         let response: String
-        if let qop, qop == "auth" {
+        if challenge.qop != nil {
             response = md5("\(ha1):\(challenge.nonce):\(nc):\(cnonce):auth:\(ha2)")
         } else {
             response = md5("\(ha1):\(challenge.nonce):\(ha2)")
@@ -84,7 +85,7 @@ public enum DigestAuth {
             "response=\"\(response)\""
         ]
         if let algo = challenge.algorithm { parts.append("algorithm=\(algo)") }
-        if let qop, qop == "auth" {
+        if challenge.qop != nil {
             parts.append("qop=auth")
             parts.append("nc=\(nc)")
             parts.append("cnonce=\"\(cnonce)\"")

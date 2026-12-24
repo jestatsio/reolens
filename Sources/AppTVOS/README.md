@@ -39,7 +39,8 @@ camera list and the passwords come from CloudKit:
    new details or Try Again, also after Home or an iCloud account change. A
    camera that doesn't answer the login is tried once more by itself, one
    minute later. After that, only Try Again, new details or a picture start
-   this anew. Going Home and back sends no further login.
+   this anew, or opening the camera again. Going Home and back then sends no
+   further login.
 
 The record format is shared code: `Sources/ReolinkAPI/CameraCredential.swift`.
 The iPhone and Mac apps don't write the camera details yet, only the

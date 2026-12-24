@@ -145,6 +145,19 @@ public actor RTSPClient {
     private(set) var loginAccepted = false
     /// Or not answered.
     private var loginRefused = false
+    /// What a keepalive can find out while the video goes on. Its error reaches
+    /// nobody, so the player asks when the stream ends.
+    enum Refusal {
+        /// The next close or silence at a login is a refusal, too.
+        case likely
+        /// The camera turned down the new try as well.
+        case certain
+    }
+    private(set) var refusal: Refusal?
+    private var unansweredKeepalives = 0
+    /// The camera ignored two keepalives in a row. That can be its way to refuse
+    /// a password that has changed, so nothing more is sent with one.
+    private var keepsLoginBack = false
     private let sessionCnonce: String = DigestAuth.makeCnonce()
 
     public init(configuration: Configuration) {
@@ -366,8 +379,16 @@ public actor RTSPClient {
         guard connection != nil, keepaliveTask?.isCancelled == false else { return }
         do {
             _ = try await sendRequest(method: "OPTIONS", uri: aggregateURI)
+            unansweredKeepalives = 0
         } catch RTSPError.cancelled {
             // Connection closed mid-request — silent.
+        } catch RTSPError.interrupted(POSIXError.ETIMEDOUT) {
+            unansweredKeepalives += 1
+            log.debug("Keepalive without an answer")
+            if unansweredKeepalives == 2, authChallenge != nil {
+                keepsLoginBack = true
+                refusal = refusal ?? .likely
+            }
         } catch {
             log.debug("Keepalive failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
@@ -515,10 +536,13 @@ public actor RTSPClient {
             let response: RTSPResponse
             do {
                 response = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: login, extraHeaders: extraHeaders)
-            } catch RTSPError.interrupted where !hasNewTry && !loginAccepted {
+            } catch RTSPError.interrupted where !hasNewTry {
                 // The camera has just turned down a login.
-                throw RTSPError.closedAtLogin
+                if loginAccepted { refusal = .certain }
+                throw loginAccepted ? RTSPError.authenticationFailed : .closedAtLogin
             }
+            // The camera wants a login for this one, and doesn't get it.
+            if keepsLoginBack { return response }
             // Once the camera has accepted the login, a 403 is about this
             // stream. Not one to OPTIONS, the keepalive: that has no stream.
             guard response.statusCode == 401
@@ -531,6 +555,9 @@ public actor RTSPClient {
             guard let challenge, login == nil || (hasNewTry && deservesNewTry(challenge)) else {
                 log.warning("RTSP \(method, privacy: .public) login refused status=\(response.statusCode)")
                 loginRefused = true
+                // Only a keepalive gets a 403 here once a login was accepted. Some
+                // cameras may refuse just that, so the next address gets one login.
+                if login != nil { refusal = response.statusCode == 403 && loginAccepted ? .likely : .certain }
                 throw login == nil ? RTSPError.unsupportedLogin : .authenticationFailed
             }
             log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .private); retrying")
@@ -571,7 +598,7 @@ public actor RTSPClient {
     /// Compute a fresh `Authorization: Digest …` value for this request, if we
     /// have a cached challenge. Returns nil before the first 401.
     private func currentAuthorization(for method: String, uri: String) -> String? {
-        guard let challenge = authChallenge else { return nil }
+        guard let challenge = authChallenge, !keepsLoginBack else { return nil }
         ncCounter += 1
         let nc = String(format: "%08x", ncCounter)
         return DigestAuth.response(

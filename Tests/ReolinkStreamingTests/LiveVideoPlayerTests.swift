@@ -671,6 +671,59 @@ struct LiveVideoPlayerTests {
         #expect(camera.logins == ["OPTIONS", "DESCRIBE", "SETUP", "PLAY", "OPTIONS"])
     }
 
+    /// The password changed while the video plays, and the camera says so at the
+    /// keepalive. The other addresses would only repeat it.
+    @Test("A password refused at a keepalive isn't tried at every other address", arguments: [
+        (FakeCamera.Reply.status(FakeCamera.challenge(nonce: "2")), 2, 1, "Authentication failed"),
+        (.close, 2, 1, "Authentication failed"),
+        // Can be about keepalives only, so one more address may ask.
+        (.status("403 Forbidden"), 1, 2, "The camera closed the connection while signing in.")
+    ])
+    fileprivate func passwordChangesWhilePlaying(
+        refusal: FakeCamera.Reply, keepalives: Int, connections: Int, text: String
+    ) async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS", !request.isPlaying { return .ok }
+            guard let login = request.login else { return .status(FakeCamera.challenge()) }
+            if request.connection > 1 { return .close }
+            guard request.isPlaying else { return .ok }
+            if case .close = refusal, !login.contains("nonce=\"2\"") { return .status(FakeCamera.challenge(nonce: "2")) }
+            return refusal
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2", "3", "4"])
+
+        player.start()
+        try await until { camera.logins.count == 3 + keepalives }
+        camera.drop()
+        #expect(try await failure(of: player) == text)
+        #expect(player.state.isPasswordRefused)
+        await player.task?.value
+        #expect(camera.logins == ["DESCRIBE", "SETUP", "PLAY"] + Array(repeating: "OPTIONS", count: keepalives)
+            + Array(repeating: "DESCRIBE", count: connections - 1))
+        #expect(camera.connectionCount == connections)
+    }
+
+    /// Takes the client's eight seconds twice, and three to the next keepalive.
+    @Test("After two keepalives without an answer, no more logins are sent")
+    func silentKeepalives() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "SETUP" { return .status("200 OK\r\nSession: 1;timeout=9") }
+            if request.isPlaying { return request.login == nil ? .ok : .wait }
+            return request.login == nil && request.method != "OPTIONS" ? .status(FakeCamera.challenge()) : .ok
+        }
+        defer { camera.stop() }
+        let client = camera.client()
+        _ = try await client.connect()
+        try await client.setupVideo()
+        _ = try await client.play()
+        try await until { camera.keepalivesWithoutLogin > 0 }
+
+        await client.teardown()
+        #expect(camera.logins == ["DESCRIBE", "SETUP", "PLAY", "OPTIONS", "OPTIONS"])
+        #expect(await client.refusal == .likely)
+    }
+
     @Test("A 401 the app can't answer ends the search, and doesn't blame the password", arguments: [
         ("401 Unauthorized", 1, "The camera asks for a kind of sign-in that this app doesn't support."),
         ("401 Unauthorized" + FakeCamera.basic, 1, "The camera asks for a kind of sign-in that this app doesn't support."),
@@ -962,6 +1015,10 @@ private final class FakeCamera: @unchecked Sendable {
     /// The method of every request that came with a login.
     var logins: [String] { queue.sync { requests.filter { $0.login != nil }.map(\.method) } }
 
+    var keepalivesWithoutLogin: Int {
+        queue.sync { requests.count { $0.method == "OPTIONS" && $0.isPlaying && $0.login == nil } }
+    }
+
     @MainActor
     func player(_ paths: [String]) -> LiveVideoPlayer {
         let urls = paths.compactMap { URL(string: "rtsp://admin:secret@127.0.0.1:\(port)/\($0)") }
@@ -1026,7 +1083,7 @@ private final class FakeCamera: @unchecked Sendable {
         requests.append(request)
 
         let reply = { (status: String, body: String) in
-            Data("RTSP/1.0 \(status)\r\n\(sequence)\r\nSession: 1\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+            Data("RTSP/1.0 \(status)\r\n\(sequence)\r\n\(status.contains("Session:") ? "" : "Session: 1\r\n")Content-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
         }
         let send = { (status: String, body: String) in
             connection.send(content: reply(status, body), completion: .contentProcessed { _ in })
