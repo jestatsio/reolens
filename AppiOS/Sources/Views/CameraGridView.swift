@@ -302,7 +302,7 @@ struct CameraGridView: View {
 
     @ViewBuilder
     private func tile(for channel: ChannelStatus, stream: StreamKind, centerCrop: Bool = false) -> some View {
-        LiveTileView(
+        LiveTile(
             session: session,
             channel: channel,
             stream: stream,

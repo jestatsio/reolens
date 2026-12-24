@@ -23,9 +23,13 @@ public actor LivePlayerStartGate {
     /// Tuned empirically — 500 ms is fast enough that the user
     /// sees tiles coming alive progressively, slow enough that the
     /// hub doesn't drop sessions.
-    private let minStartIntervalSeconds: Double = 0.5
+    private let minStartIntervalSeconds: Double
 
-    private var lastStartTime: ContinuousClock.Instant = .now - .seconds(60)
+    private(set) var lastStartTime: ContinuousClock.Instant = .now - .seconds(60)
+
+    init(minStartIntervalSeconds: Double = 0.5) {
+        self.minStartIntervalSeconds = minStartIntervalSeconds
+    }
 
     /// Wait until enough time has elapsed since the previous
     /// `acquire()` return, then mark this slot as taken. Callers
@@ -36,21 +40,20 @@ public actor LivePlayerStartGate {
     /// Returns immediately when the gate has been idle longer than
     /// `minStartIntervalSeconds` — the rate-limit only kicks in when
     /// many starts pile up at once.
+    ///
+    /// Returns false, without taking a slot, when the caller is canceled.
     public func acquire() async -> Bool {
-        guard !Task.isCancelled else { return false }
-        let now = ContinuousClock.now
-        let elapsed = lastStartTime.duration(to: now)
         let minimum = Duration.seconds(minStartIntervalSeconds)
-        if elapsed < minimum {
-            let wait = minimum - elapsed
-            do {
-                try await Task.sleep(for: wait)
-            } catch {
-                return false
+        while !Task.isCancelled {
+            // Read again after each wait: another caller may have taken
+            // the slot meanwhile.
+            let elapsed = lastStartTime.duration(to: .now)
+            if elapsed >= minimum {
+                lastStartTime = .now
+                return true
             }
+            try? await Task.sleep(for: minimum - elapsed)
         }
-        guard !Task.isCancelled else { return false }
-        lastStartTime = .now
-        return true
+        return false
     }
 }

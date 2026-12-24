@@ -116,7 +116,7 @@ private struct SingleCameraFullscreen: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            LiveCameraTile(session: session, channel: channel, stream: .main)
+            LiveTile(session: session, channel: channel, stream: .main)
                 .ignoresSafeArea()
             ExitButton(onClose: onClose)
         }
