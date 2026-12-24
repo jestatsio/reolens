@@ -46,10 +46,9 @@ final class ThrowawayContainer: Sendable {
         #expect(all.camera(other.uuidString) == nil)
     }
 
-    @Test("Open Camera opens a hub's camera when it knows which, else the hub") func opens() {
-        let entity = CameraEntity(id: hub, displayName: "Drive")
-        #expect(OpenCameraIntent(camera: entity, channel: 4).target == .liveChannel(deviceID: hub, channelID: 4))
-        #expect(OpenCameraIntent(camera: entity).target == .liveCamera(deviceID: hub))
+    @Test("the control opens the chosen camera of a hub, and only the app without one") func opens() {
+        #expect(OpenControlCameraIntent(cameraID: hub, channel: 4).target == .liveChannel(deviceID: hub, channelID: 4))
+        #expect(OpenControlCameraIntent(cameraID: nil, channel: nil).target == nil)
     }
 
     @Test("cameras with the same name keep their places when a new picture changes the saved order") func sameName() {

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **A Cameras widget** with the latest pictures of up to six cameras, in the
+  extra-large size. A tap opens the camera.
+
 ### Changed
 
 - **Reolens needs macOS 27, iOS 27 or iPadOS 27.** Devices on version 26
@@ -25,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Cameras no longer disappear when two of your devices save the camera list
   at the same time.** Reolens now joins both lists. A camera you removed just
   before may come back once.
+- **The Camera Snapshot widget and the Open Camera control show the camera you
+  chose,** also when it is on a hub or sends 4K pictures. The control opens
+  Reolens when its camera is gone.
+- **Widgets no longer keep pictures and alerts of cameras you removed.**
 
 ## [0.10.5] — 2026-12-24
 
