@@ -34,6 +34,10 @@ public struct CameraListPersistence {
     public protocol Backend {
         @MainActor func read() -> Data?
         @MainActor func write(_ data: Data)
+        /// Move a pre-iCloud camera list into place. Default: nothing.
+        @MainActor func migrateLegacyIfNeeded()
+        /// Call `handler` when another device changes the list. Default: never.
+        @MainActor func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void)
     }
 
     /// Shared production instance — uses the iCloud backend.
@@ -43,6 +47,14 @@ public struct CameraListPersistence {
 
     public init(backend: any Backend) {
         self.backend = backend
+    }
+
+    func migrateLegacyIfNeeded() {
+        backend.migrateLegacyIfNeeded()
+    }
+
+    func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {
+        backend.observeRemoteChanges(handler)
     }
 
     /// Load the camera list from the backend. Returns nil when the
@@ -108,6 +120,11 @@ public struct CameraListPersistence {
     }
 }
 
+public extension CameraListPersistence.Backend {
+    func migrateLegacyIfNeeded() {}
+    func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {}
+}
+
 // MARK: - Production backend
 
 /// Forwards reads / writes to the existing `ICloudCameraStorage`
@@ -118,4 +135,8 @@ public struct ICloudCameraStorageBackend: CameraListPersistence.Backend {
     public static let shared = ICloudCameraStorageBackend()
     public func read() -> Data? { ICloudCameraStorage.shared.read() }
     public func write(_ data: Data) { ICloudCameraStorage.shared.write(data) }
+    public func migrateLegacyIfNeeded() { ICloudCameraStorage.shared.migrateLegacyLocalIfNeeded() }
+    public func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {
+        ICloudCameraStorage.shared.observeRemoteChanges(handler)
+    }
 }

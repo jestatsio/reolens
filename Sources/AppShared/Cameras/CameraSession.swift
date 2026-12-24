@@ -41,7 +41,8 @@ public struct TimestampedAIEvent: Sendable, Hashable, Identifiable {
 @MainActor
 @Observable
 public final class CameraSession {
-    public let entry: CameraEntry
+    /// Writable so a rename reaches open screens.
+    public internal(set) var entry: CameraEntry
     /// LAN credentials supplied at init time.
     public let credentials: CameraCredentials
     /// CGI client bound to `credentials`. External callers access
