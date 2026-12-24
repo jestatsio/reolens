@@ -3,10 +3,10 @@ import ReolinkAPI
 import ReolinkBaichuan
 import AppShared
 
-/// Modal sheet wrapper around `ChannelDetailContent`, used when a grid
+/// Modal sheet wrapper around `ChannelDetailView`, used when a grid
 /// tile is clicked. The same camera UI renders inline (without the sheet
 /// chrome) when a channel is selected in the sidebar — see
-/// `ChannelDetailContent` for the underlying view.
+/// `ChannelDetailView` for the underlying view.
 struct RichViewerSheet: View {
     let session: CameraSession
     let channel: ChannelStatus
@@ -16,7 +16,8 @@ struct RichViewerSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ChannelDetailContent(session: session, channel: channel)
+            ChannelDetailView(session: session, channel: channel)
+                .environment(\.opensAlerts, false)
         }
         .frame(minWidth: 920, minHeight: 600, idealHeight: 760)
     }

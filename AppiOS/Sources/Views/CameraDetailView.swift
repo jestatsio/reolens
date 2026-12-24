@@ -41,11 +41,11 @@ struct CameraDetailView: View {
         Group {
             if let focusedChannel,
                let channel = session.channels.first(where: { $0.channel == focusedChannel }) {
-                SingleChannelView(session: session, channel: channel)
+                ChannelDetailView(session: session, channel: channel)
             } else if session.channels.count > 1 {
                 CameraGridView(session: session)
             } else if let channel = session.channels.first {
-                SingleChannelView(session: session, channel: channel)
+                ChannelDetailView(session: session, channel: channel)
             } else {
                 connectingPlaceholder
             }

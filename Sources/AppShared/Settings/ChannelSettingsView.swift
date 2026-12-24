@@ -11,9 +11,8 @@ import AppKit
 /// camera-name and time overlays the camera bakes into the video stream,
 /// plus the device's AI-detection capability map and battery telemetry.
 ///
-/// Shared across macOS, iPadOS, and iPhone: macOS hosts it as a tab in
-/// `ChannelDetailContent`; iOS hosts it as the third tab of
-/// `SingleChannelView`. `Form { .formStyle(.grouped) }` renders natively
+/// Shared across macOS, iPadOS, and iPhone, as the Settings pane of
+/// `ChannelDetailView`. `Form { .formStyle(.grouped) }` renders natively
 /// on each platform.
 public struct ChannelSettingsView: View {
     let session: CameraSession

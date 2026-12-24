@@ -25,7 +25,8 @@ struct CameraSceneHost: View {
                let session = store.sessions[id],
                let ch = session.liveChannels.first(where: { $0.channel == channel })
                 ?? session.channels.first(where: { $0.channel == channel }) {
-                ChannelDetailContent(session: session, channel: ch)
+                ChannelDetailView(session: session, channel: ch)
+                    .environment(\.opensAlerts, false)
                     .navigationTitle(channelLabel(camera: camera, channel: ch))
             } else {
                 ContentUnavailableView(

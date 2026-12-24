@@ -211,7 +211,8 @@ private struct CameraSceneHostiOS: View {
             if let session = store.sessions[id],
                let ch = session.liveChannels.first(where: { $0.channel == channel })
                 ?? session.channels.first(where: { $0.channel == channel }) {
-                SingleChannelView(session: session, channel: ch)
+                ChannelDetailView(session: session, channel: ch)
+                    .environment(\.opensAlerts, false)
             } else {
                 ContentUnavailableView(
                     "Camera not available",

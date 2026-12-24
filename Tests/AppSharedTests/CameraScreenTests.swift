@@ -38,3 +38,31 @@ struct GridLayoutTests {
         #expect(GridLayout.fixedTileWidth(in: CGSize(width: 20, height: 20), columns: 5, rows: 5) == 0)
     }
 }
+
+@MainActor
+@Suite("Video size on the single-camera screen")
+struct VideoSizeTests {
+    private func size(_ width: CGFloat, _ height: CGFloat, controls: CGFloat, dualLens: Bool = false) -> CGSize {
+        ChannelDetailView.videoSize(
+            in: CGSize(width: width, height: height), controlsHeight: controls, isDualLens: dualLens)
+    }
+
+    @Test("fills the width when the controls fit under it")
+    func portrait() {
+        #expect(size(344, 700, controls: 400) == CGSize(width: 320, height: 180))
+        #expect(size(344, 700, controls: 400, dualLens: true) == CGSize(width: 320, height: 90))
+    }
+
+    @Test("shrinks to keep the controls on screen, but not below a watchable size")
+    func short() {
+        #expect(size(1624, 536, controls: 200).height == 300)
+        // A phone on its side: the picture gets all of it.
+        #expect(size(824, 324, controls: 400).height == 300)
+    }
+
+    @Test("without controls the picture gets all the room, and never a negative size")
+    func edges() {
+        #expect(size(1624, 536, controls: 0).height == 512)
+        #expect(size(0, 0, controls: 100) == .zero)
+    }
+}

@@ -43,11 +43,11 @@ struct CameraDetailView: View {
             // tabs + PTZ + rotate + talkback + fullscreen toggle. Single
             // source of UX so users don't need to remember which entry
             // points expose which controls.
-            ChannelDetailContent(session: session, channel: channel)
+            ChannelDetailView(session: session, channel: channel)
         } else if session.channels.count > 1 {
             MultiChannelGridView(session: session)
         } else if let channel = session.channels.first {
-            ChannelDetailContent(session: session, channel: channel)
+            ChannelDetailView(session: session, channel: channel)
         } else {
             ContentUnavailableView("Connecting…", systemImage: "bolt.horizontal")
         }
@@ -566,7 +566,7 @@ struct MultiChannelGridView: View {
             // 0.5.1 — multi-channel grid: force the camera-name
             // glass badge so users can tell adjacent tiles apart at
             // a glance. Single-camera detail views (which use
-            // `ChannelDetailContent.liveTab`'s tile) leave this
+            // `ChannelDetailView`'s tile) leave this
             // false because the name is already in the header /
             // toolbar and the badge would collide with Reolink's
             // own burned-in OSD timestamp.

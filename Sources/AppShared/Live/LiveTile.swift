@@ -86,6 +86,9 @@ public struct LiveTile: View {
                     liveUnavailableOverlay(message)
                 } else {
                     LiveVideoView(player: player, rotationDegrees: rotation)
+                        // Without a name, VoiceOver has nothing to land on and zoom.
+                        .accessibilityElement()
+                        .accessibilityLabel("Live video, \(channel.title)")
                     if player.state == .connecting {
                         spinner
                     }

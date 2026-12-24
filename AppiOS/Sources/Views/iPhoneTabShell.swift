@@ -65,7 +65,7 @@ struct iPhoneTabShell: View {
                         Group {
                             if let session = store.session(for: target.deviceID),
                                let channel = session.channels.first(where: { $0.channel == target.channel }) {
-                                SingleChannelView(session: session, channel: channel)
+                                ChannelDetailView(session: session, channel: channel)
                             } else if let session = store.session(for: target.deviceID) {
                                 // Session exists but channels haven't
                                 // arrived yet (still connecting).
@@ -146,7 +146,7 @@ struct iPhoneTabShell: View {
                 guard let entry = store.cameras.first(where: { $0.id == deviceID })
                 else { break }
                 // Hub-nested live tap → push the channel target so the
-                // user lands on the specific camera's SingleChannelView.
+                // user lands on the specific camera's ChannelDetailView.
                 // The per-channel destination falls back to the hub's
                 // grid view when channels haven't arrived yet, so this
                 // is safe even on a cold launch racing session mount.

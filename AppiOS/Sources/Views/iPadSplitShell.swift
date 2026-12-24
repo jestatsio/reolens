@@ -120,7 +120,7 @@ struct iPadSplitShell: View {
                     .navigationDestination(for: CameraChannelTarget.self) { target in
                         if let session = store.session(for: target.deviceID),
                            let channel = session.channels.first(where: { $0.channel == target.channel }) {
-                            SingleChannelView(session: session, channel: channel)
+                            ChannelDetailView(session: session, channel: channel)
                                 .id(target)
                         } else if let session = store.session(for: target.deviceID) {
                             CameraDetailView(session: session, focusedChannel: target.channel)
@@ -180,7 +180,7 @@ struct iPadSplitShell: View {
                 selectedSection = .channel(deviceID: deviceID, channel: channelID)
             case .recording(let deviceID, let channelID, _):
                 // Drill straight into the channel's detail; the inner
-                // SingleChannelView reads `pendingRecordingScroll`
+                // ChannelDetailView reads `pendingRecordingScroll`
                 // off the store on appear, flips to its Recordings
                 // tab, and auto-plays the closest clip.
                 selectedSection = .channel(deviceID: deviceID, channel: channelID)
@@ -317,12 +317,12 @@ struct iPadSplitShell: View {
             if let entry = store.cameras.first(where: { $0.id == deviceID }),
                let session = store.session(for: deviceID),
                let channel = session.channels.first(where: { $0.channel == channelID }) {
-                SingleChannelView(session: session, channel: channel)
+                ChannelDetailView(session: session, channel: channel)
                     .navigationTitle(channel.name ?? "Channel \(channelID + 1)")
                     // Belt-and-suspenders so SwiftUI rebuilds the
                     // detail when the user picks a different channel
                     // — same idiom we just added to macOS
-                    // `ChannelDetailContent`.
+                    // `ChannelDetailView`.
                     .id(SidebarSection.channel(deviceID: deviceID, channel: channelID))
             } else if let entry = store.cameras.first(where: { $0.id == deviceID }) {
                 // Session not ready yet (still connecting). Surface a

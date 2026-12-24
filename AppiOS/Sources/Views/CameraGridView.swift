@@ -63,7 +63,8 @@ struct CameraGridView: View {
         // modal presentation that's deterministic on every platform.
         .fullScreenCover(item: $selectedChannel) { channel in
             NavigationStack {
-                SingleChannelView(session: session, channel: channel)
+                ChannelDetailView(session: session, channel: channel)
+                    .environment(\.opensAlerts, false)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Done") { selectedChannel = nil }
@@ -316,7 +317,7 @@ struct CameraGridView: View {
             centerCropPreview: centerCrop,
             // 0.5.1 — multi-channel grid: force the camera-name
             // glass badge so users can tell adjacent tiles apart.
-            // Single-camera detail views (`SingleChannelView`) leave
+            // Single-camera detail views (`ChannelDetailView`) leave
             // it false because the camera name is already in the
             // nav title.
             forcesNameBadge: true

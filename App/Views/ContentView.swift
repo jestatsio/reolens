@@ -17,7 +17,7 @@ struct ContentView: View {
         } detail: {
             // 0.5.1 — force the detail pane to rebuild whenever the
             // sidebar selection changes. Without an explicit identity,
-            // SwiftUI reuses `ChannelDetailContent.@State tab` across
+            // SwiftUI reuses `ChannelDetailView.@State pane` across
             // (Camera A → Camera B) switches, so the user would see the
             // previous channel's tab + still-streaming player while the
             // new channel was selected. The user's explicit ask is for

@@ -1,0 +1,310 @@
+import SwiftUI
+import ReolinkAPI
+import ReolinkStreaming
+
+/// One camera: live video with its controls, its recordings and its settings.
+///
+/// Everything this view remembers belongs to one camera. Give it a new `id`
+/// where the camera can change under it.
+///
+/// Platform differences: only iPhone and iPad have Picture in Picture, because
+/// the Mac's version can't show this kind of video. The Live, Recordings and
+/// Settings picker is in the toolbar of a Mac window. A Mac sheet has no
+/// toolbar on top, and on iPhone and iPad it would take the place of the
+/// camera's name, so there it is above the content.
+public struct ChannelDetailView: View {
+    private enum Pane: String, CaseIterable {
+        case live = "Live", recordings = "Recordings", settings = "Settings"
+
+        var icon: String {
+            switch self {
+            case .live: "dot.radiowaves.left.and.right"
+            case .recordings: "rectangle.stack.badge.play"
+            case .settings: "gearshape"
+            }
+        }
+    }
+
+    private let session: CameraSession
+    private let channel: ChannelStatus
+
+    @Environment(CameraStore.self) private var store
+    @Environment(\.opensAlerts) private var opensAlerts
+    @Environment(\.isPresented) private var isPresented
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pane: Pane
+    /// The recording an alert is about, until `RecordingsView` has taken it.
+    @State private var recordingTarget: Date?
+    @State private var isFullscreen = false
+    @State private var showsControls = true
+    @State private var controlsHeight: CGFloat = 0
+    #if os(iOS)
+    @State private var player: LiveVideoPlayer?
+    @State private var pip: PiPObservable?
+    #endif
+
+    /// - Parameter recordingAt: Opens Recordings and plays the clip from
+    ///   around this time. Read once, when the view is made.
+    public init(session: CameraSession, channel: ChannelStatus, recordingAt: Date? = nil) {
+        self.session = session
+        self.channel = channel
+        _pane = State(initialValue: recordingAt == nil ? .live : .recordings)
+        _recordingTarget = State(initialValue: recordingAt)
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            if !picksInToolbar {
+                panePicker.padding(.horizontal, 12).padding(.vertical, 8)
+            }
+            switch pane {
+            case .live:
+                live
+            case .recordings:
+                RecordingsView(session: session, channel: channel, scrollTarget: recordingTarget)
+                    // It has its own copy by now. Kept here, the alert would
+                    // play again each time the user comes back to Recordings,
+                    // and a second tap on it would change nothing.
+                    .task(id: recordingTarget) { recordingTarget = nil }
+            case .settings:
+                ChannelSettingsView(session: session, channel: channel)
+            }
+        }
+        .navigationTitle(channel.title)
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            if picksInToolbar {
+                ToolbarItem(placement: .principal) { panePicker }
+            }
+            if pane == .live { liveToolbar }
+        }
+        .fullscreenVideo(isPresented: $isFullscreen) {
+            FullscreenLiveView(session: session, channel: channel)
+        }
+        // Also when this camera was on screen already.
+        .onChange(of: store.pendingRecordingScroll, initial: true) {
+            guard opensAlerts, let at = store.consumePendingRecordingScroll(
+                deviceID: session.entry.id, channel: channel.channel
+            ) else { return }
+            isFullscreen = false
+            recordingTarget = at
+            pane = .recordings
+        }
+        // Handoff carries the camera's id and channel, never its address.
+        .reolensCameraActivity(
+            cameraID: session.entry.id,
+            cameraName: session.entry.displayName,
+            channelID: channel.channel
+        )
+    }
+
+    private var picksInToolbar: Bool {
+        #if os(macOS)
+        !isPresented
+        #else
+        false
+        #endif
+    }
+
+    private var panePicker: some View {
+        Picker("Show", selection: $pane) {
+            ForEach(Pane.allCases, id: \.self) { Label($0.rawValue, systemImage: $0.icon) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    // MARK: - Live
+
+    private var live: some View {
+        GeometryReader { proxy in
+            let size = Self.videoSize(
+                in: proxy.size,
+                controlsHeight: showsControls ? controlsHeight : 0,
+                isDualLens: session.isDualLens(channel: channel.channel)
+            )
+            ScrollView {
+                VStack(spacing: Self.spacing) {
+                    tile
+                        .frame(width: size.width, height: size.height)
+                    if showsControls {
+                        controls
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                            .transition(.opacity)
+                    }
+                }
+                .padding(Self.spacing)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private static let spacing: CGFloat = 12
+
+    /// The largest picture that leaves room for the controls. When that would
+    /// be too small to watch, it takes the whole height, and the controls are a
+    /// scroll away.
+    static func videoSize(in space: CGSize, controlsHeight: CGFloat, isDualLens: Bool) -> CGSize {
+        let ratio: CGFloat = isDualLens ? 32.0 / 9.0 : 16.0 / 9.0
+        let full = max(0, space.height - 2 * spacing)
+        let left = controlsHeight > 0 ? full - controlsHeight - spacing : full
+        let width = max(0, space.width - 2 * spacing)
+        let height = min(width / ratio, left >= 200 ? left : full)
+        return CGSize(width: height * ratio, height: height)
+    }
+
+    private var tile: some View {
+        LiveTile(
+            session: session, channel: channel, stream: .main,
+            // A hub drops one of two streams to the same camera.
+            paused: isFullscreen,
+            onPlayerChanged: playerChanged
+        )
+        // The tile keeps its stream as long as it keeps its identity.
+        .id(channel.channel)
+        .zoomable()
+        .clipShape(.rect(cornerRadius: 10))
+    }
+
+    private var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 24) {
+                PTZControls(session: session, channel: channel.channel)
+                TalkButton(session: session, channel: channel.channel)
+                rotation
+            }
+            VStack(spacing: 16) {
+                PTZControls(session: session, channel: channel.channel)
+                TalkButton(session: session, channel: channel.channel)
+                rotation
+            }
+        }
+    }
+
+    private var rotation: some View {
+        HStack(spacing: 6) {
+            let degrees = store.rotation(for: session.entry.id, channel: channel.channel, stream: .main)
+            Text("\(degrees)°")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Rotated \(degrees) degrees")
+            Button("Rotate", systemImage: "rotate.right") {
+                store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: .main)
+            }
+            .help("Rotate the main feed 90° clockwise")
+        }
+        .fixedSize()
+    }
+
+    // Default placement on purpose. A Mac sheet, which is how the grid opens a
+    // camera, hides `.primaryAction` and `.secondaryAction`.
+    @ToolbarContentBuilder
+    private var liveToolbar: some ToolbarContent {
+        ToolbarItem {
+            Button("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") { isFullscreen = true }
+                .help("Show this camera feed fullscreen. Press Esc to exit.")
+                .keyboardShortcut("f", modifiers: [.command, .control])
+        }
+        ToolbarItem {
+            Button(showsControls ? "Hide Controls" : "Show Controls", systemImage: "slider.horizontal.3") {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsControls.toggle() }
+            }
+            .symbolVariant(showsControls ? .fill : .none)
+            .help("Show or hide the controls for moving, talking and rotating.")
+        }
+        #if os(iOS)
+        if let pip {
+            ToolbarItem { PiPButton(pip: pip) }
+        } else if player != nil {
+            ToolbarItem {
+                Button("Start Picture in Picture", systemImage: "pip.enter", action: startPiP)
+            }
+        }
+        #endif
+    }
+
+    // MARK: - Picture in Picture
+
+    private func playerChanged(_ player: LiveVideoPlayer?) {
+        #if os(iOS)
+        self.player = player
+        // The controller holds on to a video layer that has gone.
+        if player == nil { pip = nil }
+        #endif
+    }
+
+    #if os(iOS)
+    /// Makes the controller on the first tap, never earlier. Made during a
+    /// render, before its video layer is in a window, it froze the iPad.
+    private func startPiP() {
+        guard let player, let controller = LiveVideoPiP(player: player) else { return }
+        let pip = PiPObservable(controller: controller)
+        self.pip = pip
+        Task {
+            // It takes a moment to become possible, and until then `start()`
+            // does nothing. After two seconds the button is there to try again.
+            let deadline = Date.now.addingTimeInterval(2)
+            while !pip.isPossible, Date.now < deadline {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if pip.isPossible { controller.start() }
+        }
+    }
+    #endif
+}
+
+public extension EnvironmentValues {
+    /// Whether a camera screen opens the recording of an alert the user tapped.
+    /// Off where another screen is about to: a camera opened from the grid,
+    /// which closes when the alert's camera is chosen, and a camera in its own
+    /// window.
+    @Entry var opensAlerts = true
+}
+
+#if os(iOS)
+/// Gets a finished `PiPObservable`. Made here, there was a new one for each
+/// render, and all of them together froze the iPad.
+private struct PiPButton: View {
+    @ObservedObject var pip: PiPObservable
+
+    var body: some View {
+        Button(
+            pip.isActive ? "Stop Picture in Picture" : "Start Picture in Picture",
+            systemImage: pip.isActive ? "pip.exit" : "pip.enter"
+        ) {
+            pip.isActive ? pip.controller.stop() : pip.controller.start()
+        }
+        .disabled(!pip.isPossible)
+    }
+}
+
+/// Lets SwiftUI follow `LiveVideoPiP`, which reports its state the older way.
+@MainActor
+final class PiPObservable: ObservableObject {
+    let controller: LiveVideoPiP
+    @Published var isActive = false
+    @Published var isPossible = false
+
+    private var observations: [NSKeyValueObservation] = []
+
+    init(controller: LiveVideoPiP) {
+        self.controller = controller
+        observations = [
+            controller.observe(\.isActive, options: [.initial, .new]) { [weak self] _, change in
+                let value = change.newValue ?? false
+                Task { @MainActor [weak self] in self?.isActive = value }
+            },
+            controller.observe(\.isPossible, options: [.initial, .new]) { [weak self] _, change in
+                let value = change.newValue ?? false
+                Task { @MainActor [weak self] in self?.isPossible = value }
+            },
+        ]
+    }
+
+    deinit {
+        for observation in observations { observation.invalidate() }
+    }
+}
+#endif
