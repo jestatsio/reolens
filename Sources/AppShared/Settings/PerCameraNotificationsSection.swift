@@ -24,7 +24,9 @@ public struct PerCameraNotificationsSection: View {
     public var body: some View {
         Section {
             if store.cameras.isEmpty {
-                Text("No cameras yet. Add one in the Devices tab; per-camera notification toggles will appear here.")
+                Text(store.camerasAreMissing
+                    ? UnreadableCameraListView.message
+                    : "No cameras yet. Add one in the Devices tab; per-camera notification toggles will appear here.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

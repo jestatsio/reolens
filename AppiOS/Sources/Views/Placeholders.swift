@@ -14,7 +14,9 @@ struct LivePlaceholderView: View {
 
     var body: some View {
         Group {
-            if store.cameras.isEmpty {
+            if store.camerasAreMissing {
+                UnreadableCameraListView()
+            } else if store.cameras.isEmpty {
                 ContentUnavailableView {
                     Label("No Cameras", systemImage: "video.slash")
                 } description: {
@@ -148,7 +150,9 @@ struct DevicesPlaceholderView: View {
 
     var body: some View {
         Group {
-            if store.cameras.isEmpty {
+            if store.camerasAreMissing {
+                UnreadableCameraListView()
+            } else if store.cameras.isEmpty {
                 ContentUnavailableView {
                     Label("No Cameras", systemImage: "video.slash")
                 } description: {
@@ -230,7 +234,9 @@ struct RecordingsPlaceholderView: View {
     @Environment(CameraStore.self) private var store
 
     var body: some View {
-        if store.cameras.isEmpty {
+        if store.camerasAreMissing {
+            UnreadableCameraListView()
+        } else if store.cameras.isEmpty {
             ContentUnavailableView(
                 "No Cameras",
                 systemImage: "clock.arrow.circlepath",
