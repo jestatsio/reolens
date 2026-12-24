@@ -29,39 +29,24 @@ and a credentials-backed recordings search are sketched out below as a
 v2 — both need cross-target Keychain Sharing (or Watch Connectivity)
 that's out of scope for the initial cut.
 
-## Setting up the Xcode target
+## The Xcode target
 
-The SPM library is wired in [Package.swift](../../Package.swift) under the
-`AppWatch` product. The companion Xcode target needs to be created in
-[ReolensiOS.xcodeproj](../../AppiOS/ReolensiOS.xcodeproj) — Xcode's
-`File > New > Target > watchOS > Watch App` wizard is the right path.
+`ReolensWatch` is defined in [project.yml](../../AppiOS/project.yml) and
+links the `AppWatch` product from [Package.swift](../../Package.swift).
+To build it:
 
-1. **Bundle Identifier:** `com.reolens.Reolens.watchkitapp`
-2. **Minimum Deployment:** watchOS 11.0
-3. **Embed in:** ReolensiOS (paired companion).
-4. **App Group entitlement:** `group.com.reolens.Reolens` — same
-   group ID the iOS target already declares. Without this entitlement
-   `WatchSharedContainer.containerURL` returns `nil` and the watch
-   shows "No cameras yet" forever.
-5. **Package Dependencies:** add the `AppWatch` library product from
-   the local Swift package.
-6. **Create `WatchApp.swift` in the target** with:
+```sh
+cd AppiOS && xcodegen generate && cd ..
+xcodebuild -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensWatch \
+  -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO build
+```
 
-   ```swift
-   import SwiftUI
-   import AppWatch
-
-   @main
-   struct ReolensWatchApp: App {
-       var body: some Scene {
-           WindowGroup {
-               WatchRootView()
-           }
-       }
-   }
-   ```
-
-That's it for v1.
+- **Not embedded in the iPhone app yet.** An embedded Watch app needs its
+  own signing profile, and iPhone releases would fail without one.
+- **App Group:** the target needs `group.com.reolens.Reolens`, the same
+  group the iOS target declares. Without this entitlement
+  `WatchSharedContainer.containerURL` returns `nil` and the watch shows
+  "No cameras yet" forever.
 
 ## What's intentionally NOT in v1
 

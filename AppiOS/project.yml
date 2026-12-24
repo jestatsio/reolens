@@ -334,12 +334,11 @@ targets:
   # ------------------------------------------------------------------
   # Apple TV living-room viewer (0.7.0).
   #
-  # Standalone tvOS app (NOT embedded in the iOS bundle, unlike the
-  # watch app — so it lives directly in project.yml rather than being
-  # bolted on by a Ruby script). Live view only. Reads the camera list
-  # from iCloud Drive and the encrypted CameraCredential records from
-  # the user's private CloudKit DB (published by iOS/macOS when "Stream
-  # on Apple TV" is on). All logic is in the AppTVOS SPM library.
+  # Standalone tvOS app (NOT embedded in the iOS bundle). Live view
+  # only. Reads the camera list from iCloud Drive and the encrypted
+  # CameraCredential records from the user's private CloudKit DB
+  # (published by iOS/macOS when "Stream on Apple TV" is on). All logic
+  # is in the AppTVOS SPM library.
   # ------------------------------------------------------------------
   ReolensTVOS:
     type: application
@@ -376,6 +375,40 @@ targets:
     dependencies:
       - package: Reolens
         product: AppTVOS
+  # ------------------------------------------------------------------
+  # Apple Watch companion. All logic is in the AppWatch SPM library.
+  #
+  # Not embedded in ReolensiOS yet: an embedded Watch app needs its own
+  # signing profile, and iPhone releases would fail without one.
+  # ------------------------------------------------------------------
+  ReolensWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources:
+      - path: Watch
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Reolens
+        CFBundleShortVersionString: "0.10.3"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.reolens.Reolens
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.watchkitapp
+        PRODUCT_NAME: Reolens
+        MARKETING_VERSION: "0.10.3"
+        CURRENT_PROJECT_VERSION: "19"
+        DEVELOPMENT_TEAM: 5M9UT7VQ8Q
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Watch/ReolensWatch.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "4"
+    dependencies:
+      - package: Reolens
+        product: AppWatch
   # ------------------------------------------------------------------
   # Native macOS App Store app (0.7.0).
   #

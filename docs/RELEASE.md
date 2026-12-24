@@ -65,11 +65,9 @@ the release if they diverge (AGENTS.md §13). Edit, regenerate, verify:
 - [ ] `App/Info.plist` → `CFBundleShortVersionString` (the reference) and
   `App/Widgets/Info.plist`.
 - [ ] `AppiOS/project.yml` → every `MARKETING_VERSION` (iOS, Widgets,
-  Notification Service, tvOS, `ReolensMac`) **and** the iOS targets'
+  Notification Service, tvOS, `ReolensMac`, Watch) **and** every literal
   `info.properties.CFBundleShortVersionString`.
-- [ ] `AppiOS/ci_scripts/add_watch_target.rb` → `MARKETING_VERSION`; and
-  `AppiOS/Watch/Info.plist` → `CFBundleShortVersionString`.
-- [ ] Regenerate the committed iOS plists: `cd AppiOS && xcodegen generate`.
+- [ ] Regenerate the committed plists: `cd AppiOS && xcodegen generate`.
 - [ ] `bash Scripts/check-versions.sh` → green.
 - [ ] **CHANGELOG.md** — add the new version section + the compare-link at the
   bottom.

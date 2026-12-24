@@ -319,6 +319,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Build Watch app
+        run: |
+          xcodebuild \
+            -project AppiOS/ReolensiOS.xcodeproj \
+            -scheme ReolensWatch \
+            -destination 'generic/platform=watchOS' \
+            -derivedDataPath build-watch \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
       # Signed locally ("-"), not unsigned: without entitlements CloudKit
       # crashes the app at launch.
       - name: Run iPhone UI tests
