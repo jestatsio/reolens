@@ -72,7 +72,6 @@ struct ChangeAddressSheet: View {
             TextField(name, text: text)
                 .multilineTextAlignment(.trailing)
                 .focused($focusedField, equals: field)
-                .accessibilityLabel(name)
         }
         #else
         TextField(name, text: text)
