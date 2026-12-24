@@ -265,6 +265,8 @@ struct TVLiveFullscreenView: View {
             preferredCodec: camera.preferredCodec
         )
         let newPlayer = LiveVideoPlayer(urls: urls, username: camera.username, password: credential.password)
+        // The whole picture, also of a doorbell or a camera with two lenses.
+        newPlayer.displayLayer.videoGravity = .resizeAspect
         newPlayer.start()
         player = newPlayer
         starts += 1
