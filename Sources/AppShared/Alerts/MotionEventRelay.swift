@@ -356,7 +356,10 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
             await RelayDiagnostics.shared.recordPublisherSave(outcome: outcomeOnSuccess)
             // Not after a refusal: iCloud just turned the field down.
             if decision == .allow, refusal == nil {
-                await Self.addLate(lateDescription, to: saved) { _ = try await db.save($0) }
+                await Self.addLate(lateDescription, to: saved) {
+                    // It may have been turned off while the alert was being saved.
+                    if DescriptionSwitch.isOnNow { _ = try await db.save($0) }
+                }
             }
         } catch let error as CKError where error.code == .serverRecordChanged {
             // Already published (e.g. retry after partial success or

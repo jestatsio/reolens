@@ -28,13 +28,15 @@ struct MotionEventDescriptionTests {
         #expect(record.encryptedValues.allKeys().isEmpty)
     }
 
-    @Test("the alert extension, which can't use AppShared, reads the same names")
+    @Test("the alert extension, which can't use AppShared, reads the same names, encrypted and only while on")
     func extensionNames() throws {
         let file = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../AppiOS/NotificationService/NotificationService.swift")
         let source = try String(contentsOf: file, encoding: .utf8)
         #expect(source.contains("\"\(MotionEvent.RecordKey.aiDescription)\""))
         #expect(source.contains("\"\(DescriptionSwitch.key)\""))
+        #expect(source.contains("bool(forKey: Self.descriptionsEnabledKey) == true"))
+        #expect(source.contains("record.encryptedValues[Self.recordKeyAIDescription]"))
     }
 
     @Test("late text goes onto the record iCloud returned, and without text there is no second save")
