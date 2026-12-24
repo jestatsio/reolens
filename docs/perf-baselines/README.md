@@ -50,10 +50,10 @@ Inventory only — none of these are commitments. Once the baseline is
 in, profile traces will narrow this list.
 
 - `URLSessionConfiguration.ephemeral` in
-  [Sources/AppShared/Live/CameraPreviewService.swift:40-42](../../Sources/AppShared/Live/CameraPreviewService.swift:40) —
+  [Sources/AppShared/Live/CameraPreviewService.swift:40-42](../../Sources/AppShared/Live/CameraPreviewService.swift#L40) —
   may force TLS handshakes on every preview refresh.
 - RTSP TCP socket setup cost — the actor in
-  [Sources/ReolinkStreaming/RTSP/RTSPClient.swift:45](../../Sources/ReolinkStreaming/RTSP/RTSPClient.swift:45)
+  [Sources/ReolinkStreaming/RTSP/RTSPClient.swift:45](../../Sources/ReolinkStreaming/RTSP/RTSPClient.swift#L45)
   opens a fresh socket per session; could a per-camera pool win warm
   re-open?
 - VTDecompressionSession recreation — currently per `start()`; caching

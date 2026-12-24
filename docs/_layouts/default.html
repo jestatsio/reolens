@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ page.title | escape_once }} | {{ site.title }}</title>
   <meta name="description" content="{{ page.description | default: site.description | escape_once }}">
-  <link rel="canonical" href="https://reolens.io{{ page.url }}">
+  <link rel="canonical" href="https://reolens.io{{ page.url | remove: '.html' }}">
   <link rel="icon" type="image/png" href="/assets/icon-128.png">
   <link rel="stylesheet" href="/styles.css">
   <style>
