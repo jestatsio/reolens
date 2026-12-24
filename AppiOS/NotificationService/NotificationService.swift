@@ -54,12 +54,17 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
 
     /// Mirrors of `MotionEvent.RecordKey.*` in AppShared. Pinned to
     /// strings so the NSE doesn't pull the AppShared module just for
-    /// five constants.
+    /// six constants.
     private static let recordKeyDetection = "detection"
     private static let recordKeyChannel = "channel"
     private static let recordKeyCameraID = "cameraID"
     private static let recordKeySnapshot = "snapshot"
     private static let recordKeyCameraName = "cameraName"
+    /// Encrypted: read it only through `encryptedValues`. Never log it.
+    private static let recordKeyAIDescription = "aiDescription"
+
+    /// Mirror of `DescriptionSwitch.key`, in the App Group `UserDefaults`.
+    private static let descriptionsEnabledKey = "com.reolens.aiDescriptions.enabled"
 
     /// App Group used for cross-process telemetry. Must match the
     /// `application-groups` entitlement on both the host iOS app and
@@ -342,6 +347,12 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             content.body = cameraName
         } else if let channel {
             content.body = "Channel \(channel + 1)"
+        }
+        // Same layout as `AlertDescription.body` in AppShared. Text that
+        // comes after the alert isn't waited for.
+        if UserDefaults(suiteName: Self.appGroupID)?.bool(forKey: Self.descriptionsEnabledKey) == true,
+           let description = record.encryptedValues[Self.recordKeyAIDescription] as? String {
+            content.body += "\n\(description)"
         }
         // Carry the camera UUID + channel + event time forward in
         // userInfo so a tap can route into the right camera. The
