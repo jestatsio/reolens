@@ -26,6 +26,8 @@ struct CameraStoreNavigationTests {
         var data: Data?
         func read() -> Data? { data }
         func write(_ data: Data) { self.data = data }
+        func conflict() -> CameraListPersistence.Conflict? { nil }
+        func inOneStep(_ body: () throws -> Void) throws { try body() }
     }
 
     let backend = MemoryBackend()

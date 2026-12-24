@@ -42,10 +42,11 @@ public final class CameraListPersistence {
         @MainActor var mayStartList: Bool { get }
         /// The list from before iCloud. Default: none.
         @MainActor func legacyList() throws -> Data?
-        /// The lists that iCloud kept beside the saved one. Nil when there are none, the default.
+        /// The lists that iCloud kept beside the saved one. Nil when there are none.
+        /// No default here and for `inOneStep`: a forgotten one would lose cameras silently.
         @MainActor func conflict() -> Conflict?
         /// Runs `body` so that no other device's list comes between what it
-        /// reads and what it writes. Default: just runs it.
+        /// reads and what it writes.
         @MainActor func inOneStep(_ body: () throws -> Void) throws
         /// Call `handler` when another device changes the list, and once when
         /// iCloud has answered. Default: never.
@@ -246,8 +247,6 @@ public extension CameraListPersistence.Backend {
     var iCloudHasAnswered: Bool { true }
     @MainActor var mayStartList: Bool { iCloudHasAnswered }
     func legacyList() -> Data? { nil }
-    func conflict() -> CameraListPersistence.Conflict? { nil }
-    @MainActor func inOneStep(_ body: () throws -> Void) throws { try body() }
     func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {}
 }
 
