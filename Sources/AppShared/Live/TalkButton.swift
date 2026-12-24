@@ -63,14 +63,17 @@ struct TalkButton: View {
             )
             .overlay(alignment: .topLeading) {
                 // Above the button, where it doesn't push the other controls away.
-                if isOverVideo, let error = talk.error {
-                    Text(error)
-                        .font(.caption)
-                        .frame(width: 240, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .reolensGlassBadge()
-                        .alignmentGuide(.top) { $0[.bottom] + 8 }
+                // The stack is always there, because a guide inside `if` is ignored.
+                VStack {
+                    if isOverVideo, let error = talk.error {
+                        Text(error)
+                            .font(.caption)
+                            .frame(width: 240, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .reolensGlassBadge()
+                    }
                 }
+                .alignmentGuide(.top) { $0[.bottom] + 8 }
             }
 
             if !isOverVideo, let error = talk.error {
