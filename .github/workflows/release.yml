@@ -1,13 +1,14 @@
 name: Release
 
 # Tag-driven release pipeline. Push `v0.1.0` (etc.) and this workflow
-# uploads BOTH platforms to App Store Connect / TestFlight under ONE
+# uploads every platform to App Store Connect / TestFlight under ONE
 # multiplatform app record (shared bundle id com.reolens.Reolens):
 #   • mac-testflight — archives the ReolensMac scheme, exports a signed
 #     .pkg, uploads it to the Mac App Store / TestFlight.
 #   • ios-testflight — archives the ReolensiOS scheme, exports a signed
 #     .ipa, uploads it to TestFlight.
-# The two run in parallel and are independent.
+#   • tvos-testflight — the same for the ReolensTVOS scheme (Apple TV).
+# The uploads run in parallel and are independent.
 #
 # 0.7.0 retired the macOS Developer-ID DMG + Sparkle pipeline: the Mac app
 # now ships exclusively through the App Store (it updates via the store,
@@ -408,6 +409,139 @@ jobs:
       - name: Build + upload to TestFlight
         run: ./Scripts/build-ios.sh upload
 
+  # Apple TV TestFlight upload: ios-testflight for the ReolensTVOS scheme,
+  # under the same app record (see that job for why each step is there).
+  # Nothing depends on this job.
+  tvos-testflight:
+    name: Apple TV TestFlight upload
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      AC_API_KEY_ID: ${{ secrets.AC_API_KEY_ID }}
+      AC_API_ISSUER_ID: ${{ secrets.AC_API_ISSUER_ID }}
+      AC_API_KEY_P8_BASE64: ${{ secrets.AC_API_KEY_P8_BASE64 }}
+      IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      TEAM_ID: ${{ vars.TEAM_ID }}
+
+    steps:
+      - name: Resolve tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+          else
+            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      - name: Select newest Xcode 27
+        run: |
+          XCODE_PATH=$(
+            find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' \
+              | grep -viE 'beta|candidate' \
+              | sort -V \
+              | tail -n 1
+          )
+          if [ -z "$XCODE_PATH" ]; then
+            echo "No released Xcode 27.x found." >&2
+            ls /Applications/ | grep -i Xcode || true
+            exit 1
+          fi
+          echo "Selecting $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Show available tvOS SDKs (diagnostic)
+        run: xcodebuild -showsdks | grep -i tvos
+
+      - name: Import Apple Distribution signing cert
+        env:
+          P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="ios-build.keychain"
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          security default-keychain -s "${KEYCHAIN}"
+          security set-keychain-settings -lut 7200 "${KEYCHAIN}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          echo "${P12_BASE64}" | base64 -D > /tmp/ios-cert.p12
+          security import /tmp/ios-cert.p12 -k "${KEYCHAIN}" \
+            -P "${P12_PASSWORD}" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          rm -f /tmp/ios-cert.p12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          security find-identity -v -p codesigning "${KEYCHAIN}" | grep -i "Apple Distribution" || {
+              echo "::error::Apple Distribution identity not visible after import" >&2
+              exit 1
+          }
+
+      - name: Import iOS signing cert
+        run: |
+          set -euo pipefail
+          if [[ -n "${IOS_CERTIFICATE_P12_BASE64:-}" ]]; then
+            P12_BASE64="${IOS_CERTIFICATE_P12_BASE64}"
+            P12_PASSWORD="${IOS_CERTIFICATE_PASSWORD:-}"
+            echo "==> Importing IOS_CERTIFICATE_P12_BASE64 into runner keychain"
+          elif [[ -n "${MACOS_CERTIFICATE_P12_BASE64:-}" ]]; then
+            P12_BASE64="${MACOS_CERTIFICATE_P12_BASE64}"
+            P12_PASSWORD="${MACOS_CERTIFICATE_PASSWORD:-}"
+            echo "==> Falling back to MACOS_CERTIFICATE_P12_BASE64 (may contain both identities)"
+          else
+            echo "==> No iOS cert secret set — skipping import."
+            echo "    If signing fails, add IOS_CERTIFICATE_P12_BASE64 +"
+            echo "    IOS_CERTIFICATE_PASSWORD secrets."
+            exit 0
+          fi
+          KEYCHAIN="build.keychain"
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          security default-keychain -s "${KEYCHAIN}"
+          security set-keychain-settings -lut 7200 "${KEYCHAIN}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          echo "${P12_BASE64}" | base64 -D > /tmp/ios-cert.p12
+          security import /tmp/ios-cert.p12 -k "${KEYCHAIN}" \
+            -P "${P12_PASSWORD}" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          rm -f /tmp/ios-cert.p12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+
+      - name: Dump available codesigning identities (diagnostic)
+        run: |
+          echo "==> Codesigning identities in default keychain:"
+          security find-identity -v -p codesigning || true
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Install Python deps for pre-flight diagnostic
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/ascvenv
+          /tmp/ascvenv/bin/pip install --quiet pyjwt cryptography
+          echo "/tmp/ascvenv/bin" >> "$GITHUB_PATH"
+
+      - name: Bump CURRENT_PROJECT_VERSION to GitHub run number
+        run: |
+          set -euo pipefail
+          sed -i.bak -E "s/CURRENT_PROJECT_VERSION: \"[0-9]+\"/CURRENT_PROJECT_VERSION: \"${GITHUB_RUN_NUMBER}\"/g" AppiOS/project.yml
+          rm AppiOS/project.yml.bak
+
+      - name: Build + upload to TestFlight
+        run: ./Scripts/build-tvos.sh upload
+
   # GitHub Release. Runs only after BOTH platform uploads succeed, so a
   # tag never gets a GitHub Release unless its TestFlight builds actually
   # shipped. No binaries are attached — the apps live on the App Store now
@@ -467,6 +601,7 @@ jobs:
   github-release:
     name: GitHub Release
     runs-on: ubuntu-latest
+    # Apple TV isn't listed, so its problems never hold back iPhone and Mac.
     needs: [mac-testflight, ios-testflight, cli]
     steps:
       - name: Resolve tag

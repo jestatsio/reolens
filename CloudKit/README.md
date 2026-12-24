@@ -80,6 +80,9 @@ iCloud Drive.
   flipped later. `password` must be encrypted the first time the field
   exists.
 
+The release workflow uploads the Apple TV app to TestFlight, so it reads
+**Production** too: without `CameraCredential` there, it finds no cameras.
+
 ## Materialize + promote the snapshot
 
 ```bash

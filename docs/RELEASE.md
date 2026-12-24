@@ -17,6 +17,21 @@ once:
 - **iOS / iPadOS:** [`IOS_RELEASE.md`](IOS_RELEASE.md)
 - **macOS:** [`MAC_RELEASE.md`](MAC_RELEASE.md)
 
+**Apple TV** shares the app record, bundle id, API key and Apple Distribution
+cert. Do these once, by hand, before the first tag that uploads it:
+
+1. In App Store Connect > Reolens, add the **tvOS** platform (the API key
+   can't). Missed: the Apple TV upload fails.
+2. In developer.apple.com > Identifiers > `com.reolens.Reolens`, confirm that
+   iCloud is on with container `iCloud.com.reolens.Reolens`. Missed: the Apple
+   TV archive fails to sign.
+
+Then check signing with `./Scripts/build-tvos.sh archive`, with
+`AC_API_KEY_ID`, `AC_API_ISSUER_ID` and `AC_API_KEY_P8_PATH` set. The first
+run creates the tvOS profile. In
+`codesign -d --entitlements - build-tvos/ReolensTVOS.xcarchive/Products/Applications/Reolens.app`,
+look for `CloudKit` and the container name.
+
 GitHub secrets the release workflow needs (all already configured):
 
 | Secret / var | Used for |
@@ -84,15 +99,18 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The tag fires [`.github/workflows/release.yml`](../.github/workflows/release.yml),
-four jobs:
+five jobs:
 
 1. **`mac-testflight`** — archives `ReolensMac`, exports a signed `.pkg`,
    uploads via `xcrun altool --type macos`.
 2. **`ios-testflight`** — archives `ReolensiOS`, exports a signed `.ipa`,
    uploads to TestFlight.
-3. **`cli`** (0.10.0) — builds the Apple silicon `reolens-cli` tarball via
+3. **`tvos-testflight`** — the same for `ReolensTVOS` (Apple TV). Nothing
+   waits for it: if it fails, iPhone, Mac and the GitHub Release still ship.
+4. **`cli`** (0.10.0) — builds the Apple silicon `reolens-cli` tarball via
    `Scripts/build-cli.sh` (ad-hoc signed until a Developer ID cert exists).
-4. **`github-release`** — after all three succeed, publishes the GitHub
+5. **`github-release`** — after `mac-testflight`, `ios-testflight` and `cli`
+   succeed, publishes the GitHub
    Release for the tag with the CLI tarball attached (the apps themselves
    live on the App Store).
 
@@ -100,6 +118,9 @@ four jobs:
 
 - [ ] Both builds process on App Store Connect (~10–30 min), then appear in
   **TestFlight** under the one app (iOS + macOS sections).
+- [ ] Check the `tvos-testflight` job too; a GitHub Release doesn't mean it
+  passed. Don't invite testers to the Apple TV build until iPhone and Mac can
+  share cameras with it: until then it finds none.
 - [ ] Invite testers if needed (internal = instant; external = one-time Beta
   App Review on the first build).
 - [ ] When ready for the public App Store, submit the build for review from the
@@ -126,6 +147,7 @@ There's no DMG/appcast to yank anymore — rollback is App-Store-shaped:
 - Version gate: [`Scripts/check-versions.sh`](../Scripts/check-versions.sh)
 - CI: [`.github/workflows/release.yml`](../.github/workflows/release.yml)
 - Platform setup: [`IOS_RELEASE.md`](IOS_RELEASE.md), [`MAC_RELEASE.md`](MAC_RELEASE.md)
+- Apple TV build and upload: [`Scripts/build-tvos.sh`](../Scripts/build-tvos.sh)
 
 ---
 
