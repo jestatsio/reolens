@@ -199,4 +199,13 @@ struct WeeklyScheduleTests {
     func cellAtPoint(point: CGPoint, width: Double, day: Int, hour: Int) {
         #expect(WeeklyScheduleEditor.cell(at: point, gridWidth: width) == .init(weekday: day, hour: hour))
     }
+
+    @Test("A quick drag skips no cell, in either direction", arguments: [
+        (CGPoint(x: 5, y: 85), CGPoint(x: 282, y: 85), Set((0...23).map { WeeklySchedule.CellCoord(weekday: 3, hour: $0) })),
+        (CGPoint(x: 126, y: 145), CGPoint(x: 126, y: 25), Set((0...6).map { .init(weekday: $0, hour: 10) })),
+        (CGPoint(x: 5, y: 25), CGPoint(x: 5, y: 25), [.init(weekday: 0, hour: 0)]),
+    ])
+    func quickDrag(from start: CGPoint, to end: CGPoint, expected: Set<WeeklySchedule.CellCoord>) {
+        #expect(Set(WeeklyScheduleEditor.cells(from: start, to: end, gridWidth: 287)) == expected)
+    }
 }

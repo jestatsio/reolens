@@ -34,6 +34,8 @@ public struct WeeklyScheduleEditor: View {
 
     /// Where the last drag began.
     @State private var dragStart: CGPoint?
+    /// How far it has painted.
+    @State private var dragEnd = CGPoint.zero
     @State private var dragSetValue: Bool = true
     @State private var gridWidth: CGFloat = 0
 
@@ -60,6 +62,8 @@ public struct WeeklyScheduleEditor: View {
             ForEach(0..<7, id: \.self) { day in
                 Text(Self.weekdayLabel(day))
                     .font(.caption.monospacedDigit().weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
                     .frame(width: 32, height: 18, alignment: .trailing)
                     .padding(.trailing, 4)
             }
@@ -128,13 +132,33 @@ public struct WeeklyScheduleEditor: View {
                 // new start.
                 if dragStart != value.startLocation {
                     dragStart = value.startLocation
-                    let origin = Self.cell(at: value.startLocation, gridWidth: gridWidth)
-                    dragSetValue = !schedule.isEnabled(at: origin)
-                    schedule.set(origin, to: dragSetValue)
+                    dragEnd = value.startLocation
+                    dragSetValue = !schedule.isEnabled(at: Self.cell(at: value.startLocation, gridWidth: gridWidth))
                 }
-                schedule.set(Self.cell(at: value.location, gridWidth: gridWidth), to: dragSetValue)
+                paint(to: value.location)
             }
-            .onEnded { _ in dragStart = nil }
+            .onEnded { value in
+                if dragStart != nil { paint(to: value.location) }
+                dragStart = nil
+            }
+    }
+
+    private func paint(to point: CGPoint) {
+        guard readOnlyReason == nil else { return }
+        var painted = schedule
+        for cell in Self.cells(from: dragEnd, to: point, gridWidth: gridWidth) { painted.set(cell, to: dragSetValue) }
+        schedule = painted
+        dragEnd = point
+    }
+
+    /// All cells on the way, since a quick finger is reported only every few cells.
+    /// In steps smaller than half a cell, which is at least 11 points wide.
+    nonisolated static func cells(from start: CGPoint, to end: CGPoint, gridWidth: CGFloat) -> [WeeklySchedule.CellCoord] {
+        let steps = max(1, Int(max(abs(end.x - start.x), abs(end.y - start.y)) / 5))
+        return (0...steps).map { step in
+            let part = CGFloat(step) / CGFloat(steps)
+            return cell(at: CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part), gridWidth: gridWidth)
+        }
     }
 
     /// The cell under a point of `grid`, or the nearest one. Follows the sizes

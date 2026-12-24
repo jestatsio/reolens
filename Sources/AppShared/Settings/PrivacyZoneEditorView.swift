@@ -60,6 +60,7 @@ public struct PrivacyZoneEditorView: View {
         // a glass card lifted above the surrounding Form so the user
         // sees it as the focal point of the section.
         .reolensGlassCard()
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Motion privacy zone editor")
     }
 
@@ -89,7 +90,7 @@ public struct PrivacyZoneEditorView: View {
     }
 
     private func zoneOverlay(proxy: GeometryProxy) -> some View {
-        ForEach(model.zones) { zone in
+        ForEach(Array(model.zones.enumerated()), id: \.element.id) { index, zone in
             let frame = frameForZone(zone, in: proxy.size, dragOffset: dragOffsets[zone.id] ?? .zero)
             RoundedRectangle(cornerRadius: 6)
                 .fill(.red.opacity(0.20))
@@ -108,6 +109,7 @@ public struct PrivacyZoneEditorView: View {
                             .padding(4)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Remove zone \(index + 1)")
                 }
                 .frame(width: frame.width, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
