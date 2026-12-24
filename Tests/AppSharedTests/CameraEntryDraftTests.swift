@@ -99,7 +99,7 @@ struct CameraEntryDraftTests {
         #expect(!message.contains("@"))
     }
 
-    private func found(_ host: String = "10.0.0.5", port: Int = 80, name: String? = nil, _ transport: ControlTransport?) -> CameraEntryDraft {
+    private func found(_ host: String = "10.0.0.5", port: Int = 80, name: String? = nil, transport: ControlTransport?) -> CameraEntryDraft {
         CameraEntryDraft(
             DiscoveredDevice(host: host, port: port, name: name, kindHint: "Camera", controlTransport: transport),
             username: "admin"
@@ -111,7 +111,7 @@ struct CameraEntryDraftTests {
         (8000, ControlTransport.http, 8000, false), (443, .https, 443, true), (9000, .baichuan, 80, false), (80, nil, 80, false),
     ] as [(Int, ControlTransport?, Int, Bool)])
     func foundCamera(port: Int, transport: ControlTransport?, savedPort: Int, useHTTPS: Bool) {
-        guard case .valid(let entry) = found(port: port, name: "Argus", transport).validate(existing: []) else {
+        guard case .valid(let entry) = found(port: port, name: "Argus", transport: transport).validate(existing: []) else {
             Issue.record("expected valid")
             return
         }
@@ -122,14 +122,14 @@ struct CameraEntryDraftTests {
 
     @Test("a found camera with no name gets its address")
     func unnamedDevice() {
-        guard case .valid(let entry) = found(.http).validate(existing: []) else { Issue.record("expected valid"); return }
+        guard case .valid(let entry) = found(transport: .http).validate(existing: []) else { Issue.record("expected valid"); return }
         #expect(entry.displayName == "10.0.0.5")
     }
 
     @Test("a found camera that is already in the list is refused")
     func foundDuplicateRejected() {
         let existing = [CameraEntry(displayName: "Existing", host: "10.0.0.5", port: 8000, username: "admin")]
-        #expect(errors(found(port: 8000, .http).validate(existing: existing))?[.host] != nil)
+        #expect(errors(found(port: 8000, transport: .http).validate(existing: existing))?[.host] != nil)
     }
 
     @Test(
@@ -141,7 +141,7 @@ struct CameraEntryDraftTests {
             displayName: "Existing", host: "10.0.0.5", port: 80,
             username: "admin", controlTransport: saved
         )]
-        #expect(errors(found(port: 443, .https).validate(existing: existing))?[.host] != nil)
+        #expect(errors(found(port: 443, transport: .https).validate(existing: existing))?[.host] != nil)
     }
 
     @Test("typed ports 80 and 443 are different cameras")
