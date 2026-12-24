@@ -37,6 +37,8 @@ public actor CGIClient {
     private let decoder: JSONDecoder
     private var token: Token?
     private var loginTask: Task<Token, any Error>?
+    private var turnTaken = false
+    private var turnWaiters: [CheckedContinuation<Void, any Error>] = []
     private var transportBusy = false
     private var transportWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -181,22 +183,26 @@ public actor CGIClient {
     /// load and the next one succeeds; one transparent retry keeps the
     /// recordings list robust without bouncing the whole reconnect path.
     public func sendCapturingRaw<P: Encodable & Sendable>(_ command: CGICommand<P>) async throws -> Data {
+        let commands = [AnyEncodable(command)]
         var attempt = 0
         while true {
             attempt += 1
-            let activeToken = try await login()
+            // Back off between turns, so the next request isn't held up.
+            if attempt > 1 { try await Task.sleep(for: .milliseconds(300)) }
+            try await waitForTurn()
+            defer { endTurn() }
+            let activeToken = try await loginInTurn()
             let data: Data
             do {
-                data = try await postRaw(commands: [AnyEncodable(command)], token: activeToken.name)
+                data = try await postRaw(commands: commands, token: activeToken.name)
             } catch let urlError as URLError where Self.isTransientTransportError(urlError) && attempt == 1 {
                 log.notice("sendCapturingRaw transient \(urlError.code.rawValue); one retry after 300 ms")
-                try await Task.sleep(for: .milliseconds(300))
                 continue
             }
             if attempt == 1, Self.responseSignalsLoginRequired(data) {
                 log.notice("sendCapturingRaw response indicates loginRequired; dropping token and retrying once")
                 self.token = nil
-                continue
+                return try await postRaw(commands: commands, token: loginInTurn().name)
             }
             return data
         }
@@ -231,7 +237,9 @@ public actor CGIClient {
     public func sendBatch<P: Encodable & Sendable, T: Decodable & Sendable>(
         _ commands: [CGICommand<P>]
     ) async throws -> [CGIResponse<T>] {
-        try await sendBatchRetrying(commands: commands.map { AnyEncodable($0) }, valueType: T.self)
+        try await waitForTurn()
+        defer { endTurn() }
+        return try await sendBatchRetrying(commands: commands.map { AnyEncodable($0) }, valueType: T.self)
     }
 
     private func sendBatchRetrying<T: Decodable & Sendable>(
@@ -239,7 +247,7 @@ public actor CGIClient {
         valueType: T.Type,
         attempt: Int = 0
     ) async throws -> [CGIResponse<T>] {
-        let activeToken = try await login()
+        let activeToken = try await loginInTurn()
         let raw = try await postRaw(commands: commands, token: activeToken.name)
         let responses = try decodeAny(raw, as: T.self)
         // If any response says login required, drop the token and retry once.
@@ -248,6 +256,41 @@ public actor CGIClient {
             return try await sendBatchRetrying(commands: commands, valueType: T.self, attempt: 1)
         }
         return responses
+    }
+
+    /// Requests take turns, first come, first served. A turn lasts through
+    /// logging in, sending, and one retry after a refused token, so a "stop"
+    /// can't reach the camera before its "move". `login()` stays outside this
+    /// line: a snapshot waits for the login, not for the requests ahead of it.
+    /// Never call this during a turn, which would wait for itself.
+    private func waitForTurn() async throws {
+        if turnTaken {
+            try await withCheckedThrowingContinuation { turnWaiters.append($0) }
+        }
+        turnTaken = true
+    }
+
+    private func endTurn() {
+        if turnWaiters.isEmpty {
+            turnTaken = false
+        } else {
+            turnWaiters.removeFirst().resume()
+        }
+    }
+
+    /// `login()` for the request whose turn it is. Every waiting request needs
+    /// the same login, so a failure fails them all: a wrong password costs one
+    /// attempt and a dead camera one timeout, not one per request.
+    private func loginInTurn() async throws -> Token {
+        try Task.checkCancellation()
+        do {
+            return try await login()
+        } catch {
+            let waiters = turnWaiters
+            turnWaiters = []
+            for waiter in waiters { waiter.resume(throwing: error) }
+            throw error
+        }
     }
 
     private func postRaw(commands: [AnyEncodable], token: String?) async throws -> Data {
