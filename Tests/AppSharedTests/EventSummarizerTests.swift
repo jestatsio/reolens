@@ -80,4 +80,18 @@ struct EventSummarizerTests {
         #expect(digest.headline == "3 clips today.")
         #expect(digest.bulletPoints == ["Porch: 3"])
     }
+
+    @Test("The summary follows new detections when the clip total stays the same")
+    func summaryFollowsDetections() async {
+        let summarizer = EventSummarizer()
+        let day = Date()
+        let id = UUID()
+        func porch(_ triggers: [DetectionType: Int]) -> [EventSummarizer.CameraSummary] {
+            [.init(cameraID: id, cameraName: "Porch", totalClips: 3, triggers: triggers)]
+        }
+        let before = await summarizer.summarize(day: day, perCamera: porch([.person: 1]))
+        let after = await summarizer.summarize(day: day, perCamera: porch([.person: 1, .vehicle: 2]))
+        #expect(before.headline == "3 clips today: 1 person.")
+        #expect(after.headline == "3 clips today: 2 vehicle, 1 person.")
+    }
 }

@@ -51,37 +51,16 @@ public actor EventSummarizer {
         }
     }
 
-    /// Cache key — a digest is stable as long as the inputs are stable.
-    private struct CacheKey: Hashable {
-        let day: Date
-        let cameraIDs: [UUID]
-        let totalClips: Int
-    }
-
-    private var cache: [CacheKey: DailyDigest] = [:]
-
     public init() {}
 
     /// Produce a digest for the given day's recordings, grouped by
-    /// camera. Re-uses a cached result when the same set of inputs has
-    /// been summarized before.
+    /// camera.
     public func summarize(
         day: Date,
         perCamera: [CameraSummary]
     ) async -> DailyDigest {
-        let key = CacheKey(
-            day: Calendar.current.startOfDay(for: day),
-            cameraIDs: perCamera.map(\.cameraID).sorted(),
-            totalClips: perCamera.reduce(0) { $0 + $1.totalClips }
-        )
-        if let hit = cache[key] { return hit }
-
-        let digest = fallbackDigest(perCamera: perCamera)
-        cache[key] = digest
-        return digest
+        fallbackDigest(perCamera: perCamera)
     }
-
-    public func clearCache() { cache.removeAll() }
 
     // MARK: - Counts
 
