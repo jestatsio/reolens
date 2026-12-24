@@ -40,8 +40,8 @@ struct CameraStoreNavigationTests {
     }
 
     func makeStore() -> CameraStore {
-        let persistence = CameraListPersistence(backend: backend)
-        persistence.save([porch, yard])
+        let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
+        try! persistence.save([porch, yard])
         return CameraStore(listPersistence: persistence, preferences: preferences)
     }
 
@@ -112,7 +112,7 @@ struct CameraStoreNavigationTests {
         store.rename(porch.id, to: "  Front Door ")
         #expect(session.entry.displayName == "Front Door")
         #expect(store.cameras.first?.displayName == "Front Door")
-        #expect(CameraListPersistence(backend: backend).load()?.first?.displayName == "Front Door")
+        #expect(try! CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).load()?.first?.displayName == "Front Door")
         store.rename(porch.id, to: "   ")
         #expect(store.cameras.first?.displayName == "Front Door")
     }
@@ -124,7 +124,7 @@ struct CameraStoreNavigationTests {
         let session = openSession(yard, in: store)
         var renamed = yard
         renamed.displayName = "Garden"
-        CameraListPersistence(backend: backend).save([porch, renamed])
+        try! CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).save([porch, renamed])
         store.reloadFromStorageIfChanged()
         #expect(store.cameras.last?.displayName == "Garden")
         #expect(session.entry.displayName == "Garden")
@@ -137,7 +137,7 @@ struct CameraStoreNavigationTests {
         store.moveCameras(fromOffsets: [0], toOffset: 2)
         #expect(store.orderedCameras().map(\.id) == [yard.id, porch.id])
         // The order is saved in the injected preferences, not the real ones.
-        #expect(CameraStore(listPersistence: CameraListPersistence(backend: backend), preferences: preferences)
+        #expect(CameraStore(listPersistence: CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)), preferences: preferences)
             .orderedCameras().map(\.id) == [yard.id, porch.id])
         store.moveCameras(fromOffsets: [1], toOffset: 0)
         #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id])

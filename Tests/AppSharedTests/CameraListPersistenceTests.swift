@@ -35,13 +35,13 @@ struct CameraListPersistenceTests {
     // MARK: - Round trips
 
     @Test("save → load round-trips a one-entry list")
-    func roundTripSingle() {
+    func roundTripSingle() throws {
         let backend = InMemoryBackend()
-        let persistence = CameraListPersistence(backend: backend)
+        let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
         let entry = makeEntry(name: "Front Door")
 
-        persistence.save([entry])
-        let loaded = persistence.load()
+        try persistence.save([entry])
+        let loaded = try persistence.load()
         try? #require(loaded != nil)
         #expect(loaded?.count == 1)
         #expect(loaded?.first?.id == entry.id)
@@ -49,58 +49,30 @@ struct CameraListPersistenceTests {
     }
 
     @Test("save → load round-trips a multi-entry list and preserves order")
-    func roundTripMulti() {
+    func roundTripMulti() throws {
         let backend = InMemoryBackend()
-        let persistence = CameraListPersistence(backend: backend)
+        let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
         let a = makeEntry(name: "A")
         let b = makeEntry(name: "B")
         let c = makeEntry(name: "C")
 
-        persistence.save([a, b, c])
-        let loaded = persistence.load() ?? []
+        try persistence.save([a, b, c])
+        let loaded = try persistence.load() ?? []
         #expect(loaded.map(\.id) == [a.id, b.id, c.id])
     }
 
     @Test("load returns nil when the backend is empty")
-    func loadFromEmpty() {
+    func loadFromEmpty() throws {
         let backend = InMemoryBackend()
-        let persistence = CameraListPersistence(backend: backend)
-        #expect(persistence.load() == nil)
+        let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
+        #expect(try persistence.load() == nil)
     }
 
-    @Test("load returns nil when the backend has malformed bytes (no throw)")
+    @Test("load throws when the backend has malformed bytes")
     func loadMalformed() {
         let backend = InMemoryBackend()
         backend.buffer = Data([0xff, 0xfe, 0xfd])
         let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
-        #expect(persistence.load() == nil)
-    }
-
-    // MARK: - hasChanged
-
-    @Test("hasChanged is false when the in-memory list matches the backend")
-    func hasChangedFalseWhenMatch() {
-        let backend = InMemoryBackend()
-        let persistence = CameraListPersistence(backend: backend)
-        let entry = makeEntry(name: "Front")
-        persistence.save([entry])
-        #expect(!persistence.hasChanged(comparedTo: [entry]))
-    }
-
-    @Test("hasChanged is true when the backend has different entries")
-    func hasChangedTrueWhenDiverged() {
-        let backend = InMemoryBackend()
-        let persistence = CameraListPersistence(backend: backend)
-        let entryOnBackend = makeEntry(name: "On disk")
-        persistence.save([entryOnBackend])
-        let entryInMemory = makeEntry(name: "In memory")
-        #expect(persistence.hasChanged(comparedTo: [entryInMemory]))
-    }
-
-    @Test("hasChanged is false when the backend is empty (no diff to publish)")
-    func hasChangedFalseWhenEmpty() {
-        let backend = InMemoryBackend()
-        let persistence = CameraListPersistence(backend: backend)
-        #expect(!persistence.hasChanged(comparedTo: [makeEntry(name: "any")]))
+        #expect(throws: (any Error).self) { try persistence.load() }
     }
 }

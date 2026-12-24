@@ -284,7 +284,7 @@ public struct AddCameraView: View {
             // Scrolls to it: the found cameras can push the fields off screen.
             focusedField = [.host, .port, .username].first { errors[$0] != nil }
         case .valid(let entry):
-            store.add(entry, password: password)
+            _ = store.add(entry, password: password)
             dismiss()
         }
     }

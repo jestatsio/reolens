@@ -60,7 +60,7 @@ public struct CameraEntityQuery: EntityQuery {
 
     @MainActor
     private static func loadCameras() async -> [CameraEntity] {
-        guard let data = ICloudCameraStorage.shared.read(),
+        guard let data = try? ICloudCameraStorage.shared.read(),
               let entries = try? JSONDecoder().decode([CameraEntry].self, from: data)
         else { return [] }
         return entries.map { CameraEntity(id: $0.id, displayName: $0.displayName) }
