@@ -4,44 +4,58 @@ import Testing
 import VideoToolbox
 @testable import ReolinkStreaming
 
-/// Writes a tiny clip to the temp folder. The caller deletes it.
-private func makeClip(frames: Int, fps: Int32 = 15) async throws -> URL {
+/// Six gray 320×180 frames at 15 a second, as an H.264 file. The first one is
+/// the only keyframe. Encoding them here would tie the tests to the machine.
+private let clipData = Data(base64Encoded: """
+    AAAAHGZ0eXBtcDQyAAAAAWlzb21tcDQxbXA0MgAAAu1tb292AAAAbG12aGQAAAAA51KjL+dSoy8AAAJYAAAA8AABAAABAAAAAAAAAAAAAAAAAQAAAAAA
+    AAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACeXRyYWsAAABcdGtoZAAAAAHnUqMv51KjLwAA
+    AAEAAAAAAAAA8AAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAABQAAAALQAAAAAACRlZHRzAAAAHGVsc3QA
+    AAAAAAAAAQAAAPAAAAAAAAEAAAAAAfFtZGlhAAAAIG1kaGQAAAAA51KjL+dSoy8AAAJYAAAA8FXEAAAAAAAxaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAA
+    AAAAAENvcmUgTWVkaWEgVmlkZW8AAAABmG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAA
+    AVhzdGJsAAAAtnN0c2QAAAAAAAAAAQAAAKZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAUAAtABIAAAASAAAAAAAAAABAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBZAAN/+EAFSdkAA2sUjBQZ+fAWoEBARhWve+AgAEABCj+CYsAAAAKZmllbAEAAAAACmNocm0AAAAA
+    ABBwYXNwAAAAAQAAAAEAAAAYc3R0cwAAAAAAAAABAAAABgAAACgAAAAUc3RzcwAAAAAAAAABAAAAAQAAABJzZHRwAAAAACAQEBAQEAAAABxzdHNjAAAA
+    AAAAAAEAAAABAAAABgAAAAEAAAAsc3RzegAAAAAAAAAAAAAABgAAAKgAAAAyAAAANAAAADcAAAA3AAAANwAAABRzdGNvAAAAAAAAAAEAAAMZAAAAAW1k
+    YXQAAAAAAAABwwAAAAwGAAeCYloAAAMAQIAAAAAVBgURA4f0Ts0KS9yhlDrD1JsXHwCAAAAAKyW4ICC/hFXaZvinXKAyu/AnVFpkAfVAAENPIygkkYPj
+    lMYA9wAAZIggtDAAAABMJQPLggILhFXaZvinXKAyu/AnVFpkAfVAAENPIygkkYPjlMYA9wAAZIglTxuo8Aes9hnXfcMntX8NmUEZ1RW6GFF9kYP9Xk1r
+    UuSfwAAAABUGBREDh/ROzQpL3KGUOsPUmxcfAIAAAAAIIeEFE/8AAeEAAAAJIQPOEFE/AAHhAAAAFQYFEQOH9E7NCkvcoZQ6w9SbFx8AgAAAAAkh4gkR
+    /4cAEbAAAAAKIQPOIJEfhwARsAAAABUGBREDh/ROzQpL3KGUOsPUmxcfAIAAAAAKIeMNEL/6WACdgAAAAAwhA84w0Qv/+lgAnYAAAAAVBgURA4f0Ts0K
+    S9yhlDrD1JsXHwCAAAAACiHkERD//jhABUwAAAAMIQPOQREP//44QAVMAAAAFQYFEQOH9E7NCkvcoZQ6w9SbFx8AgAAAAAoh5RUQQ/6MsAFfAAAADCED
+    zlFRBD/+jLABXw==
+    """, options: .ignoreUnknownCharacters) ?? Data()
+
+/// Writes the clip to the temp folder. The caller deletes it.
+private func makeClip() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appending(path: "loop-\(UUID().uuidString).mp4")
-    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
-        AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false],
-        // A busy hardware encoder adds keyframes of its own.
-        AVVideoEncoderSpecificationKey: [
-            kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false
-        ]
-    ])
-    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input)
-    // Not from the adaptor's pool, which can go away while it is used.
-    var picture: CVPixelBuffer?
-    CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &picture)
-    let buffer = try #require(picture)
-    // The index goes before the frames, so a test can cut the frames off.
-    writer.shouldOptimizeForNetworkUse = true
-    writer.add(input)
-    #expect(writer.startWriting())
-    writer.startSession(atSourceTime: .zero)
-    for frame in 0..<frames {
-        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps)))
-    }
-    input.markAsFinished()
-    await writer.finishWriting()
+    try clipData.write(to: url)
     return url
 }
 
+/// Ends the whole run if a test outlives the suite's time limit. The limit
+/// itself runs on Swift's shared threads, so it can't end a test that blocks
+/// them all.
+private struct HardStop: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
+    ) async throws {
+        let ended = DispatchSemaphore(value: 0)
+        defer { ended.signal() }
+        Thread.detachNewThread {
+            if ended.wait(timeout: .now() + 70) == .timedOut { fatalError("\(test.name) hangs") }
+        }
+        try await function()
+    }
+}
+
 @MainActor
-@Suite("A video file that plays over and over", .timeLimit(.minutes(1)))
+@Suite("A video file that plays over and over", .timeLimit(.minutes(1)), HardStop())
 struct LoopingPlayerTests {
 
     @Test("It keeps playing after the end, and stops when told")
     func loops() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let player = LiveVideoPlayer(looping: clip)
 
@@ -60,7 +74,7 @@ struct LoopingPlayerTests {
 
     @Test("Each round goes on where the last one ended, and starts with a whole picture")
     func timesKeepGrowing() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
 
         let file = try await LoopingFile.samples(of: clip)
@@ -85,7 +99,7 @@ struct LoopingPlayerTests {
 
     @Test("A file without a frame is a failure")
     func noFrames() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let bytes = try Data(contentsOf: clip)
         let frames = try #require(bytes.range(of: Data("mdat".utf8))).upperBound
@@ -100,7 +114,7 @@ struct LoopingPlayerTests {
 
     @Test("stop() wins over a file that was just read")
     func stopWhenTheFileIsRead() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let player = LiveVideoPlayer(looping: clip)
 
@@ -123,7 +137,7 @@ struct LoopingPlayerTests {
 
     @Test("stop() wins over a frame that is already due")
     func stopWhenAFrameIsDue() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let player = LiveVideoPlayer(looping: clip)
         player.start()
@@ -144,7 +158,7 @@ struct LoopingPlayerTests {
 
     @Test("The end of an old session leaves the new one alone", arguments: [true, false])
     func stopThenStart(oldSessionPlayed: Bool) async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let player = LiveVideoPlayer(looping: clip)
         player.start()
@@ -170,7 +184,7 @@ struct LoopingPlayerTests {
 
     @Test("After the Mac or the app slept, it goes on at its own speed")
     func goesOnAfterSleep() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let player = LiveVideoPlayer(looping: clip)
         player.start()
@@ -194,7 +208,7 @@ struct LoopingPlayerTests {
     /// iOS takes decoders away from an app in the background.
     @Test("Snapshots go on after the system took their decoder away")
     func lostSnapshotDecoder() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let player = LiveVideoPlayer(looping: clip)
         player.start()
@@ -213,7 +227,7 @@ struct LoopingPlayerTests {
 
     @Test("A new snapshot decoder waits for a keyframe, and no old picture is saved until then")
     func snapshotDecoderNeedsAKeyframe() async throws {
-        let clip = try await makeClip(frames: 6)
+        let clip = try makeClip()
         defer { try? FileManager.default.removeItem(at: clip) }
         let file = try await LoopingFile.samples(of: clip)
         let player = LiveVideoPlayer(looping: clip)
