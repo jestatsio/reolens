@@ -55,18 +55,22 @@ struct DescribingMacTests {
         refusals: [CKError.Code],
         onRefusal: () -> Void = {}
     ) async -> (tries: [CKRecord], refusal: CKError.Code?, error: CKError.Code?) {
-        var tries: [CKRecord] = []
+        var tries: [CKRecord] = [], refusal: CKError.Code?
         do {
-            let refusal = try await CloudKitHubStatusPublisher.saveHeartbeat(hub("Mac mini")) {
+            try await CloudKitHubStatusPublisher.saveHeartbeat(hub("Mac mini")) {
                 tries.append($0)
                 guard tries.count > refusals.count else {
                     onRefusal()
                     throw CKError(refusals[tries.count - 1])
                 }
+            } refused: {
+                // Before the second try, which may fail too.
+                #expect(tries.count == 1)
+                refusal = ($0 as? CKError)?.code
             }
-            return (tries, (refusal as? CKError)?.code, nil)
+            return (tries, refusal, nil)
         } catch {
-            return (tries, nil, (error as? CKError)?.code)
+            return (tries, refusal, (error as? CKError)?.code)
         }
     }
 
@@ -93,10 +97,11 @@ struct DescribingMacTests {
         #expect(!status.canDescribe)
     }
 
-    @Test("refused twice, it fails with the second error, and a canceled one isn't tried again")
+    @Test("refused twice, it reports both errors, and a canceled one isn't tried again")
     func notAThirdTime() async {
         let twice = await beat(refusals: [.invalidArguments, .networkFailure])
         #expect(twice.tries.count == 2)
+        #expect(twice.refusal == .invalidArguments)
         #expect(twice.error == .networkFailure)
         await Task {
             let canceled = await beat(refusals: [.operationCancelled]) { withUnsafeCurrentTask { $0?.cancel() } }

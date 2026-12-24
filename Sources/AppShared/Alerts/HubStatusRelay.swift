@@ -167,7 +167,7 @@ public actor CloudKitHubStatusPublisher {
 
         let db = CKContainer(identifier: containerID).privateCloudDatabase
         do {
-            let refusal = try await Self.saveHeartbeat(status) { record in
+            try await Self.saveHeartbeat(status) { record in
                 // `.allKeys` upserts the stable-ID record, overwriting the
                 // previous heartbeat regardless of its change tag.
                 let (saved, _) = try await db.modifyRecords(
@@ -178,9 +178,8 @@ public actor CloudKitHubStatusPublisher {
                 )
                 // A refused record is a result here, not a thrown error.
                 _ = try saved[record.recordID]?.get()
-            }
-            if let refusal {
-                log.warning("Hub heartbeat sent without canDescribe (error \((refusal as NSError).code))")
+            } refused: { [log] error in
+                log.warning("Hub heartbeat refused, trying without canDescribe (error \((error as NSError).code))")
             }
             if let enrolledHash { CloudKitAccountIdentityGuard.enroll(hash: enrolledHash) }
             log.debug("Hub heartbeat written (publisherEnabled=\(status.relayPublisherEnabled, privacy: .public))")
@@ -190,20 +189,20 @@ public actor CloudKitHubStatusPublisher {
     }
 
     /// A field iCloud doesn't know must not make this Mac look offline: a
-    /// refused heartbeat is saved once more without `canDescribe`. Returns
-    /// the first error then.
+    /// refused heartbeat is saved once more without `canDescribe`. `refused`
+    /// gets the first error before that.
     static func saveHeartbeat(
         _ status: HubStatus,
-        save: (CKRecord) async throws -> Void
-    ) async throws -> (any Error)? {
+        save: (CKRecord) async throws -> Void,
+        refused: (any Error) -> Void
+    ) async throws {
         do {
             try await save(status.toRecord())
-            return nil
         } catch {
             guard !Task.isCancelled else { throw error }
+            refused(error)
             // A new record: this one would list the field as changed even when cleared.
             try await save(status.toRecord(withCanDescribe: false))
-            return error
         }
     }
 }
