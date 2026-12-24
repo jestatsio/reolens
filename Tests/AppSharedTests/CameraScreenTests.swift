@@ -67,7 +67,7 @@ struct VideoSizeTests {
         }
         #expect(over(1000, 700) && over(1000, 700, dualLens: true))
         // An iPhone on its side, and upright.
-        #expect(over(828, 230))
+        #expect(over(828, 230) && over(667, 181))
         #expect(!over(402, 700))
         // Too flat for the round pad.
         #expect(!over(500, 700, dualLens: true))

@@ -200,8 +200,9 @@ struct ChannelDetailView: View {
     private var keepsControls: Bool { voiceOver || switchControl }
 
     /// Below the video where it is too small for them, as on an upright iPhone.
+    /// The round pad and its margins are 156 high.
     static func putsControlsOverVideo(in space: CGSize, isDualLens: Bool) -> Bool {
-        space.width >= 480 && videoSize(in: space, controlsHeight: 0, isDualLens: isDualLens).height >= 170
+        space.width >= 480 && videoSize(in: space, controlsHeight: 0, isDualLens: isDualLens).height >= 156
     }
 
     private static let spacing: CGFloat = 12

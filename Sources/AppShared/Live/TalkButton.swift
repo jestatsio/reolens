@@ -102,13 +102,15 @@ struct TalkButton: View {
     }
 
     /// Glass like the other controls over the video, and a plain fill below it.
+    /// Tinted glass would turn gray in a Mac window that isn't active.
     private struct Fill: ViewModifier {
         let color: Color
         let isGlass: Bool
 
         func body(content: Content) -> some View {
             if isGlass {
-                content.glassEffect(.regular.tint(color).interactive(), in: .capsule)
+                content.glassEffect(.clear.interactive(), in: .capsule)
+                    .background(color, in: .capsule)
             } else {
                 content.background(color, in: .capsule)
             }

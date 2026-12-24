@@ -46,12 +46,16 @@ struct CameraControls: View {
                 .onHover { fade.keep(.pointing, $0) }
                 // Dark glass with white keys, whatever the picture looks like.
                 .environment(\.colorScheme, .dark)
-                // Larger keys would cover the picture. Below the video they can grow.
+                // Larger keys would cover the picture. Below the video they can grow a little.
                 .dynamicTypeSize(...DynamicTypeSize.large)
             case .belowVideo:
                 VStack(spacing: 16) {
                     if !moves.directions.isEmpty { pad(moves.directions, size: Self.largePad) }
-                    if moves.zooms { HStack(spacing: 12) { zoomAndFocus } }
+                    if moves.zooms {
+                        HStack(spacing: 12) { zoomAndFocus }
+                            // Larger symbols run into each other.
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    }
                     talk(hasLabel: true)
                 }
                 .frame(maxWidth: .infinity)
@@ -125,6 +129,8 @@ struct CameraControls: View {
         .foregroundStyle(isPressed ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         .scaleEffect(isPressed ? 1.4 : 1)
         .frame(width: size * 0.26, height: size * 0.26)
+        // Not only the arrow itself, which is tiny.
+        .contentShape(.accessibility, .rect)
         .button(Self.name(op)) { hold(op) }
         // Last, so that VoiceOver and Voice Control find it where it is.
         .offset(x: way.dx * size * 0.35, y: way.dy * size * 0.35)
@@ -168,7 +174,7 @@ struct CameraControls: View {
             key("minus", minus.op, minus.name)
             Image(systemName: icon)
                 .foregroundStyle(.secondary)
-                .frame(width: 20)
+                .frame(minWidth: 20)
                 .accessibilityHidden(true)
             key("plus", plus.op, plus.name)
         }

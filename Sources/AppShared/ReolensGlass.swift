@@ -119,7 +119,7 @@ public extension View {
     func reolensCameraControl(isOverVideo: Bool, in shape: some Shape) -> some View {
         if isOverVideo {
             glassEffect(.clear, in: shape)
-                .background(.black.opacity(0.35), in: shape)
+                .background(.black.opacity(0.6), in: shape)
         } else {
             background(.quaternary, in: shape)
         }
