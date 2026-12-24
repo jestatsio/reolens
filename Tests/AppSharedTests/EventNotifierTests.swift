@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import UserNotifications
 @testable import AppShared
 import ReolinkBaichuan
 import ReolinkAPI
@@ -178,6 +179,54 @@ struct AlertLimitsTests {
         #expect(thread(frontDoor) == thread(frontDoor))
         #expect(thread(frontDoor) != thread(driveway))
         #expect(thread(frontDoor) != thread(Camera(deviceID: frontDoor.deviceID, channel: 1)))
+    }
+}
+
+/// The system refuses an alert whose attachment isn't a real picture, so a
+/// bad picture must never cost the alert. Nothing here posts anything.
+@Suite("A bad picture doesn't cost the alert")
+struct AlertPictureTests {
+
+    @Test("A JPEG is a picture")
+    func jpegIsAPicture() {
+        #expect(EventNotifier.isPicture(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])))
+    }
+
+    @Test("A camera's error text or an empty answer is not a picture", arguments: [
+        // What a camera sends with HTTP 200 when the token is from before its restart.
+        #"[{"cmd":"Snap","code":1,"error":{"rspCode":-6,"detail":"please login first"}}]"#,
+        "",
+    ])
+    func errorTextIsNotAPicture(answer: String) {
+        #expect(!EventNotifier.isPicture(Data(answer.utf8)))
+    }
+
+    @Test("A refused alert is tried again as the same alert without its picture")
+    @MainActor
+    func retryDropsOnlyThePicture() throws {
+        let file = try EventNotifier.writeSnapshotFile(Data("not a picture".utf8))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let content = UNMutableNotificationContent()
+        content.title = "Person detected"
+        content.body = "Front Door"
+        content.threadIdentifier = "front-door"
+        content.userInfo = [EventNotifier.userInfoChannelKey: 3]
+        content.attachments = [try UNNotificationAttachment(identifier: "picture", url: file)]
+        let refused = UNNotificationRequest(identifier: "alert", content: content, trigger: nil)
+
+        let retry = try #require(EventNotifier.withoutPicture(refused))
+        #expect(retry.content.attachments.isEmpty)
+        #expect(retry.identifier == "alert")
+        #expect(retry.content.title == "Person detected")
+        #expect(retry.content.body == "Front Door")
+        #expect(retry.content.threadIdentifier == "front-door")
+        #expect(retry.content.userInfo[EventNotifier.userInfoChannelKey] as? Int == 3)
+    }
+
+    @Test("A refused alert that had no picture isn't tried again")
+    func noRetryWithoutPicture() {
+        let refused = UNNotificationRequest(identifier: "alert", content: UNMutableNotificationContent(), trigger: nil)
+        #expect(EventNotifier.withoutPicture(refused) == nil)
     }
 }
 

@@ -433,6 +433,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let enriched = UserDefaults(suiteName: SharedContainer.groupIdentifier)?
             .stringArray(forKey: RelayedAlert.enrichedRecordNamesKey)
 
+        var postError: (any Error)?
         if !RelayedAlert.wasEnriched(recordName, in: enriched) {
             let center = UNUserNotificationCenter.current()
             let request = UNNotificationRequest(
@@ -440,8 +441,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 content: content,
                 trigger: nil
             )
-            do {
-                try await center.add(request)
+            postError = await EventNotifier.post(request)
+            if let postError {
+                log.warning("Failed to post enriched local notification: \(postError.localizedDescription, privacy: .public)")
+            } else {
                 log.info("Posted enriched local notification (NSE race fallback)")
                 // Only now that ours is posted, pull this record's plain
                 // banner. Alerts for other records stay.
@@ -450,8 +453,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                     for: recordName,
                     in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }
                 ))
-            } catch {
-                log.warning("Failed to post enriched local notification: \(error.localizedDescription, privacy: .public)")
             }
         } else {
             log.info("Skipping local post — NSE already delivered enriched banner")
@@ -471,7 +472,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             title: title,
             body: cameraName,
             thumbnailRelativePath: nil,
-            deliveryStatus: .posted
+            deliveryStatus: postError == nil ? .posted : .failed
         )
         await NotificationHistory.shared.record(postedRecord)
 

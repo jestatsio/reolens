@@ -528,25 +528,7 @@ public final class EventNotifier {
             content: content,
             trigger: nil
         )
-        // Use the callback API rather than the `async` overload for the
-        // same reason as `refreshPermissionStatus`: `UNNotificationRequest`
-        // is non-Sendable and the `async` overload's parameter crossing
-        // the MainActor → nonisolated boundary trips Swift 6's
-        // strict-concurrency checker. The callback fires on the
-        // notification queue, never inspects the request from another
-        // isolation context, and just hands us back an optional error.
-        // `(any Error)?` because the target uses `ExistentialAny`.
-        //
-        // The handler is explicitly typed `@Sendable` so Swift 6.2
-        // doesn't infer it as inheriting `@MainActor` — see the long
-        // comment on `refreshPermissionStatus` for what goes wrong when
-        // it does.
-        let postError: (any Error)? = await withCheckedContinuation { (cont: CheckedContinuation<(any Error)?, Never>) in
-            let handler: @Sendable ((any Error)?) -> Void = { error in
-                cont.resume(returning: error)
-            }
-            UNUserNotificationCenter.current().add(request, withCompletionHandler: handler)
-        }
+        let postError = await Self.post(request)
         if let postError {
             log.warning("Couldn't post notification: \(postError.localizedDescription, privacy: .public)")
         } else {
@@ -605,6 +587,47 @@ public final class EventNotifier {
             snapshot: snapshot
         )
         #endif
+    }
+
+    /// Post an alert. If the system refuses it with its picture, post it
+    /// once more without: an alert without a picture beats no alert.
+    /// Returns the error if the alert didn't go out.
+    public static func post(_ request: UNNotificationRequest) async -> (any Error)? {
+        guard let error = await add(request) else { return nil }
+        guard let retry = withoutPicture(request) else { return error }
+        log.warning("Alert refused with its picture, trying without: \(error.localizedDescription, privacy: .public)")
+        return await add(retry)
+    }
+
+    /// The same alert without its picture, or nil if it had none: a second
+    /// try would fail the same way.
+    nonisolated static func withoutPicture(_ request: UNNotificationRequest) -> UNNotificationRequest? {
+        guard !request.content.attachments.isEmpty,
+              let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        content.attachments = []
+        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+    }
+
+    // Use the callback API rather than the `async` overload for the
+    // same reason as `refreshPermissionStatus`: `UNNotificationRequest`
+    // is non-Sendable and the `async` overload's parameter crossing
+    // the MainActor → nonisolated boundary trips Swift 6's
+    // strict-concurrency checker. The callback fires on the
+    // notification queue, never inspects the request from another
+    // isolation context, and just hands us back an optional error.
+    // `(any Error)?` because the target uses `ExistentialAny`.
+    //
+    // The handler is explicitly typed `@Sendable` so Swift 6.2
+    // doesn't infer it as inheriting `@MainActor` — see the long
+    // comment on `refreshPermissionStatus` for what goes wrong when
+    // it does.
+    private static func add(_ request: UNNotificationRequest) async -> (any Error)? {
+        await withCheckedContinuation { (cont: CheckedContinuation<(any Error)?, Never>) in
+            let handler: @Sendable ((any Error)?) -> Void = { error in
+                cont.resume(returning: error)
+            }
+            UNUserNotificationCenter.current().add(request, withCompletionHandler: handler)
+        }
     }
 
     /// Persist the event to the App-Group container that widgets
@@ -931,6 +954,13 @@ public final class EventNotifier {
         }
     }
 
+    /// A camera can answer HTTP 200 with an error text, for example when the
+    /// token is from before its restart. The system refuses an alert with
+    /// such a "picture".
+    nonisolated static func isPicture(_ data: Data) -> Bool {
+        data.starts(with: [0xFF, 0xD8])
+    }
+
     private func downloadSnapshot(from url: URL) async -> Data? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 2
@@ -940,6 +970,10 @@ public final class EventNotifier {
             let (data, response) = try await session.data(from: url)
             if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
                 log.warning("Snap returned HTTP \(http.statusCode); skipping attachment")
+                return nil
+            }
+            guard Self.isPicture(data) else {
+                log.warning("Snap returned no JPEG (\(data.count) bytes); skipping attachment")
                 return nil
             }
             return data
