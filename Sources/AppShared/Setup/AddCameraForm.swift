@@ -284,9 +284,7 @@ private struct LabeledField<Field: View>: View {
         field
         #else
         LabeledContent(name) {
-            field
-                .multilineTextAlignment(.trailing)
-                .accessibilityLabel(name)
+            field.multilineTextAlignment(.trailing)
         }
         #endif
     }
