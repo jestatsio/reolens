@@ -6,7 +6,7 @@
 # gate". Long-term goal stays at the AGENTS.md §12 80% target for
 # AppShared + the three Reolink libraries, but the current measured
 # coverage is well below that because AppShared accumulated
-# substantial SwiftUI-view code (ScrubberView, DigestDetailView,
+# substantial SwiftUI-view code (DigestDetailView,
 # PrivacyZoneEditorView, ReolensGlass, ChannelSettingsView,
 # RecordingsScreenHeader, …) that isn't unit-testable in isolation.
 #
