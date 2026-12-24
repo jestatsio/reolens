@@ -71,8 +71,8 @@ public struct RecordingNLSearcher: Sendable {
     /// 0.6.0 — On-device-model variant. When FoundationModels is
     /// available on the host (iOS 26+ / macOS 26+ with Apple
     /// Intelligence eligibility), runs the prompt through a small
-    /// `@Generable` query plan and intersects the result with the
-    /// deterministic parser's output. Falls back to the
+    /// `@Generable` query plan and merges the result into the
+    /// deterministic parser's output (see `merge`). Falls back to the
     /// deterministic-only path on any failure (model unavailable,
     /// session error, malformed response). The user prompt is the
     /// only thing handed to the model — no recording data crosses
@@ -84,22 +84,20 @@ public struct RecordingNLSearcher: Sendable {
     ) async -> RecordingIndex.Query {
         let baseline = plan(prompt: prompt, availableCameras: availableCameras, now: now)
         #if canImport(FoundationModels)
-        if let modelPlan = await foundationModelsPlan(
-            prompt: prompt,
-            availableCameras: availableCameras,
-            now: now
-        ) {
+        if let modelPlan = await foundationModelsPlan(prompt: prompt, now: now) {
             return Self.merge(deterministic: baseline, model: modelPlan)
         }
         #endif
         return baseline
     }
 
-    /// Merge two queries — model + deterministic. Strategy:
+    /// Merge two queries — model + deterministic. A filter the user
+    /// didn't ask for hides recordings, so the model only fills gaps:
     ///
-    /// - **Tags**: union (the model often catches synonyms the regex
-    ///   parser misses, e.g. "delivery" → packageDelivery).
-    /// - **Camera IDs**: union (same reason — fuzzier name matching).
+    /// - **Tags**: the model's are used only when the parser found
+    ///   neither a tag nor a camera ("who rang" → visitor).
+    /// - **Camera IDs**: the parser's only. The model picks a camera
+    ///   even when the prompt names none.
     /// - **Date range**: prefer the deterministic parser's value (its
     ///   "last weekend" / "this week" math is stable and locale-
     ///   neutral). The model contributes only a date *phrase* in our
@@ -111,8 +109,9 @@ public struct RecordingNLSearcher: Sendable {
         model: RecordingIndex.Query
     ) -> RecordingIndex.Query {
         var merged = deterministic
-        merged.tagFilter.formUnion(model.tagFilter)
-        merged.cameraIDs.formUnion(model.cameraIDs)
+        if merged.tagFilter.isEmpty && merged.cameraIDs.isEmpty {
+            merged.tagFilter = model.tagFilter
+        }
         if merged.dateRange == nil { merged.dateRange = model.dateRange }
         return merged
     }
@@ -243,24 +242,17 @@ public struct RecordingNLSearcher: Sendable {
     // MARK: - Camera parsing
 
     static func parseCameraIDs(_ prompt: String, hints: [CameraHint]) -> Set<UUID> {
-        guard !hints.isEmpty else { return [] }
-        var ids = Set<UUID>()
-        for hint in hints {
-            let name = hint.name.lowercased()
-            // Require at least one substring match on a non-trivial
-            // token from the camera's name. "Camera" / "channel" /
-            // "the" / single-letter words are filtered to avoid every
-            // prompt matching every camera.
-            let tokens = name
-                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-                .map(String.init)
-                .filter { $0.count > 2 && !Self.stopwords.contains($0) }
-            for token in tokens where prompt.contains(token) {
-                ids.insert(hint.cameraID)
-                break
-            }
-        }
-        return ids
+        // Whole words only, so "doorbell" doesn't name "Front Door".
+        // "Camera" / "channel" / "the" / very short words are filtered
+        // to avoid every prompt matching every camera.
+        let promptWords = Set(words(prompt).filter { $0.count > 2 && !stopwords.contains($0) })
+        return Set(hints.filter { !promptWords.isDisjoint(with: words($0.name)) }.map(\.cameraID))
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
     }
 
     private static let stopwords: Set<String> = [
@@ -276,7 +268,7 @@ public struct RecordingNLSearcher: Sendable {
     /// are normalized strings (rather than enums or sets) so the
     /// generation contract stays inside what `@Generable` can express
     /// natively. Conversion to `RecordingIndex.Query` happens in
-    /// `convert(plan:availableCameras:now:)` so the model's role is
+    /// `convert(plan:now:)` so the model's role is
     /// purely "interpret the user's words", with our deterministic
     /// code owning the type math.
     @available(iOS 26.0, macOS 26.0, *)
@@ -285,9 +277,6 @@ public struct RecordingNLSearcher: Sendable {
         @Guide(description: "Lowercase detection tags the user wants results for. Pick zero or more from this exact list: people, vehicle, pet, package, face, motion, visitor. Map synonyms (\"dogs\" → pet, \"deliveries\" → package, \"doorbell\" → visitor). Use an empty list when the prompt doesn't mention any tags.")
         let tags: [String]
 
-        @Guide(description: "Distinctive name tokens from any camera the user named. Example: prompt \"Driveway people this week\" with cameras [Driveway, Porch] yields [\"driveway\"]. Empty when the prompt doesn't reference a specific camera.")
-        let cameraNameTokens: [String]
-
         @Guide(description: "A date phrase that exactly matches one of: today, yesterday, this week, last week, this weekend, last weekend, or \"last N days\" where N is a positive integer. Use an empty string when the prompt doesn't specify a date.")
         let dateRangePhrase: String
     }
@@ -295,7 +284,6 @@ public struct RecordingNLSearcher: Sendable {
     @available(iOS 26.0, macOS 26.0, *)
     func foundationModelsPlan(
         prompt: String,
-        availableCameras: [CameraHint],
         now: Date
     ) async -> RecordingIndex.Query? {
         let model = SystemLanguageModel.default
@@ -303,45 +291,31 @@ public struct RecordingNLSearcher: Sendable {
             log.debug("FoundationModels NL search unavailable; deterministic only.")
             return nil
         }
-        let modelPrompt = Self.buildModelPrompt(
-            userPrompt: prompt,
-            availableCameras: availableCameras
-        )
+        let modelPrompt = Self.buildModelPrompt(userPrompt: prompt)
         do {
             let session = LanguageModelSession(model: model)
             let response = try await session.respond(
                 to: modelPrompt,
                 generating: FMNLQueryPlan.self
             )
-            return Self.convert(
-                plan: response.content,
-                availableCameras: availableCameras,
-                now: now
-            )
+            return Self.convert(plan: response.content, now: now)
         } catch {
             log.warning("FoundationModels NL search failed: \(String(describing: error), privacy: .public)")
             return nil
         }
     }
 
-    private static func buildModelPrompt(
-        userPrompt: String,
-        availableCameras: [CameraHint]
-    ) -> String {
-        var lines: [String] = []
-        lines.append("You translate natural-language search prompts about home security camera recordings into a structured filter. The user's available cameras are:")
-        for hint in availableCameras {
-            lines.append("- \(hint.name)")
-        }
-        lines.append("")
-        lines.append("User prompt: \(userPrompt)")
-        return lines.joined(separator: "\n")
+    private static func buildModelPrompt(userPrompt: String) -> String {
+        """
+        You translate natural-language search prompts about home security camera recordings into a structured filter.
+
+        User prompt: \(userPrompt)
+        """
     }
 
     @available(iOS 26.0, macOS 26.0, *)
     private static func convert(
         plan: FMNLQueryPlan,
-        availableCameras: [CameraHint],
         now: Date
     ) -> RecordingIndex.Query {
         // Tags — model emits raw vocabulary strings; resolve via the
@@ -364,18 +338,9 @@ public struct RecordingNLSearcher: Sendable {
             dateRange = parseDateRange(plan.dateRangePhrase.lowercased(), now: now)
         }
 
-        // Camera IDs — resolve tokens against the hints. Reuse the
-        // same matcher the deterministic parser uses so the rules
-        // are identical (longest-non-stopword token wins).
-        let cameraIDs = parseCameraIDs(
-            plan.cameraNameTokens.joined(separator: " ").lowercased(),
-            hints: availableCameras
-        )
-
         return RecordingIndex.Query(
             tagFilter: tags,
             dateRange: dateRange,
-            cameraIDs: cameraIDs,
             limit: nil
         )
     }

@@ -4,8 +4,8 @@ import Foundation
 import ReolinkAPI
 
 /// 0.6.0 — `RecordingNLSearcher` is the deterministic prompt → query
-/// translator. The FoundationModels path is hardware-gated and tested
-/// separately by manual QA on Apple Intelligence devices. These tests
+/// translator. The FoundationModels path is hardware-gated and checked
+/// by `OnDeviceModelTests`. These tests
 /// pin the deterministic parser's behaviour against the documented
 /// prompt forms.
 @Suite("RecordingNLSearcher (deterministic)")
@@ -122,6 +122,14 @@ struct RecordingNLSearcherTests {
         #expect(q.cameraIDs.isEmpty)
     }
 
+    @Test("A camera name matches whole words only")
+    func wholeWordCameraNames() {
+        let door = RecordingNLSearcher.CameraHint(cameraID: UUID(), name: "Front Door")
+        let searcher = RecordingNLSearcher()
+        #expect(searcher.plan(prompt: "who rang the doorbell", availableCameras: [door]).cameraIDs.isEmpty)
+        #expect(searcher.plan(prompt: "front door", availableCameras: [door]).cameraIDs == [door.cameraID])
+    }
+
     // MARK: - Helpers
 
     /// Construct a Date anchored to a known hour of today so the
@@ -133,29 +141,24 @@ struct RecordingNLSearcherTests {
 }
 
 /// 0.6.0 — `RecordingNLSearcher.merge(deterministic:model:)` is the
-/// merge policy between the two interpreters. Hardware-gated paths
-/// (`planWithModel` / `foundationModelsPlan`) can't run under unit
-/// tests because FoundationModels availability depends on Apple
-/// Intelligence eligibility; the merge logic doesn't, so we pin it.
+/// merge policy between the two interpreters. The merge logic needs no
+/// model, so we pin it here; `OnDeviceModelTests` runs the real model
+/// on request.
 @Suite("RecordingNLSearcher.merge")
 struct RecordingNLSearcherMergeTests {
 
-    @Test("Union the tag filters from both sources")
-    func tagsAreUnion() {
-        let det = RecordingIndex.Query(tagFilter: [.person])
-        let model = RecordingIndex.Query(tagFilter: [.vehicle])
-        let merged = RecordingNLSearcher.merge(deterministic: det, model: model)
-        #expect(merged.tagFilter == [.person, .vehicle])
+    @Test("The model never chooses a camera")
+    func modelCannotPickCamera() {
+        let merged = RecordingNLSearcher.merge(deterministic: .init(), model: .init(cameraIDs: [UUID()]))
+        #expect(merged.cameraIDs.isEmpty)
     }
 
-    @Test("Union the camera-ID filters from both sources")
-    func camerasAreUnion() {
-        let a = UUID()
-        let b = UUID()
-        let det = RecordingIndex.Query(cameraIDs: [a])
-        let model = RecordingIndex.Query(cameraIDs: [b])
-        let merged = RecordingNLSearcher.merge(deterministic: det, model: model)
-        #expect(merged.cameraIDs == [a, b])
+    @Test("The model adds a type only when the words gave no type and no camera")
+    func modelFillsTypeGap() {
+        let model = RecordingIndex.Query(tagFilter: [.visitor])
+        #expect(RecordingNLSearcher.merge(deterministic: .init(), model: model).tagFilter == [.visitor])
+        #expect(RecordingNLSearcher.merge(deterministic: .init(tagFilter: [.person]), model: model).tagFilter == [.person])
+        #expect(RecordingNLSearcher.merge(deterministic: .init(cameraIDs: [UUID()]), model: model).tagFilter.isEmpty)
     }
 
     @Test("Deterministic dateRange wins when set")
@@ -190,11 +193,11 @@ struct RecordingNLSearcherMergeTests {
         let baseline = searcher.plan(prompt: "people today")
         let modelAware = await searcher.planWithModel(prompt: "people today")
         // On most test hosts the model path will fall through to
-        // the deterministic baseline. When the model IS available
-        // (very rare in CI), the merged result must still be a
-        // *superset* (tags and camera filters can only grow).
-        #expect(modelAware.tagFilter.isSuperset(of: baseline.tagFilter))
-        #expect(modelAware.cameraIDs.isSuperset(of: baseline.cameraIDs))
+        // the deterministic baseline. When the model IS available,
+        // words that name a type keep it, and the model never adds a
+        // camera.
+        #expect(modelAware.tagFilter == baseline.tagFilter)
+        #expect(modelAware.cameraIDs == baseline.cameraIDs)
         // Date range stays exactly equal — deterministic wins per the
         // merge policy.
         #expect(modelAware.dateRange == baseline.dateRange)
