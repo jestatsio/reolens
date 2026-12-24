@@ -148,8 +148,11 @@ struct TVCameraCard: View {
 enum TVLiveStatus: Hashable {
     case connecting, playing, refused, failed
 
-    init(_ state: LivePlayerState?) {
+    /// `details` is the camera's `connection`, and `refused` the one a camera
+    /// last refused. Without a player, a refused password stays refused.
+    init(_ state: LivePlayerState?, details: Int? = nil, refused: Int? = nil) {
         switch state {
+        case nil where refused != nil && refused == details: self = .refused
         case .playing: self = .playing
         case .failed(let text):
             // The player gives only a text, with the error of every address
@@ -183,14 +186,17 @@ struct TVLiveFullscreenView: View {
     @State private var player: LiveVideoPlayer?
     /// Goes up with every start, so each failure gets its own wait.
     @State private var starts = 0
+    /// The details the camera refused. They outlive the player, which stops
+    /// when the person leaves or iCloud reports another account.
+    @State private var refused: Int?
 
-    private var status: TVLiveStatus { TVLiveStatus(player?.state) }
+    private var details: Int? { store.credential(for: tile.cameraID)?.connection }
+    private var status: TVLiveStatus { TVLiveStatus(player?.state, details: details, refused: refused) }
 
     var body: some View {
-        let credential = store.credential(for: tile.cameraID)
         ZStack {
             Color.black.ignoresSafeArea()
-            if credential == nil {
+            if details == nil {
                 if store.state == .ready || store.state == .nothingShared {
                     ContentUnavailableView(
                         "This camera was removed", systemImage: "video.slash",
@@ -244,14 +250,19 @@ struct TVLiveFullscreenView: View {
             setIdleTimerDisabled(false)
         }
         .onChange(of: scenePhase) { _, phase in
-            // A refused password waits, also for a person who comes back.
-            if phase == .background, status != .refused {
+            if phase == .background {
                 stop()
             } else if phase == .active, player == nil {
-                restart()
+                startUnlessRefused()
             }
         }
-        .onChange(of: credential) { restart() }
+        .onChange(of: details) {
+            stop()
+            startUnlessRefused()
+        }
+        .onChange(of: status) {
+            if status == .refused { refused = details }
+        }
         .onChange(of: status == .playing) { _, isPlaying in
             setIdleTimerDisabled(isPlaying)
         }
@@ -266,6 +277,11 @@ struct TVLiveFullscreenView: View {
             // The password or address may have changed on the iPhone.
             Task { await store.load() }
         }
+    }
+
+    /// For starts without a press.
+    private func startUnlessRefused() {
+        if status != .refused { restart() }
     }
 
     /// Starts over with the camera's current address and password.
@@ -295,6 +311,7 @@ struct TVLiveFullscreenView: View {
         newPlayer.displayLayer.videoGravity = .resizeAspect
         newPlayer.start()
         player = newPlayer
+        refused = nil
         starts += 1
     }
 

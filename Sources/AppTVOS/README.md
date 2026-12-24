@@ -34,7 +34,8 @@ camera list and the passwords come from CloudKit:
    after a few refused sign-ins.
 5. `TVLiveFullscreenView` plays live video with
    `ReolinkStreaming.LiveVideoPlayer`. After a failure it starts over by
-   itself after 10 seconds, but never after a refused password.
+   itself after 10 seconds, but never after a refused password. That waits for
+   new details or Try Again, also after Home or an iCloud account change.
 
 The record format is shared code: `Sources/ReolinkAPI/CameraCredential.swift`.
 The iPhone and Mac apps don't write the camera details yet, only the
