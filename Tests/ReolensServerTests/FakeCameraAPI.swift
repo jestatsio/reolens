@@ -12,6 +12,8 @@ struct FakeCameraAPI: CameraAPI {
     var emittedEvents: [EventResource] = []
     /// Snapshot for this id throws `upstreamUnreachable` (502 path).
     var unreachableCameraID: CameraID?
+    /// Replaces the fixed picture, for tests that care which call this is.
+    var snapshotHandler: (@Sendable () async throws -> Data)?
 
     func cameras() async throws -> [CameraResource] { cameraList }
 
@@ -24,6 +26,7 @@ struct FakeCameraAPI: CameraAPI {
 
     func snapshot(_ id: CameraID, channel: Int) async throws -> ImagePayload {
         if id == unreachableCameraID { throw APIError.upstreamUnreachable() }
+        if let snapshotHandler { return ImagePayload(bytes: try await snapshotHandler()) }
         return ImagePayload(bytes: snapshotBytes)
     }
 

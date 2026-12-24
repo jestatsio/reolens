@@ -401,6 +401,67 @@ struct GatewayRoutingTests {
         #expect(first == Data([0xFF, 0xD8, 0xFF]))   // FakeCameraAPI.snapshotBytes
         // Dropping the stream here cancels the poll loop (onTermination).
     }
+
+    @Test("a reader that falls behind gets the newest picture, then the end when the camera goes", .timeLimit(.minutes(1)))
+    func mjpegKeepsOnlyNewest() async throws {
+        let (sixthCall, reached) = AsyncStream.makeStream(of: Void.self)
+        let calls = Counter()
+        var api = FakeCameraAPI.oneCamera
+        api.snapshotHandler = {
+            let call = await calls.next()
+            guard call <= 5 else {
+                reached.finish()
+                throw APIError.upstreamUnreachable()   // the camera went away
+            }
+            return Data([UInt8(call)])
+        }
+        let stream = try await mjpegStream(of: api)
+        for await _ in sixthCall {}   // all five are in, none read
+        var iterator = stream.makeAsyncIterator()
+        #expect(await iterator.next() == Data([5]))
+        #expect(await iterator.next() == nil)
+    }
+
+    @Test("dropping the reader stops asking the camera", .timeLimit(.minutes(1)))
+    func mjpegStopsWithoutReader() async throws {
+        let (cancelled, report) = AsyncStream.makeStream(of: Bool.self)
+        let (asking, ask) = AsyncStream.makeStream(of: Void.self)
+        let calls = Counter()
+        var api = FakeCameraAPI.oneCamera
+        api.snapshotHandler = {
+            if await calls.next() > 1 {
+                // Held here until the poll loop is cancelled.
+                ask.finish()
+                do { try await Task.sleep(for: .seconds(30)) } catch {
+                    report.yield(true)
+                    throw error
+                }
+                report.yield(false)
+            }
+            return Data([1])
+        }
+        do {
+            var iterator = try await mjpegStream(of: api).makeAsyncIterator()
+            #expect(await iterator.next() == Data([1]))
+            for await _ in asking {}
+        }
+        #expect(await cancelled.first { _ in true } == true)
+    }
+
+    private func mjpegStream(of api: FakeCameraAPI) async throws -> AsyncStream<Data> {
+        let gateway = APIGateway(api: api, token: "secret")
+        let outcome = await gateway.handle(request("GET", "/v1/cameras/CAM-1/channels/0/mjpeg"))
+        guard case .mjpeg(let stream) = outcome else { throw APIError.badRequest("expected an mjpeg stream") }
+        return stream
+    }
+}
+
+private actor Counter {
+    private var count = 0
+    func next() -> Int {
+        count += 1
+        return count
+    }
 }
 
 @Suite("APIGateway — query decoding")
