@@ -231,15 +231,16 @@ final class AddCameras {
         attempts[target] = nil
         // Another device may have added it while this one was signing in, or its
         // port turned out to be that of a camera in the list.
-        let there = store.cameras.first { $0.isAt(entry) }
-        var isThere = there != nil
+        var there = store.cameras.first { $0.isAt(entry) }
         // The other device can have found it at another port.
-        if !isThere, case .found(let host) = target { isThere = Self.saved(host, in: store.cameras) != nil }
-        if let there, store.session(for: there.id) == nil, store.setPassword(password, for: there.id) {
+        if there == nil, case .found(let host) = target { there = Self.saved(host, in: store.cameras) }
+        var isThere = there != nil
+        if let there, Self.isSame(there.username, entry.username),
+           store.session(for: there.id) == nil, store.setPassword(password, for: there.id) {
             // The list came without the password, which this device now has.
             added.append(there.id)
             isThere = false
-        } else if !isThere {
+        } else if there == nil {
             guard store.add(entry, password: password) else {
                 saveFailed = true
                 return .left

@@ -348,9 +348,11 @@ extension EndToEndTests {
             return try #require(list.data)
         }
 
-        @Test("a camera that another device adds during the sign-in is there once, with this password", arguments: [true, false])
-        func addedElsewhere(beforeSaving: Bool) async throws {
-            let theirs = CameraEntry(displayName: "Theirs", host: Self.porchHost, port: 80, username: "admin")
+        @Test("a camera that another device adds during the sign-in is there once, with this password", arguments: [
+            (true, 80), (true, 8000), (false, 80),
+        ])
+        func addedElsewhere(beforeSaving: Bool, port: Int) async throws {
+            let theirs = CameraEntry(displayName: "Theirs", host: Self.porchHost, port: port, username: "admin")
             let data = try listOfAnotherDevice(theirs)
             let baichuan = BaichuanLogins(accepted: .max, answers: false)
             use(baichuan)
