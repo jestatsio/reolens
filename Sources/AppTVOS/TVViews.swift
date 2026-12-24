@@ -147,7 +147,7 @@ struct TVLiveFullscreenView: View {
         let credential = store.credential(for: tile.cameraID)
         ZStack {
             Color.black.ignoresSafeArea()
-            if credential == nil {
+            if credential == nil, store.state != .loading {
                 ContentUnavailableView("This camera was removed", systemImage: "video.slash")
             } else if case .failed = player?.state {
                 // The text inside `.failed` lists addresses, so it isn't shown.

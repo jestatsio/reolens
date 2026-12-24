@@ -39,4 +39,5 @@ password. They start once the `camera` field is in CloudKit Production
 
 `swift test --filter AppTVOSTests` runs on a Mac, with no iCloud account and
 no network. The iCloud and camera requests in `TVCloud`, and the screens, need
-a real Apple TV. The app target is `ReolensTVOS`, generated from `AppiOS/project.yml` by XcodeGen.
+a real Apple TV. The app target is `ReolensTVOS`, generated from
+`AppiOS/project.yml` by XcodeGen.
