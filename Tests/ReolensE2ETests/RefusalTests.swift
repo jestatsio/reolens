@@ -139,6 +139,19 @@ extension EndToEndTests {
             #expect(await client.currentToken?.name == (isReplaced ? "tok-1" : "old"))
         }
 
+        @Test("Long recordings one after another don't fill the camera with logins")
+        func lastingLoginsInARow() async throws {
+            func age(_ minutes: TimeInterval) async {
+                await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -minutes * 60), leaseTime: 3600))
+            }
+            await age(11)
+            #expect(try await client.login(lasting: 5400).name == "tok-1")
+            await age(11)
+            #expect(try await client.login(lasting: 5400).name == "old")
+            await age(31)
+            #expect(try await client.login(lasting: 5400).name == "tok-2")
+        }
+
         @Test("Without a new login, the one that still works has to do")
         func lastingLoginRefused() async throws {
             await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -3000), leaseTime: 3600))

@@ -72,6 +72,8 @@ public actor CGIClient {
     /// After a new login failed that wasn't needed yet. Two in a row could end a
     /// session that still works.
     private var earlyLoginRests: ContinuousClock.Instant?
+    /// When the login that an early one replaced runs out on the camera.
+    private var replacedLoginEnds: Date?
     private var turnTaken = false
     private var turnWaiters: [CheckedContinuation<Void, any Error>] = []
     private var transportBusy = false
@@ -130,10 +132,14 @@ public actor CGIClient {
     /// use it. If there is no new one, it has to do, for the next five minutes too.
     public func login(lasting duration: TimeInterval) async throws -> Token {
         let current = try await login()
-        let enough = min(duration, max(current.leaseTime / 2, current.leaseTime - 600))
+        // Not again while the replaced one is open: a camera allows only a few logins.
+        let isOneOpen = replacedLoginEnds.map { Date() < $0 } ?? false
+        let enough = min(duration, isOneOpen ? current.leaseTime / 2 : max(current.leaseTime / 2, current.leaseTime - 600))
         guard current.isExpiring(within: enough), earlyLoginRests.map({ now() >= $0 }) ?? true else { return current }
         do {
-            return try await newLogin()
+            let new = try await newLogin()
+            replacedLoginEnds = current.expiresAt
+            return new
         } catch {
             try Task.checkCancellation()
             earlyLoginRests = now() + Self.firstRest

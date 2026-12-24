@@ -976,7 +976,7 @@ public struct AllRecordingsView: View {
         Task { @MainActor in
             let streamURL: URL
             do {
-                streamURL = try await session.recordingURL(source: fileName)
+                streamURL = try await session.recordingURL(source: fileName, length: bm.endDate.timeIntervalSince(bm.startDate))
             } catch {
                 showLoginProblem(error)
                 return
