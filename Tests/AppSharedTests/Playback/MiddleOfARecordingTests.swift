@@ -72,16 +72,11 @@ struct MiddleOfARecordingTests {
     }
 
     /// 299.5 is right before a key frame, where the picture could come too late.
-    @Test("waits on the picture it was asked for, not on all that comes before it", arguments: [300, 299.5])
+    /// How much it loads from the start before the jump is up to AVPlayer, and on a busy Mac
+    /// it's a lot. That the loader only asks for what AVPlayer wants is tested further down.
+    @Test("waits on the picture it was asked for", arguments: [300, 299.5])
     func middle(startsAt: TimeInterval) async throws {
-        let clip = try await Self.tenMinutes.value, before = clip.count / 5..<clip.count * 2 / 5
-        // Each answer takes a second longer than the last, so that not all of it is there,
-        // even on a busy Mac that loads a lot before the jump.
-        let slowAnswers = OSAllocatedUnfairLock(initialState: 0.0)
-        let (camera, asked) = try serve(clip) { start in
-            if before.contains(start) { Thread.sleep(forTimeInterval: slowAnswers.withLock { $0 += 1; return $0 }) }
-            return nil
-        }
+        let clip = try await Self.tenMinutes.value, (camera, asked) = try serve(clip)
         defer { camera.listener.cancel() }
         let engine = RecordingPlaybackEngine(recording: recording(try #require(await camera.start())), startsAt: startsAt, playsAtOnce: false, keepsClip: false)
         let player = try start(engine)
@@ -91,7 +86,6 @@ struct MiddleOfARecordingTests {
         engine.stop()
         #expect((startsAt - 3...startsAt + 0.1).contains(position))
         #expect(parts.contains { middle(of: clip).contains($0.lowerBound) })
-        #expect(parts.filter { before.contains($0.lowerBound) }.reduce(0) { $0 + $1.count } < before.count * 3 / 4)
         // No single answer for all the rest.
         #expect(parts.allSatisfy { $0.count <= 1 << 20 })
     }
