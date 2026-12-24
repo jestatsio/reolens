@@ -122,6 +122,48 @@ extension EndToEndTests {
             await expectRequests(["Login"])
         }
 
+        // MARK: - A login that has to last
+
+        /// The camera's lease, its age, and whether that is too little for what is needed.
+        @Test("A login with too little time left is replaced by one that lasts", arguments: [
+            (1800, 3600, 0, false), (1800, 3600, 1700, false), (1800, 3600, 1900, true),
+            (1800, 600, 0, false), (1800, 600, 200, false), (1800, 600, 400, true),
+            // A recording of an hour.
+            (5400, 3600, 0, false), (5400, 3600, 500, false), (5400, 3600, 700, true),
+        ] as [(TimeInterval, TimeInterval, TimeInterval, Bool)])
+        func lastingLogin(needed: TimeInterval, lease: TimeInterval, age: TimeInterval, isReplaced: Bool) async throws {
+            await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -age), leaseTime: lease))
+            #expect(try await client.login(lasting: needed).name == (isReplaced ? "tok-1" : "old"))
+            // The old one isn't logged out.
+            await expectRequests(isReplaced ? ["Login"] : [])
+            #expect(await client.currentToken?.name == (isReplaced ? "tok-1" : "old"))
+        }
+
+        @Test("Long recordings one after another don't fill the camera with logins")
+        func lastingLoginsInARow() async throws {
+            func age(_ minutes: TimeInterval) async {
+                await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -minutes * 60), leaseTime: 3600))
+            }
+            await age(11)
+            #expect(try await client.login(lasting: 5400).name == "tok-1")
+            await age(11)
+            #expect(try await client.login(lasting: 5400).name == "old")
+            await age(31)
+            #expect(try await client.login(lasting: 5400).name == "tok-2")
+        }
+
+        @Test("Without a new login, the one that still works has to do")
+        func lastingLoginRefused() async throws {
+            await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -3000), leaseTime: 3600))
+            await camera.answer("Login", with: .refused("Login", -105, "too many logins"))
+            // The player asks once for each quality.
+            for _ in 0..<2 { #expect(try await client.login(lasting: 1800).name == "old") }
+            #expect(await client.currentToken?.name == "old")
+            await expectRequests(["Login"])
+            clock.advance(by: .seconds(300))
+            #expect(try await client.login(lasting: 1800).name == "tok-1")
+        }
+
         // MARK: - A refused password, in the client
 
         @Test("These stop the logins at once", arguments: [

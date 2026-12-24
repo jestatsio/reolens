@@ -29,11 +29,24 @@ private let ttffSignposter = OSSignposter(
 
 public enum LivePlayerState: Sendable, Equatable {
     case idle
+    /// Until the first picture is on the screen.
     case connecting
     case playing
     /// Someone called `stop()`. A stream that ends on its own is `failed`.
     case stopped
     case failed(String)
+
+    /// The camera refused the password, or closed the connection when it got
+    /// it. Trying again can lock the account, so only a person may do that.
+    public var isPasswordRefused: Bool {
+        [RTSPError.authenticationFailed, .closedAtLogin].contains { self == .failed($0.description) }
+    }
+
+    /// The camera fell silent when it got the login. That says nothing about
+    /// the password, but here too, trying again and again can lock the account.
+    public var isLoginUnanswered: Bool {
+        self == .failed(RTSPError.unansweredLogin.description)
+    }
 }
 
 /// Unchecked-Sendable wrapper for a `CVPixelBuffer` reference being
@@ -81,6 +94,14 @@ public final class LiveVideoPlayer {
     @ObservationIgnored
     public private(set) var latestPixelBuffer: CVPixelBuffer?
 
+    /// Turn off before `start()` to save that second decode where nobody can
+    /// take a snapshot.
+    @ObservationIgnored
+    public var keepsSnapshots = true
+    /// So a test doesn't have to wait.
+    @ObservationIgnored
+    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
     /// The VT session used to populate `latestPixelBuffer`. Created
     /// lazily on the first sample whose format description we see;
     /// recreated whenever the format changes (rare — only on stream
@@ -97,15 +118,14 @@ public final class LiveVideoPlayer {
     @ObservationIgnored
     private lazy var snapshotCIContext = CIContext(options: nil)
 
-    /// Optional list of URLs to try in order. If the first fails with anything other than
-    /// an authentication error, we try the next. Useful for "try main as H.265, fall back
-    /// to H.264 if camera doesn't speak it" patterns.
+    /// URLs to try in order, because models differ. Every `start()` begins with the first,
+    /// the best picture: a camera answers 404 at once for one it doesn't know.
     private let urls: [URL]
     /// A file to play over and over instead of `urls`.
     private let loop: URL?
     private let username: String
     private let password: String
-    private var client: RTSPClient?
+    private(set) var client: RTSPClient?
     /// Readable so a test can wait for a session to end.
     private(set) var task: Task<Void, Never>?
 
@@ -235,37 +255,58 @@ public final class LiveVideoPlayer {
     }
 
     private func runSession(urls: [URL], username: String, password: String) async {
-        var attempts: [String] = []
+        var reason: RTSPError?
+        var signedIn = false
+        var hadPicture = false
         for (index, url) in urls.enumerated() {
             if Task.isCancelled { return }
-            // Logged as public and shown to the user, so never the address.
+            let began = ContinuousClock.now
+            // Logged as public, so never the address.
             let pathLabel = url.path.isEmpty ? "(no path)" : url.lastPathComponent
-            // `LogRedaction` drops the credentials. The host that is left is
-            // private too: AGENTS.md §3.
-            log.info("Attempting \(index + 1) of \(urls.count) path=\(pathLabel, privacy: .public) address=\(LogRedaction.redact(url), privacy: .private)")
+            log.info("Attempting \(index + 1) of \(urls.count) path=\(pathLabel, privacy: .public)")
             do {
                 try await playOne(url: url, username: username, password: password)
             } catch {
+                let refusal = await client?.refusal
+                if refusal != nil { signedIn = false } else if await client?.loginAccepted == true { signedIn = true }
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
+                if state == .playing { (hadPicture, reason) = (true, nil) }
                 removePicture()
-                // Shown to the user, so no error may quote the camera or name
-                // an address.
-                let detail = String(describing: error)
-                attempts.append("\(pathLabel): \(detail)")
-                log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(detail, privacy: .private)")
-                let isLast = index == urls.count - 1
-                if isLast {
-                    state = .failed("All streams failed:\n" + attempts.joined(separator: "\n"))
-                } else {
-                    state = .connecting
+                log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+                var error = error as? RTSPError ?? .interrupted(error)
+                // A keepalive found out before the stream ended.
+                if refusal == .certain { error = .authenticationFailed }
+                // The camera has taken the password, so this can have another
+                // cause. But only once: the password may have changed.
+                switch error {
+                case .closedAtLogin where signedIn: (error, signedIn) = (.interrupted(error), false)
+                case .unansweredLogin where signedIn: (error, signedIn) = (.connectionFailed(error), false)
+                default: break
                 }
+                var isLast = index == urls.count - 1
+                switch (error, reason) {
+                // It worked a moment ago, so it may come back.
+                case (.connectionFailed, _) where hadPicture: reason = error
+                // The other addresses have the same host, port and password.
+                case (.connectionFailed, _), (.authenticationFailed, _), (.closedAtLogin, _), (.unansweredLogin, _),
+                     (.unsupportedLogin, _):
+                    reason = error
+                    isLast = true
+                // Models differ, so an unknown address says the least.
+                case (_, nil), (_, .status(404)?): reason = error
+                default: break
+                }
+                state = isLast ? .failed((reason ?? error).description) : .connecting
                 // After the last address too, so a failed player doesn't hold
                 // one of the hub's streams. Let go of the client first: during
                 // the wait, `stop()` and `start()` can put a new one here.
                 let c = client
                 client = nil
                 await c?.teardown()
+                if isLast { return }
+                // A closed port refuses at once. Give the camera some time.
+                if case .connectionFailed = error { try? await sleep(.seconds(5) - (.now - began)) }
             }
         }
     }
@@ -280,9 +321,7 @@ public final class LiveVideoPlayer {
         self.client = client
 
         let sdp = try await client.connect()
-        guard let video = sdp.firstVideoTrack else {
-            throw NSError(domain: "Reolens.LivePlayer", code: 1, userInfo: [NSLocalizedDescriptionKey: "No video track"])
-        }
+        guard let video = sdp.firstVideoTrack else { throw RTSPError.noVideoTrack }
         let codec = video.rtpmap?.codec.uppercased() ?? ""
         let clockRate = Int32(video.rtpmap?.clockRate ?? 90_000)
         log.info("Codec=\(codec, privacy: .private) clockRate=\(clockRate)")
@@ -290,10 +329,9 @@ public final class LiveVideoPlayer {
         try await client.setupVideo()
         let stream = try await client.play()
         try Task.checkCancellation()
-        state = .playing
         log.info("PLAY ok, awaiting frames")
 
-        // Race the pipeline against a sustained "no new samples" watchdog. This
+        // Race the pipeline against a sustained "no new picture" watchdog. This
         // catches both the initial connect-but-no-frames case (e.g., bad codec
         // path, no IDR ever sent) AND the mid-stream stall case (server stops
         // transmitting after N seconds — common on Reolink Home Hub channels).
@@ -307,10 +345,7 @@ public final class LiveVideoPlayer {
                 case "H265", "HEVC":
                     try await self.runH265Pipeline(video: video, clockRate: clockRate, stream: stream)
                 default:
-                    throw NSError(
-                        domain: "Reolens.LivePlayer", code: 2,
-                        userInfo: [NSLocalizedDescriptionKey: "Unsupported codec"]
-                    )
+                    throw RTSPError.unsupportedCodec
                 }
             }
             group.addTask { [weak self] in
@@ -318,8 +353,10 @@ public final class LiveVideoPlayer {
                 var lastCount = -1
                 var idleSeconds = 0
                 while !Task.isCancelled {
-                    try await Task.sleep(for: .seconds(1))
-                    let current = await self.enqueuedSampleCount
+                    try await self.sleep(.seconds(1))
+                    let (hasPicture, count) = await (self.state == .playing, self.enqueuedSampleCount)
+                    // Without a picture, only the first frame counts.
+                    let current = hasPicture ? count : min(count, 1)
                     if current != lastCount {
                         idleSeconds = 0
                         lastCount = current
@@ -328,10 +365,7 @@ public final class LiveVideoPlayer {
                     }
                     if idleSeconds >= Int(Self.stallTimeout) {
                         log.error("Stream watchdog: no new samples in \(idleSeconds)s (last count=\(lastCount))")
-                        throw NSError(
-                            domain: "Reolens.LivePlayer", code: 3,
-                            userInfo: [NSLocalizedDescriptionKey: "stream stalled after \(idleSeconds)s of inactivity"]
-                        )
+                        throw !hasPicture && count > 0 ? RTSPError.unsupportedCodec : .stalled
                     }
                 }
             }
@@ -343,11 +377,12 @@ public final class LiveVideoPlayer {
             }
             group.cancelAll()
         }
-        throw RTSPError.protocolError("the camera or hub closed the stream")
+        throw RTSPError.interrupted(POSIXError(.ENOTCONN))
     }
 
-    /// Maximum number of seconds without any new decoded sample before we
-    /// consider the stream stalled and trigger URL fallback.
+    /// Maximum number of seconds without a first frame, then without a picture
+    /// of it, then without any new sample, before we consider the stream
+    /// stalled and trigger URL fallback.
     private nonisolated static let stallTimeout: TimeInterval = 6
 
 
@@ -415,7 +450,7 @@ public final class LiveVideoPlayer {
                         enqueue(sample)
                     }
                 } catch {
-                    log.error("H265 assembler error: \(error.localizedDescription, privacy: .public) nalType=\(nal.nalType)")
+                    log.error("H265 assembler error: \(ConnectErrorDetail.codes(for: error), privacy: .public) nalType=\(nal.nalType)")
                 }
             }
         }
@@ -463,7 +498,7 @@ public final class LiveVideoPlayer {
         // unconditionally available.
         let renderer = displayLayer.sampleBufferRenderer
         if renderer.status == .failed {
-            log.error("DisplayLayer failed before enqueue: \(renderer.error?.localizedDescription ?? "nil", privacy: .public). Flushing.")
+            log.error("DisplayLayer failed before enqueue: \(renderer.error.map(ConnectErrorDetail.codes) ?? "nil", privacy: .public). Flushing.")
             renderer.flush()
             didSetTimebase = false
         }
@@ -476,6 +511,8 @@ public final class LiveVideoPlayer {
         }
         renderer.enqueue(sample)
         enqueuedSampleCount += 1
+        // Decoding takes a moment, so this is true from one of the next frames.
+        if state == .connecting, displayLayer.isReadyForDisplay { state = .playing }
 
         // 0.6.1 TTFF — close the signpost on the first delivered
         // sample. Subsequent samples are no-ops because we clear the
@@ -490,7 +527,7 @@ public final class LiveVideoPlayer {
         // decoded CVPixelBuffer available for snapshot. See the
         // `latestPixelBuffer` doc comment for why this is necessary —
         // tldr: AVSampleBufferDisplayLayer hides its decoded output.
-        snapshotDecode(sample)
+        if keepsSnapshots { snapshotDecode(sample) }
         // Publish the decoded natural size once. Used by the UI to auto-mark
         // dual-lens cameras (which produce stitched ~32:9 frames).
         if naturalSize == nil, let fd = CMSampleBufferGetFormatDescription(sample) {
@@ -501,7 +538,7 @@ public final class LiveVideoPlayer {
         // Log first sample + every 60 thereafter so we can see continuous
         // forward progress in the log stream.
         if enqueuedSampleCount == 1 || enqueuedSampleCount % 60 == 0 {
-            log.info("Enqueued \(self.enqueuedSampleCount) samples. status=\(renderer.status.rawValue) error=\(renderer.error?.localizedDescription ?? "nil", privacy: .public)")
+            log.info("Enqueued \(self.enqueuedSampleCount) samples. status=\(renderer.status.rawValue) error=\(renderer.error.map(ConnectErrorDetail.codes) ?? "nil", privacy: .public)")
         }
     }
 

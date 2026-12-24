@@ -311,14 +311,14 @@ public struct RecordingsView: View {
         let quality = quality ?? store.preferences.defaultRecordingQuality
         Task {
             // Both are signed up front, so the player can switch between them.
-            guard let url = try? await session.recordingURL(source: file.name) else {
+            guard let url = try? await session.recordingURL(of: file) else {
                 // The list has the same problem and shows it.
                 await loader.reload()
                 return
             }
             let high = PlayableRecording.Variant(url: url, file: file)
             var low: PlayableRecording.Variant?
-            if let subFile, let url = try? await session.recordingURL(source: subFile.name) {
+            if let subFile, let url = try? await session.recordingURL(of: subFile) {
                 low = .init(url: url, file: subFile)
             }
             log.info("Play channel=\(channel.channel) quality=\(quality.rawValue, privacy: .public) hasSub=\(subFile != nil)")
@@ -469,7 +469,7 @@ public struct RecordingsView: View {
                 if let file, !BookmarkAutoDownloader.hasLocalClip(for: bookmark) {
                     let url: URL
                     do {
-                        url = try await session.recordingURL(source: file.name)
+                        url = try await session.recordingURL(of: file)
                     } catch {
                         // The system's text for a failed login can quote the camera's address.
                         if !Task.isCancelled { bookmarksStatus = "Export failed: \(ConnectFailureMessage.text(for: error))" }
