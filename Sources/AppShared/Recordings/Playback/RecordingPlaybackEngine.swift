@@ -73,6 +73,7 @@ public final class RecordingPlaybackEngine {
     /// AVPlayerItem KVO for status + duration.
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
+    private var hasShownPicture = false
     /// Poll task that mirrors the loader's actor state into our
     /// observable properties. Cheap (timer-driven) and only runs
     /// while a streaming variant is active.
@@ -125,6 +126,7 @@ public final class RecordingPlaybackEngine {
             return
         }
         status = .loading
+        hasShownPicture = false
         bytesReceived = 0
         totalBytes = variant.expectedSize ?? 0
         isFullyCached = false
@@ -246,16 +248,19 @@ public final class RecordingPlaybackEngine {
         }
     }
 
-    /// Whether the player should be playing, or waits paused on a picture, but has
+    /// Whether the player should be playing, or waits on its first picture, but has
     /// nothing to show.
     private var waitsForVideo: Bool {
         if status == .loading { return true }
         guard let player, let item = player.currentItem else { return false }
+        let hasPicture = item.loadedTimeRanges.contains { $0.timeRangeValue.containsTime(item.currentTime()) }
+        if hasPicture { hasShownPicture = true }
         switch player.timeControlStatus {
+        // The jump to the start can end without its picture. Later, a pause is just a pause.
+        case .paused: return !hasShownPicture
         case .waitingToPlayAtSpecifiedRate: return true
-        // A jump can end without its picture. And without sound, the clock can run on
-        // through a part that isn't loaded.
-        case .paused, .playing: return !item.loadedTimeRanges.contains { $0.timeRangeValue.containsTime(item.currentTime()) }
+        // Without sound, its clock can run on through a part that isn't loaded.
+        case .playing: return !hasPicture
         @unknown default: return false
         }
     }
