@@ -31,9 +31,9 @@ struct KeychainSyncTests {
 
     /// Runs `body` with a throwaway place for the flag, then removes it.
     private func withDefaults(_ body: (UserDefaults) -> Void) {
-        let suite = "com.reolens.tests.keychain.\(UUID().uuidString)"
+        let suite = ThrowawayDefaults.path("keychain")
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { ThrowawayDefaults.remove(suite) }
         body(defaults)
     }
 

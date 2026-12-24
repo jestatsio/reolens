@@ -20,7 +20,7 @@ import ReolinkAPI
 @Suite("EventNotifier per-tag mute persistence")
 struct EventNotifierPerTagMuteTests {
 
-    private let suite = "test.com.reolens.EventNotifierPerTagMuteTests.\(UUID().uuidString)"
+    private let suite = ThrowawayDefaults.path("per-tag-mute")
     private let defaults: UserDefaults
 
     init() {
