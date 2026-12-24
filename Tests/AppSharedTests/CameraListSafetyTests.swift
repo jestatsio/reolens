@@ -32,6 +32,8 @@ struct CameraListSafetyTests {
             if let legacyError { throw legacyError }
             return legacy
         }
+        func conflict() -> CameraListPersistence.Conflict? { nil }
+        func inOneStep(_ body: () throws -> Void) throws { try body() }
         func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) { remoteChange = handler }
 
         var cameras: [CameraEntry] {
@@ -51,9 +53,9 @@ struct CameraListSafetyTests {
     private let yard = CameraEntry(displayName: "Yard", host: "192.0.2.2", username: "admin")
     private let garage = CameraEntry(displayName: "Garage", host: "192.0.2.3", username: "admin")
 
-    private func launch() -> CameraStore {
+    private func launch(_ backend: (any CameraListPersistence.Backend)? = nil) -> CameraStore {
         let store = CameraStore(
-            listPersistence: CameraListPersistence(backend: storage, errors: errors),
+            listPersistence: CameraListPersistence(backend: backend ?? storage, errors: errors),
             preferences: AppPreferences(defaults: throwaway.defaults),
             keychainStore: CameraKeychainStore(items: passwords))
         store.purgePreviews = { _ in }  // the real one creates a folder in the user's caches
@@ -290,6 +292,22 @@ struct CameraListSafetyTests {
         try storage.replace(with: [hall])
         storage.remoteChange()
         #expect(store.cameras == [hall])
+    }
+
+    /// The person adds a camera that is in a list this device has, but hasn't looked at.
+    @Test("A camera added just after another device added it is there once, and has the password", arguments: [true, false])
+    func addedOnBoth(hasOther: Bool) throws {
+        let store = launch()
+        if hasOther { #expect(store.add(garage, password: "secret")) }
+        var theirs = yard
+        theirs.tlsFingerprint = "yard"
+        try storage.replace(with: [porch, theirs])
+        #expect(store.add(CameraEntry(displayName: "Again", host: yard.host, username: "admin"), password: "yard"))
+        #expect(store.cameras == [porch, theirs] + (hasOther ? [garage] : []))
+        #expect(try storage.cameras == store.cameras)
+        #expect(store.selection == .device(yard.id))
+        #expect(passwords.stored[yard.id.uuidString] == "yard")
+        #expect(passwords.stored.count == (hasOther ? 2 : 1))
     }
 
     @Test("New device: it stays protected when the app starts again", arguments: [1, 3])
@@ -553,14 +571,103 @@ struct CameraListSafetyTests {
         #expect(try storage.read() == Data("a".utf8))
     }
 
-    @Test("iCloud's search: its answer, the ten seconds, and a list it names that isn't here")
-    func iCloudSearch() throws {
-        /// An answer from iCloud, without iCloud.
-        final class Search: NSMetadataQuery {
-            nonisolated(unsafe) var names: [URL] = []
-            override var results: [Any] { names.map(Item.init(file:)) }
+    /// Is told about the file as iCloud is, while the one who wants it waits.
+    private final class Neighbor: NSObject, NSFilePresenter, @unchecked Sendable {
+        let presentedItemURL: URL?
+        let presentedItemOperationQueue = OperationQueue()
+        private(set) var requests: [String] = []
+        private let beforeWriter: @Sendable (Neighbor) -> Void
+
+        init(of file: URL, beforeWriter: @escaping @Sendable (Neighbor) -> Void = { _ in }) {
+            presentedItemURL = file
+            self.beforeWriter = beforeWriter
+            presentedItemOperationQueue.maxConcurrentOperationCount = 1
         }
-        final class Item: NSMetadataItem {
+
+        func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+            requests.append("read")
+            reader(nil)
+        }
+        func relinquishPresentedItem(toWriter writer: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+            requests.append("write")
+            beforeWriter(self)
+            writer(nil)
+        }
+        func savePresentedItemChanges(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+            requests.append("save first")
+            completionHandler(nil)
+        }
+        func accommodatePresentedItemDeletion(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+            requests.append("delete")
+            completionHandler(nil)
+        }
+    }
+
+    @Test("The file: for others, reading and saving is one step, and a plain one has no conflict")
+    func fileInOneStep() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "list-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "cameras.json")
+        let storage = ICloudCameraStorage(file: file)
+        try storage.write(Data("a".utf8))
+        #expect(storage.conflict() == nil)
+
+        func requests(during body: () throws -> Void) rethrows -> [String] {
+            let neighbor = Neighbor(of: file)
+            NSFileCoordinator.addFilePresenter(neighbor)
+            defer { NSFileCoordinator.removeFilePresenter(neighbor) }
+            try body()
+            neighbor.presentedItemOperationQueue.waitUntilAllOperationsAreFinished()
+            return neighbor.requests
+        }
+        let step = try requests {
+            try storage.inOneStep {
+                #expect(try storage.read() == Data("a".utf8))
+                try storage.write(Data("b".utf8))
+                #expect(try storage.read() == Data("b".utf8))
+            }
+        }
+        #expect(step == ["write", "save first"])
+
+        struct Failure: Error {}
+        #expect(throws: Failure.self) { try storage.inOneStep { throw Failure() } }
+        // The step is over, also after an error.
+        #expect(try requests { try storage.write(Data("c".utf8)) } == ["write", "save first"])
+        #expect(try requests { _ = try storage.read() } == ["read", "save first"])
+        #expect(try storage.read() == Data("c".utf8))
+    }
+
+    /// The coordinator hands out the new place of a file that was moved while we waited.
+    @Test("The file is renamed or deleted while we wait for it: that one isn't taken for the list",
+          arguments: ["cameras 2.json", ".Trash/cameras.json"])
+    func fileMovedMeanwhile(newName: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "list-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appending(path: ".Trash"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "cameras.json"), moved = folder.appending(path: newName)
+        let storage = ICloudCameraStorage(file: file)
+        try storage.write(Data("ours".utf8))
+
+        let neighbor = Neighbor(of: file) { neighbor in
+            let iCloud = NSFileCoordinator(filePresenter: neighbor)
+            iCloud.coordinate(writingItemAt: file, options: .forMoving, writingItemAt: moved, options: .forReplacing, error: nil) {
+                try? FileManager.default.moveItem(at: $0, to: $1)
+                iCloud.item(at: $0, didMoveTo: $1)
+            }
+        }
+        NSFileCoordinator.addFilePresenter(neighbor)
+        defer { NSFileCoordinator.removeFilePresenter(neighbor) }
+        #expect(throws: CocoaError.self) { try storage.write(Data("new".utf8)) }
+        #expect(try Data(contentsOf: moved) == Data("ours".utf8))
+    }
+
+    /// An answer from iCloud, without iCloud.
+    private final class Search: NSMetadataQuery {
+        nonisolated(unsafe) var names: [URL] = []
+        override var results: [Any] { names.map(Item.init(file:)) }
+
+        private final class Item: NSMetadataItem {
             private let file: URL
             init(file: URL) {
                 self.file = file
@@ -568,6 +675,178 @@ struct CameraListSafetyTests {
             }
             override func value(forAttribute key: String) -> Any? { key == NSMetadataItemURLKey ? file : nil }
         }
+    }
+
+    /// The real storage, but in a temporary folder.
+    private struct FileBackend: CameraListPersistence.Backend {
+        let storage: ICloudCameraStorage
+        var afterWriting: () throws -> Void = {}
+        func read() throws -> Data? { try storage.read() }
+        func write(_ data: Data) throws {
+            try storage.write(data)
+            try afterWriting()
+        }
+        func conflict() -> CameraListPersistence.Conflict? { storage.conflict() }
+        func inOneStep(_ body: () throws -> Void) throws { try storage.inOneStep(body) }
+        func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) { storage.observeRemoteChanges(handler) }
+    }
+
+    /// iCloud's folder, but a temporary one.
+    private final class Folder {
+        let url = FileManager.default.temporaryDirectory.appending(path: "list-\(UUID().uuidString)/Documents")
+        var file: URL { url.appending(path: "cameras.json") }
+        private let start = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded() - 100)
+
+        init() throws {
+            try FileManager.default.createDirectory(at: url.appending(path: "Old/Documents"), withIntermediateDirectories: true)
+        }
+        deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        @discardableResult
+        func save(_ cameras: [CameraEntry], as name: String, date: TimeInterval) throws -> URL {
+            let file = url.appending(path: name)
+            try JSONEncoder().encode(cameras).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(date)], ofItemAtPath: file.path)
+            return file
+        }
+    }
+
+    private func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+
+    /// Returns when everyone who asked for the file before is done with it.
+    private func othersAreDone(with file: URL) async {
+        await withCheckedContinuation { done in
+            // Not the main queue: while it waits for the file, this could never let go of it.
+            NSFileCoordinator().coordinate(with: [.writingIntent(with: file)], queue: OperationQueue()) { @Sendable _ in
+                done.resume()
+            }
+        }
+    }
+
+    /// Apple's TN2336: two new files with one name aren't versions, iCloud renames one.
+    @Test("Two devices each created a list: the one that iCloud renamed is joined, and then deleted")
+    func renamedList() async throws {
+        let folder = try Folder()
+        var newerPorch = porch
+        newerPorch.displayName = "Front"
+        let file = try folder.save([garage, porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard, newerPorch], as: "cameras 2.json", date: 20)
+        let hall = CameraEntry(displayName: "Hall", host: "192.0.2.4", username: "admin")
+        let tenth = try folder.save([hall], as: "cameras 10.json", date: 5)
+        let broken = try folder.save([], as: "cameras 3.json", date: 5)
+        try Data("[{".utf8).write(to: broken)
+        let attic = CameraEntry(displayName: "Attic", host: "192.0.2.5", username: "admin")
+        let monthOld = try folder.save([garage, attic], as: "cameras 4.json", date: -31 * 86_400)
+        let others = try ["cameras.json 2.json", "cameras old.json", "my cameras 2.json", "cameras 2.json.txt", "Old/cameras 2.json"]
+            .map { try folder.save([CameraEntry(displayName: $0, host: "192.0.2.9", username: "admin")], as: $0, date: 30) }
+
+        let storage = ICloudCameraStorage(file: file)
+        let store = launch(FileBackend(storage: storage))
+        #expect(store.cameras == [garage, porch])  // iCloud hasn't named the others yet
+        let search = Search()
+        search.names = [file, second, tenth, broken, monthOld] + others
+        storage.observe(search)
+        NotificationCenter.default.post(name: .NSMetadataQueryDidFinishGathering, object: search)
+
+        #expect(store.cameras == [garage, newerPorch, yard, hall, attic])
+        #expect(try JSONDecoder().decode([CameraEntry].self, from: Data(contentsOf: file)) == store.cameras)
+        for joined in [second, tenth, monthOld] {
+            await othersAreDone(with: joined)
+            #expect(!exists(joined))
+        }
+        for other in others + [broken] { #expect(exists(other)) }
+
+        store.remove(yard.id)
+        NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)  // still names the deleted one
+        #expect(store.cameras == [garage, newerPorch, hall, attic])
+        #expect(!store.listSaveFailed)
+    }
+
+    @Test("iCloud brings a newer renamed list just before we delete the one we joined: it is joined, too")
+    func renamedListChanges() async throws {
+        let folder = try Folder()
+        try folder.save([porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard], as: "cameras 2.json", date: 20)
+        let storage = ICloudCameraStorage(file: folder.file)
+        let search = Search()
+        search.names = [folder.file, second]
+        storage.observe(search)
+        var newer: [CameraEntry]? = [yard, garage]
+        let store = launch(FileBackend(storage: storage) {
+            if let cameras = newer { try folder.save(cameras, as: "cameras 2.json", date: 30) }
+            newer = nil
+        })
+        #expect(store.cameras == [porch, yard])
+        await othersAreDone(with: second)
+        #expect(exists(second))
+
+        NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)
+        #expect(store.cameras == [porch, yard, garage])
+        await othersAreDone(with: second)
+        #expect(!exists(second))
+    }
+
+    @Test("iCloud makes the renamed list the file just before we delete it: it stays")
+    func renamedListBecomesTheFile() async throws {
+        let folder = try Folder()
+        let file = try folder.save([porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard], as: "cameras 2.json", date: 20)
+        let storage = ICloudCameraStorage(file: file)
+        let search = Search()
+        search.names = [file, second]
+        storage.observe(search)
+        let neighbor = Neighbor(of: second) { neighbor in
+            let iCloud = NSFileCoordinator(filePresenter: neighbor)
+            iCloud.coordinate(writingItemAt: second, options: .forMoving, writingItemAt: file, options: .forReplacing, error: nil) {
+                // We are asked again for every later writer.
+                guard FileManager.default.fileExists(atPath: $0.path) else { return }
+                try? FileManager.default.removeItem(at: $1)
+                try? FileManager.default.moveItem(at: $0, to: $1)
+                iCloud.item(at: $0, didMoveTo: $1)
+            }
+        }
+        NSFileCoordinator.addFilePresenter(neighbor)
+        defer { NSFileCoordinator.removeFilePresenter(neighbor) }
+        #expect(launch(FileBackend(storage: storage)).cameras == [porch, yard])
+        _ = try storage.read()  // the main thread waits for the file while the deletion is on its way
+        await othersAreDone(with: second)
+        await othersAreDone(with: file)
+        #expect(!exists(second))
+        // Moved here, not the joined list: the move did happen.
+        #expect(try JSONDecoder().decode([CameraEntry].self, from: Data(contentsOf: file)) == [yard])
+    }
+
+    @Test("A renamed list that can't be deleted is joined once per run, so a camera can still be removed")
+    func renamedListStays() async throws {
+        let folder = try Folder()
+        try folder.save([porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard], as: "cameras 2.json", date: 20)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: second.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: second.path) }
+        let search = Search()
+        search.names = [folder.file, second]
+        func start() -> CameraStore {
+            let storage = ICloudCameraStorage(file: folder.file)
+            storage.observe(search)
+            return launch(FileBackend(storage: storage))
+        }
+        var store = start()
+        #expect(store.cameras == [porch, yard])
+        await othersAreDone(with: second)
+        #expect(exists(second))
+        store.remove(yard.id)
+        NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)
+        #expect(store.cameras == [porch])
+
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: second.path)
+        store = start()
+        #expect(store.cameras == [porch, yard])
+        await othersAreDone(with: second)
+        #expect(!exists(second))
+    }
+
+    @Test("iCloud's search: its answer, the ten seconds, and a list it names that isn't here")
+    func iCloudSearch() throws {
         let folder = URL(filePath: "/nowhere/\(UUID().uuidString)")
         let storage = ICloudCameraStorage(file: folder.appending(path: "Documents/cameras.json"), iCloudHasAnswered: false)
         var changes = 0
@@ -586,12 +865,55 @@ struct CameraListSafetyTests {
         #expect(storage.mayStartList())
         #expect(changes == 1)
 
-        search.names = [folder.appending(path: "Documents/Copies/cameras.json")]
+        search.names = ["Copies/cameras.json", "cameras 2.json"].map { folder.appending(path: "Documents/\($0)") }
         #expect(try storage.read() == nil)
         search.names.append(folder.appending(path: "Documents/cameras.json"))
         #expect(throws: CocoaError.self) { try storage.read() }
         NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)
         #expect(changes == 2)
+    }
+
+    @Test("The dates of the lists are those on disk, also right after a change")
+    func freshDates() throws {
+        let folder = try Folder()
+        try folder.save([porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard], as: "cameras 2.json", date: 20)
+        let storage = ICloudCameraStorage(file: folder.file)
+        let search = Search()
+        search.names = [second]
+        storage.observe(search)
+        func dates() throws -> [Date?] {
+            let conflict = try #require(storage.conflict())
+            return [conflict.fileDate] + conflict.versions.map(\.date)
+        }
+        let before = try dates()
+        try folder.save([porch], as: "cameras.json", date: 11)
+        try folder.save([yard], as: "cameras 2.json", date: 21)
+        #expect(try dates() == before.map { $0?.addingTimeInterval(1) })
+    }
+
+    @Test("iCloud's search also finds the lists it renamed")
+    func searchPredicate() {
+        let names = ["cameras.json", "cameras 2.json", "cameras 10.json", "bookmarks_v1.json"]
+        #expect(names.filter { ICloudCameraStorage.searchPredicate.evaluate(with: [NSMetadataItemFSNameKey: $0]) } == names.dropLast())
+    }
+
+    @Test("A version that isn't here is asked for once, and the list is read again when it has come")
+    func requestVersion() async throws {
+        let folder = try Folder()
+        let version = try folder.save([porch], as: "version", date: 10)
+        let storage = ICloudCameraStorage(file: folder.file)
+        var changes = 0
+        storage.observeRemoteChanges {
+            changes += 1
+            // Would wait forever if the request still held the version.
+            NSFileCoordinator().coordinate(writingItemAt: version, options: [], error: nil) { _ in }
+            storage.requestVersion(at: version)  // it still isn't here
+        }
+        storage.requestVersion(at: version)
+        #expect(changes == 0)
+        for _ in 0..<3 { await othersAreDone(with: version) }
+        #expect(changes == 1)
     }
 
     // MARK: - Any order of events
@@ -609,7 +931,7 @@ struct CameraListSafetyTests {
     /// One device with the app, and "elsewhere": devices that always see the current list.
     /// Leaves out the case in `comesBackOnce`, and a late list that takes our
     /// file's place while the app isn't running or couldn't read its own list:
-    /// only iCloud's conflict version has our cameras then, and the app doesn't use those yet.
+    /// only iCloud's conflict version has our cameras then (`CameraListConflictTests`).
     private func runSequence(seed: UInt64, reports: Bool) throws {
         var random = SeededRandom(state: seed)
         var names: [UUID: String] = [:]  // what the list has to hold
@@ -732,7 +1054,7 @@ struct CameraListSafetyTests {
 }
 
 /// The same numbers for the same seed (SplitMix64).
-private struct SeededRandom: RandomNumberGenerator {
+struct SeededRandom: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {
         state &+= 0x9E37_79B9_7F4A_7C15
@@ -744,7 +1066,7 @@ private struct SeededRandom: RandomNumberGenerator {
 }
 
 /// Passwords in memory, never in the real Keychain.
-private final class FakeKeychain: KeychainItems {
+final class FakeKeychain: KeychainItems {
     var stored: [String: String] = [:]
     func read(account: String, synced: Bool) -> String? { synced ? nil : stored[account] }
     func write(_ password: String, account: String, synced: Bool) -> Bool {
