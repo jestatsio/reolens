@@ -115,6 +115,7 @@ struct SingleChannelView: View {
         }
         .fullScreenCover(isPresented: $showingFullscreen) {
             FullscreenLiveView(session: session, channel: channel)
+                .cameraListSaveAlert(for: store)
         }
         // Continuity / Handoff so the user can pick this camera up
         // on the Mac (or another iPhone/iPad). Only the UUID and

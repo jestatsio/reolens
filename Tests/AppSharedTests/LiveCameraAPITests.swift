@@ -210,6 +210,26 @@ struct LiveCameraAPIHelperTests {
         }
     }
 
+    @Test("While the camera list can't be read, no answer says that there are no cameras")
+    @MainActor
+    func unreadableList() async {
+        final class Unreadable: CameraListPersistence.Backend {
+            func read() throws -> Data? { throw CocoaError(.fileReadNoPermission) }
+            func write(_ data: Data) {}
+        }
+        let throwaway = ThrowawayDefaults("api")
+        defer { withExtendedLifetime(throwaway) {} }
+        let api = LiveCameraAPI(store: CameraStore(
+            listPersistence: CameraListPersistence(backend: Unreadable(), errors: AppErrorRecorder(storeURL: nil)),
+            preferences: AppPreferences(defaults: throwaway.defaults)))
+        let expected = APIError.server(UnreadableCameraListView.message)
+        let id = UUID().uuidString
+        await #expect(throws: expected) { try await api.cameras() }
+        await #expect(throws: expected) { try await api.camera(id) }
+        await #expect(throws: expected) { try await api.diagnostics(id) }
+        await #expect(throws: expected) { try await api.health() }
+    }
+
     @Test("An error page is not mistaken for a video")
     func mp4Check() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

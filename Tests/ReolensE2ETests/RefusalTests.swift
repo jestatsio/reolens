@@ -738,6 +738,8 @@ private final class OneCamera: HubCameraHosting {
     init(session: CameraSession) { self.session = session }
 
     var hostableCameraList: [HubCameraDescriptor] { [.init(id: session.entry.id, displayName: "Porch")] }
+    var listIsUnreadable: Bool { false }
+    func reloadFromStorageIfChanged() {}
     func hasCredentials(for id: UUID) -> Bool { true }
     func connectionStatus(for id: UUID) -> ConnectionStatus? { session.status }
     func connectCamera(_ id: UUID) async { await session.connect() }

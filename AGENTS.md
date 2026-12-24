@@ -120,7 +120,7 @@ If you find yourself about to write the same function twice (once in `App/`, onc
 - **`PollManager`** (`Sources/AppShared/Cameras/PollManager.swift`) — depth-counted polling lifecycle that used to live inline in `CameraSession`. Use `pausingBackgroundPolling(_:)` (throwing or non-throwing) when a user-initiated CGI op must not race the motion-state poll.
 - **`AppPreferences`** (`Sources/AppShared/Settings/AppPreferences.swift`) — UserDefaults-backed prefs (`developerMode`, `showCameraNameOnFeed`, `lastViewedCameraID`) with injectable `UserDefaults` for test isolation. `CameraStore` embeds one and proxies the legacy property names so existing consumers don't change.
 - **`CameraKeychainStore`** (`Sources/AppShared/Sync/CameraKeychainStore.swift`) — Keychain reads/writes/deletes + iCloud sync toggle + sync-mode migration. Owns the observable `passwordSaveError`. Public `MigrationResult` type mirrors the package-private `Keychain.MigrationResult`.
-- **`CameraListPersistence`** (`Sources/AppShared/Sync/CameraListPersistence.swift`) — iCloud-backed JSON encode/decode boundary with an injectable `Backend` protocol for tests. `CameraStore`'s `load()` / `save()` / `reloadFromStorageIfChanged()` forward through it.
+- **`CameraListPersistence`** (`Sources/AppShared/Sync/CameraListPersistence.swift`) — iCloud-backed JSON encode/decode boundary with an injectable `Backend` protocol for tests. `CameraStore`'s `load()` / `save()` / `reloadFromStorageIfChanged()` forward through it. A list that can't be read throws and is never saved over; `UnreadableCameraListView` tells the person.
 - **`RecordingsScreenHeader`** (`Sources/AppShared/Recordings/RecordingsScreenHeader.swift`) — shared 3-row glass toolbar stack (density / timeline / filter) consumed by both platform RecordingsView shells. The date picker stays in each platform shell because their toolbars differ; everything below the picker is shared.
 - **`BookmarkAutoDownloader.reconcile(across:)` / `enqueueIfMissing(...)` / `removeBookmark(_:)`** — the full bookmark lifecycle is centralized here. New deletion sites *must* route through `removeBookmark` so the URLSession-cancel + clip-file delete + JSON-store remove always happen together.
 
@@ -168,6 +168,10 @@ When you bump the schema, write the migration in the PR description.
 
 - No `cameras.json` change. The CLI/MCP release deliberately adds no synced state: CLI configuration is process environment only (`REOLENS_API_URL`, `REOLENS_API_TOKEN`, `REOLENS_CAMERA` — device-local by nature, never persisted by the app).
 - `CameraDiagnostics.connectionStatus` / `.controlTransport` tightened from `String` to the `CameraConnectionStatus` / `CameraControlTransport` enums with identical raw values — the `/v1` wire shape is unchanged (and now matches `docs/api/openapi.yaml`, which already declared the enums); only the Swift type broke, pre-1.0.
+
+**0.11.0 introductions:**
+
+- No `cameras.json` change. `com.reolens.startedCameraList` (`UserDefaults` key), bool, default false. **Device-local only.** True once this device found no camera list and saved a new one. It ends when another list is joined with ours, or when ours comes back with a change from another device, but only if that arrives while the app is running; a list that is already there at launch doesn't end it. While it's true, a list that names none of our cameras is joined instead of taken over (`CameraStore`).
 
 Bump the suffix on any breaking field change in a future minor release; never overload an existing `_v1` field's semantics.
 

@@ -29,7 +29,11 @@ public final class CameraKeychainStore {
     /// iCloud-Keychain entitlement on a dev build).
     public var passwordSaveError: PasswordSaveError?
 
-    public init() {}
+    private let items: any KeychainItems
+
+    public init() { items = SystemKeychainItems() }
+
+    package init(items: any KeychainItems) { self.items = items }
 
     // MARK: - Writes
 
@@ -38,7 +42,7 @@ public final class CameraKeychainStore {
     /// message); true on success.
     @discardableResult
     public func set(password: String, for id: UUID) -> Bool {
-        let saved = Keychain.set(password: password, for: id)
+        let saved = Keychain.set(password: password, for: id, items: items)
         if !saved {
             let message: String
             #if os(macOS)
@@ -64,7 +68,7 @@ public final class CameraKeychainStore {
     /// item is present (e.g. a freshly-synced device that hasn't
     /// been given a password yet).
     public func password(for id: UUID) -> String? {
-        Keychain.password(for: id)
+        Keychain.password(for: id, items: items)
     }
 
     // MARK: - Deletes
@@ -72,7 +76,7 @@ public final class CameraKeychainStore {
     /// Remove a camera's password. Called from `CameraListStore.remove`
     /// when the user deletes a camera. Removes the iCloud copy too.
     public func deletePassword(for id: UUID) {
-        Keychain.deletePassword(for: id)
+        Keychain.deletePassword(for: id, items: items)
     }
 
     // MARK: - Sync toggle
@@ -88,7 +92,7 @@ public final class CameraKeychainStore {
     /// they all stay. Turning it off keeps the iCloud copies.
     @discardableResult
     public func migrate(accounts: [UUID], toSync syncOn: Bool) -> MigrationResult {
-        let kcResult = Keychain.setSharing(syncOn, accounts: accounts)
+        let kcResult = Keychain.setSharing(syncOn, accounts: accounts, items: items)
         return MigrationResult(migrated: kcResult.migrated, skipped: kcResult.skipped, failed: kcResult.failed)
     }
 

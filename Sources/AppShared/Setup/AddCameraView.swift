@@ -35,6 +35,7 @@ public struct AddCameraView: View {
     @State private var progress: Double = 0
     @State private var subnet = ""
     @State private var permissionDenied = false
+    @State private var saveFailed = false
 
     public init() {}
 
@@ -86,6 +87,7 @@ public struct AddCameraView: View {
             .task(id: scanRequest) {
                 if scanRequest > 0 { await runScan() }
             }
+            .cameraListSaveAlert(isPresented: $saveFailed)
         }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 560)
@@ -284,7 +286,10 @@ public struct AddCameraView: View {
             // Scrolls to it: the found cameras can push the fields off screen.
             focusedField = [.host, .port, .username].first { errors[$0] != nil }
         case .valid(let entry):
-            store.add(entry, password: password)
+            guard store.add(entry, password: password) else {
+                saveFailed = true
+                return
+            }
             dismiss()
         }
     }

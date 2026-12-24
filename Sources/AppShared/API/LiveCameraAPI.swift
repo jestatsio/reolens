@@ -30,8 +30,9 @@ public struct LiveCameraAPI: CameraAPI {
         // The list reflects current state without forcing a connect on every
         // camera (that would hammer the whole fleet). Per-camera endpoints
         // connect on demand.
-        await MainActor.run {
-            store.orderedCameras().map { entry in
+        try await MainActor.run {
+            try requireCameraList()
+            return store.orderedCameras().map { entry in
                 Self.cameraResource(entry: entry, session: store.sessions[entry.id])
             }
         }
@@ -150,7 +151,8 @@ public struct LiveCameraAPI: CameraAPI {
     }
 
     public func health() async throws -> SystemHealth {
-        await MainActor.run {
+        try await MainActor.run {
+            try requireCameraList()
             let cams = store.cameras
             let online = cams.reduce(into: 0) { count, entry in
                 if store.sessions[entry.id]?.status == .connected { count += 1 }
@@ -169,10 +171,7 @@ public struct LiveCameraAPI: CameraAPI {
 
     public func diagnostics(_ id: CameraID) async throws -> CameraDiagnostics {
         try await MainActor.run {
-            guard let uuid = UUID(uuidString: id),
-                  store.cameras.contains(where: { $0.id == uuid }) else {
-                throw APIError.cameraNotFound(id)
-            }
+            let uuid = try listedCamera(id)
             // Read current state without forcing a connect — diagnostics
             // reflect the existing session, they don't start one.
             return Self.makeDiagnostics(id: id, session: store.sessions[uuid])
@@ -214,13 +213,28 @@ public struct LiveCameraAPI: CameraAPI {
 
     // MARK: - Session resolution
 
+    /// Throws while the camera list can't be read, so that no client takes
+    /// the cameras for removed.
+    @MainActor
+    private func requireCameraList() throws {
+        if store.camerasAreMissing { throw APIError.server(UnreadableCameraListView.message) }
+    }
+
+    @MainActor
+    private func listedCamera(_ id: CameraID) throws -> UUID {
+        try requireCameraList()
+        guard let uuid = UUID(uuidString: id), store.cameras.contains(where: { $0.id == uuid }) else {
+            throw APIError.cameraNotFound(id)
+        }
+        return uuid
+    }
+
     /// Resolve a connected session for `id`, connecting on demand. Throws a
     /// typed `APIError` for unknown cameras, missing credentials, or
     /// unreachable devices.
     @MainActor
     private func connectedSession(_ id: CameraID) async throws -> CameraSession {
-        guard let uuid = UUID(uuidString: id) else { throw APIError.cameraNotFound(id) }
-        guard store.cameras.contains(where: { $0.id == uuid }) else { throw APIError.cameraNotFound(id) }
+        let uuid = try listedCamera(id)
         guard let session = store.session(for: uuid) else {
             throw APIError.upstreamUnreachable("No stored password for this camera")
         }

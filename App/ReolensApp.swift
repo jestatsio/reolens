@@ -85,6 +85,7 @@ struct ReolensApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
                     store.applyPendingIntentFocus()
                     // 0.6.0 TD-3b — re-start the periodic loop (it
                     // was stopped on didResignActive) AND fire an
@@ -170,6 +171,7 @@ struct ReolensApp: App {
                 } message: { err in
                     Text(err.message)
                 }
+                .cameraListSaveAlert(for: store)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 
