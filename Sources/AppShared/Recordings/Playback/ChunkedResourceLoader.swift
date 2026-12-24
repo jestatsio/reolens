@@ -206,9 +206,15 @@ public actor StreamingEngine {
     /// already covered, we serve from disk instead of re-fetching.
     private var coverage: [Range<Int64>] = []
 
-    /// Lazily-created URLSession. Configured for high-throughput
-    /// downloads with no shared cache (we manage our own).
-    private lazy var session: URLSession = {
+    /// Made for the first request. It keeps its connections until it is
+    /// invalidated, and a request on it after that ends the app.
+    private(set) var session: URLSession?
+    /// `fetch` calls that haven't returned.
+    private var fetches = 0
+
+    /// Configured for high-throughput downloads with no shared cache
+    /// (we manage our own).
+    private static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 1800
@@ -216,7 +222,7 @@ public actor StreamingEngine {
         config.urlCache = nil
         config.networkServiceType = .responsiveData
         return URLSession(configuration: config)
-    }()
+    }
 
     public init(upstreamURL: URL, camera: UUID, keepsClip: Bool = true) {
         self.upstreamURL = upstreamURL
@@ -280,6 +286,14 @@ public actor StreamingEngine {
             coverage.removeAll()
             bytesReceived = 0
         }
+        closeSession()
+    }
+
+    /// Waits for the last `fetch`: one that is just starting may not have made its request yet.
+    private func closeSession() {
+        guard isClosed, fetches == 0 else { return }
+        session?.invalidateAndCancel()
+        session = nil
     }
 
     /// Await the upstream's total size. Used by the engine to
@@ -435,6 +449,14 @@ public actor StreamingEngine {
     /// callers that need them inline (the probe path).
     @discardableResult
     private func fetch(range: Range<Int64>, isProbe: Bool) async throws -> Data {
+        if isClosed { throw CancellationError() }
+        let session = self.session ?? Self.makeSession()
+        self.session = session
+        fetches += 1
+        defer {
+            fetches -= 1
+            closeSession()
+        }
         hasFailed = false
         var req = URLRequest(url: upstreamURL)
         // RFC 7233: Range header uses inclusive end.
