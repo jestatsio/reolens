@@ -2450,6 +2450,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.5]: https://github.com/jestatsio/reolens/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2
