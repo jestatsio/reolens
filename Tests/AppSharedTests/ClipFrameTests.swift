@@ -214,11 +214,11 @@ struct ClipFrameTests {
         #expect(await engine.bytesRequested == 256 << 10)
         let part = Task { try await engine.bytes(in: 1 << 20..<(1 << 20) + StreamingEngine.piece) }
         while asked.withLock(\.count) < 2 { try await Task.sleep(for: .milliseconds(1)) }
+        part.cancel()
+        await #expect(throws: (any Error).self) { try await part.value }
         #expect(await engine.bytesReceived == 256 << 10)
         await engine.cancelAll()
         #expect(await engine.bytesRequested == 256 << 10 + StreamingEngine.piece)
-        held.signal()
-        _ = await part.result
     }
 
     @Test("the report has the median and the most per quality, and counts failures")
