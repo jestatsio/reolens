@@ -335,7 +335,7 @@ public final class CameraSession {
                     channels = [ChannelStatus(channel: 0, name: info.DevInfo.name, online: 1, typeInfo: info.DevInfo.model, uid: nil, sleep: 0)]
                 }
                 for ch in channels {
-                    log.info("Channel \(ch.channel) name=\(ch.name ?? "<none>", privacy: .public) typeInfo=\(ch.typeInfo ?? "<nil>", privacy: .public) sleep=\(ch.sleep ?? 0) online=\(ch.online)")
+                    log.info("Channel \(ch.channel) name=\(ch.name ?? "<none>", privacy: .private) typeInfo=\(ch.typeInfo ?? "<nil>", privacy: .private) sleep=\(ch.sleep ?? 0) online=\(ch.online)")
                 }
                 connectionStage = .establishingPushChannel
                 status = .connected
@@ -685,7 +685,7 @@ public final class CameraSession {
                 // Log transitions to make low-battery diagnosis easy without
                 // spamming on every push (~once per few seconds per cam).
                 if prior?.percent != info.percent {
-                    log.info("Battery ch=\(info.channelID) \(info.percent)% \(info.chargeStatus, privacy: .public)\(info.isPluggedIn ? " [plugged]" : "")")
+                    log.info("Battery ch=\(info.channelID) \(info.percent)% \(info.chargeStatus, privacy: .private)\(info.isPluggedIn ? " [plugged]" : "")")
                 }
             }
         }
@@ -772,7 +772,7 @@ public final class CameraSession {
             do {
                 try await baichuanClient?.ptzControl(channel: UInt8(clamping: channel), op: op)
             } catch {
-                log.warning("Baichuan PTZ failed: \(error.localizedDescription, privacy: .public)")
+                log.warning("Baichuan PTZ failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             }
             return
         }

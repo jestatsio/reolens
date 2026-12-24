@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.baichuan", category: "uid")
 
@@ -33,7 +34,7 @@ extension BaichuanClient {
                 ?? BcXmlBody.firstTagContent(in: body, tag: "Uid")
                 ?? ""
         } catch {
-            log.debug("UID fetch failed: \(error.localizedDescription, privacy: .public)")
+            log.debug("UID fetch failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return ""
         }
     }

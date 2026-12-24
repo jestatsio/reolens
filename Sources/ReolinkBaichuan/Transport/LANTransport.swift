@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.baichuan", category: "lan-transport")
 
@@ -135,7 +136,7 @@ public actor LANTransport: BcMessageTransport {
             try await sendRaw(bytes, via: connection)
             log.info("TX done msgNum=\(msgNum)")
         } catch {
-            log.error("TX failed msgNum=\(msgNum): \(error.localizedDescription, privacy: .public)")
+            log.error("TX failed msgNum=\(msgNum): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             throw error
         }
 
@@ -212,7 +213,7 @@ public actor LANTransport: BcMessageTransport {
             }
         }
         if let error {
-            log.warning("Receive error: \(error.localizedDescription, privacy: .public)")
+            log.warning("Receive error: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         if isComplete {
             log.warning("TCP receive reports complete (peer closed)")

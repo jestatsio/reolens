@@ -311,7 +311,7 @@ public final class RecordingDownloader {
             // legacy delegate-driven single-stream download which has
             // its own retry/observation behavior. Logs the reason for
             // diagnosis.
-            log.warning("Optimistic first chunk failed (\(error.localizedDescription, privacy: .public)); falling back to single-stream")
+            log.warning("Optimistic first chunk failed (\(ConnectErrorDetail.codes(for: error), privacy: .public)); falling back to single-stream")
             await downloadSingleStream(url: url)
         }
     }
@@ -478,7 +478,7 @@ public final class RecordingDownloader {
         } catch {
             try? FileManager.default.removeItem(at: dest)
             localURL = nil
-            await finishWithFailure("Chunk download failed: \(error.localizedDescription)")
+            await finishWithFailure("Chunk download failed: \(ConnectFailureMessage.safeText(for: error))")
             return
         }
 
@@ -591,7 +591,7 @@ public final class RecordingDownloader {
         if let error {
             let nsError = error as NSError
             if nsError.code == NSURLErrorCancelled { return .cancelled }
-            return .failure("\(error.localizedDescription)")
+            return .failure(ConnectFailureMessage.text(for: error))
         }
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
             // User-visible failure text must never carry the URL —

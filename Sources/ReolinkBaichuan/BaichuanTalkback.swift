@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.baichuan", category: "talk")
 
@@ -153,7 +154,7 @@ public actor BaichuanTalkbackSession {
         do {
             _ = try await client.sendAndAwait(BcMessage(header: resetHeader, body: Data()), timeout: 3, stage: "talkReset")
         } catch {
-            log.error("TalkReset failed: \(String(describing: error), privacy: .public)")
+            log.error("TalkReset failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
     }
 

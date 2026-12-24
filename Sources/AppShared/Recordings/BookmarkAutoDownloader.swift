@@ -363,7 +363,7 @@ public final class BookmarkAutoDownloadDelegate: NSObject, URLSessionDownloadDel
         didCompleteWithError error: (any Error)?
     ) {
         if let error {
-            log.warning("Background download finished with error: \(String(describing: error), privacy: .public)")
+            log.warning("Background download finished with error: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         if let key = task.taskDescription {
             BookmarkAutoDownloader.shared.forget(taskKey: key)

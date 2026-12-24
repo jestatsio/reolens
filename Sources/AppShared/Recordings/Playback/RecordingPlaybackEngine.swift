@@ -186,7 +186,7 @@ public final class RecordingPlaybackEngine {
                                           toleranceAfter: .positiveInfinity)
                     }
                 case .failed:
-                    let msg = item.error?.localizedDescription ?? "Playback failed"
+                    let msg = item.error.map(ConnectFailureMessage.safeText) ?? "Playback failed"
                     self.status = .failed(msg)
                 case .unknown:
                     break

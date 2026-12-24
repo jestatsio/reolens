@@ -137,7 +137,7 @@ public enum AllRecordingsLoader {
             let files = envelope.SearchResult.File ?? []
             return files.map { ScopedRecording(file: $0, cameraKey: camera) }
         } catch {
-            log.warning("All Recordings: channel \(camera.channel) failed: \(String(describing: error), privacy: .public)")
+            log.warning("All Recordings: channel \(camera.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return []
         }
     }

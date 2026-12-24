@@ -260,7 +260,7 @@ public struct MotionScheduleView: View {
             workingTagOverrides = overrides
 
             loadPhase = .ready
-        } catch let cgi as CGIError where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
+        } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
             degradeToUnsupported()
         } catch is DecodingError {
             // 0.6.1 — Firmware returned a payload that doesn't fit
@@ -276,23 +276,14 @@ public struct MotionScheduleView: View {
                 context: "motionSchedule.load"
             )
             degradeToUnsupported()
-        } catch let reolink as ReolinkClientError {
-            // Same rationale as RecordingScheduleView — render the
-            // actual case + payload instead of the opaque NSError
-            // bridge string the user would otherwise see.
-            log.error("GetMdAlarm failed: \(String(describing: reolink), privacy: .public)")
-            AppErrorRecorder.recordAsync(
-                .schedule(.loadFailed(reason: String(reolink.description.prefix(120)))),
-                context: "motionSchedule.load"
-            )
-            loadPhase = .error(reolink.description)
         } catch {
-            log.error("GetMdAlarm failed: \(String(describing: error), privacy: .public)")
+            let codes = ConnectErrorDetail.codes(for: error)
+            log.error("GetMdAlarm failed: \(codes, privacy: .public)")
             AppErrorRecorder.recordAsync(
-                .schedule(.loadFailed(reason: "\(type(of: error))")),
+                .schedule(.loadFailed(reason: codes)),
                 context: "motionSchedule.load"
             )
-            loadPhase = .error(String(describing: error))
+            loadPhase = .error(ConnectFailureMessage.text(for: error))
         }
     }
 
@@ -332,13 +323,11 @@ public struct MotionScheduleView: View {
                 try? await Task.sleep(for: .seconds(2))
                 await MainActor.run { applyToast = nil }
             }
-        } catch let cgi as CGIError where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
-            applyError = "Camera firmware rejected the write — motion schedule isn't writable here. (Reolink rspCode -9: \(cgi.detail ?? "no detail"))"
+        } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
+            applyError = "Camera firmware rejected the write — motion schedule isn't writable here. (Reolink error -9)"
             loadPhase = .unsupported
-        } catch let reolink as ReolinkClientError {
-            applyError = reolink.description
         } catch {
-            applyError = String(describing: error)
+            applyError = ConnectFailureMessage.text(for: error)
         }
     }
 

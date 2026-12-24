@@ -365,7 +365,7 @@ public struct LiveCameraAPI: CameraAPI {
             do {
                 alarmVideos = try await source.findAlarmVideos(channel: channel, start: day.start, end: day.end, channelUID: uid)
             } catch {
-                log.info("No alarm clips for channel \(channel): \(error.localizedDescription, privacy: .public)")
+                log.info("No alarm clips for channel \(channel): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 if needed {
                     throw APIError.upstreamUnreachable("The camera didn't say what triggered its recordings. Try again, or search without a type.")
                 }

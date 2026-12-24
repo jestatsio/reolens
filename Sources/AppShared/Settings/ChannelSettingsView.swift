@@ -411,7 +411,7 @@ public struct ChannelSettingsView: View {
             }
             osd = env.Osd
         } catch {
-            errorMessage = "\(error)"
+            errorMessage = ConnectFailureMessage.text(for: error)
         }
     }
 
@@ -423,7 +423,7 @@ public struct ChannelSettingsView: View {
                 try await session.client.sendIgnoringValue(Commands.setOsd(settings))
             }
         } catch {
-            errorMessage = "\(error)"
+            errorMessage = ConnectFailureMessage.text(for: error)
         }
     }
 
@@ -474,14 +474,14 @@ public struct ChannelSettingsView: View {
             }
             privacyZonesDirty = false
             errorMessage = nil
-        } catch let cgi as CGIError where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
+        } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
             // Firmware doesn't implement SetMask. Local persistence
             // already happened — surface the limitation but treat
             // the zones as "saved (local only)".
             privacyZonesDirty = false
             errorMessage = "This camera's firmware doesn't accept privacy masks via API. Zones saved on this device but won't mask the video stream."
         } catch {
-            errorMessage = "Couldn't apply privacy zones to camera: \(error.localizedDescription)"
+            errorMessage = "Couldn't apply privacy zones to camera: \(ConnectFailureMessage.text(for: error))"
         }
     }
 
