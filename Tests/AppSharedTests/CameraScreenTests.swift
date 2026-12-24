@@ -60,6 +60,20 @@ struct VideoSizeTests {
         #expect(size(824, 324, controls: 400).height == 300)
     }
 
+    @Test("the controls are over the picture where it has room for them")
+    func over() {
+        func over(_ width: CGFloat, _ height: CGFloat, dualLens: Bool = false) -> Bool {
+            ChannelDetailView.putsControlsOverVideo(in: CGSize(width: width, height: height), isDualLens: dualLens)
+        }
+        #expect(over(1000, 700) && over(1000, 700, dualLens: true))
+        // An iPhone on its side, and upright.
+        #expect(over(828, 230) && over(667, 181))
+        #expect(!over(402, 700))
+        // Too flat for the round pad.
+        #expect(!over(500, 700, dualLens: true))
+        #expect(!over(828, 150))
+    }
+
     @Test("without controls the picture gets all the room, and never a negative size")
     func edges() {
         #expect(size(1624, 536, controls: 0).height == 512)
