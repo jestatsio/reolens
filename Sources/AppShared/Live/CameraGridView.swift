@@ -20,6 +20,8 @@ struct CameraGridView: View {
     @AppStorage(GridPreviewSetting.liveGridDefaultsKey) private var showsLive = false
     @State private var openChannel: ChannelStatus?
     @State private var isFullscreen = false
+    /// Also while the opened camera or fullscreen closes.
+    @State private var isCovered = false
     @State private var isRearranging = false
     @State private var draggedChannel: Int?
     @State private var showsAllRecordings = false
@@ -70,9 +72,9 @@ struct CameraGridView: View {
                 .opacity(0)
                 .accessibilityHidden(true)
         }
-        .modifier(OpenedCameraPresenter(session: session, channel: $openChannel))
+        .modifier(OpenedCameraPresenter(session: session, channel: $openChannel, isCovered: $isCovered))
         #if os(macOS)
-        .fullscreenVideo(isPresented: $isFullscreen) {
+        .fullscreenVideo(isPresented: $isFullscreen, isCovered: $isCovered) {
             CameraGridView(session: session)
         }
         .sheet(isPresented: $showsAllRecordings) {
@@ -244,7 +246,7 @@ struct CameraGridView: View {
             channel: channel,
             stream: stream,
             onTap: { open(channel) },
-            paused: openChannel != nil || isFullscreen,
+            paused: openChannel != nil || isFullscreen || isCovered,
             preferPreview: !showsLive,
             centerCropPreview: cropsStill,
             forcesNameBadge: true
@@ -296,17 +298,23 @@ struct CameraGridView: View {
 private struct OpenedCameraPresenter: ViewModifier {
     let session: CameraSession
     @Binding var channel: ChannelStatus?
+    /// As in `fullscreenVideo`.
+    @Binding var isCovered: Bool
 
     func body(content: Content) -> some View {
         #if os(macOS)
         content.sheet(item: $channel) { opened in
-            camera(opened).frame(minWidth: 920, minHeight: 600, idealHeight: 760)
+            camera(opened)
+                .frame(minWidth: 920, minHeight: 600, idealHeight: 760)
+                // Not in `onDismiss`. On the Mac that comes when the sheet
+                // starts to close, and its stream is still on.
+                .onDisappear { isCovered = false }
         }
         #else
         // Not a push. On iPad, inside the split view, SwiftUI can't tell which
         // column a push from here belongs to, and keeps rebuilding all of them.
         // With 16 cameras that froze the app.
-        content.fullScreenCover(item: $channel) { opened in camera(opened) }
+        content.fullScreenCover(item: $channel, onDismiss: { isCovered = false }) { opened in camera(opened) }
         #endif
     }
 
@@ -329,6 +337,7 @@ private struct OpenedCameraPresenter: ViewModifier {
         }
         // An alert opens its camera on the main screen, which closes this one.
         .environment(\.opensAlerts, false)
+        .onAppear { isCovered = true }
     }
 }
 

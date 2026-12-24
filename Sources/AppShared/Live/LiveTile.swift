@@ -145,7 +145,7 @@ public struct LiveTile: View {
             if isPaused {
                 stopPlayer()
             } else {
-                resume()
+                resume(afterPause: true)
             }
         }
         // `.task` doesn't run again when only the Stills/Live switch changes.
@@ -191,20 +191,25 @@ public struct LiveTile: View {
     /// When the tile appears, after a pause, and after a switch from stills to
     /// live. An open camera is woken, also when it comes back from fullscreen.
     /// One in a grid never is.
-    private func resume() {
+    private func resume(afterPause: Bool = false) {
         guard LiveTileRules.startsOnItsOwn(
             showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
         ) else { return }
-        startPlayer(mayWake: onTap == nil)
+        startPlayer(mayWake: onTap == nil, afterPause: afterPause)
     }
 
     /// - Parameter mayWake: False in a grid. A tile can learn that its camera
     ///   runs on a battery while it waits its turn.
-    private func startPlayer(mayWake: Bool) {
+    private func startPlayer(mayWake: Bool, afterPause: Bool = false) {
         // A tile that shows a still or is off screen must not open a stream.
         if preferPreview || !isVisible { return }
         guard startTask == nil else { return }
-        startTask = Task { await openStream(mayWake: mayWake) }
+        startTask = Task {
+            // shortcut: 0.1 s for the stream this tile was paused for to end at
+            // the hub, drop it when `LiveVideoPlayer.stop()` can be awaited.
+            if afterPause { try? await Task.sleep(for: .milliseconds(100)) }
+            await openStream(mayWake: mayWake)
+        }
     }
 
     /// Runs in `startTask` only. Whoever cancels it also clears it.

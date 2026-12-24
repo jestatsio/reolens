@@ -37,6 +37,8 @@ struct ChannelDetailView: View {
     /// The recording an alert is about, until `RecordingsView` has taken it.
     @State private var recordingTarget: Date?
     @State private var isFullscreen = false
+    /// Also while fullscreen closes.
+    @State private var isCovered = false
     @State private var showsControls = true
     @State private var controlsHeight: CGFloat = 0
     #if os(iOS)
@@ -88,7 +90,7 @@ struct ChannelDetailView: View {
             }
             if pane == .live { liveToolbar }
         }
-        .fullscreenVideo(isPresented: $isFullscreen) {
+        .fullscreenVideo(isPresented: $isFullscreen, isCovered: $isCovered) {
             FullscreenLiveView(session: session, channel: channel)
         }
         // Also when this camera was on screen already. The alert stays in the
@@ -169,7 +171,7 @@ struct ChannelDetailView: View {
         LiveTile(
             session: session, channel: channel, stream: .main,
             // A hub drops one of two streams to the same camera.
-            paused: isFullscreen,
+            paused: isFullscreen || isCovered,
             onPlayerChanged: playerChanged
         )
         // The tile keeps its stream as long as it keeps its identity.
