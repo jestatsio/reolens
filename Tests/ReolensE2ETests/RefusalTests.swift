@@ -750,11 +750,13 @@ private final class OneCamera: HubCameraHosting {
 actor BaichuanLogins {
     private var accepted: Int
     private var answers: Bool
+    private let refusal: UInt16
     private(set) var count = 0
     private(set) var subscriptions = 0
     private var streams: [AsyncStream<BcMessage>.Continuation] = []
 
-    init(accepted: Int, answers: Bool = true) {
+    init(accepted: Int, answers: Bool = true, refusal: UInt16 = 401) {
+        self.refusal = refusal
         self.accepted = accepted
         self.answers = answers
     }
@@ -778,7 +780,7 @@ actor BaichuanLogins {
         count += 1
         let isAccepted = count <= accepted
         while !answers { await Task.yield() }
-        return isAccepted ? 200 : 401
+        return isAccepted ? 200 : refusal
     }
 
     private struct Connection: BcMessageTransport {

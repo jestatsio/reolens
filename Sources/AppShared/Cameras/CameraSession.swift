@@ -268,8 +268,11 @@ public final class CameraSession {
         // normal cameras are unaffected. On failure (the camera re-enabled its
         // web API, or a transient blip) fall through to the full probe so a
         // stale persisted value can't strand the camera. GitHub #76.
+        var maySignInOverBaichuan = true
         if entry.controlTransport == .baichuan, !Task.isCancelled, Date() < deadline {
             if await tryBaichuanControlFallback() { return }
+            // A check signs in once. The camera may count this one.
+            if onlyChecksLogin { maySignInOverBaichuan = false }
             log.notice("persisted Baichuan transport failed; falling back to full CGI probe")
         }
 
@@ -286,13 +289,13 @@ public final class CameraSession {
         case .authFailure(let reason):
             failRefused(reason)
         case .unreachable(let err):
-            if Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
+            if maySignInOverBaichuan, Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
             failure = ConnectFailureMessage.classify(err)
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
             status = .error(reason)
             connectionStage = .failed(reason: reason)
         case .deadlineExceeded(let err?):
-            if Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
+            if maySignInOverBaichuan, Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
             failure = ConnectFailureMessage.classify(err)
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
             status = .error(reason)

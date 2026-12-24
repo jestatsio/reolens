@@ -18,7 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Adding a camera checks the password first.** A wrong one is reported right
   there, and the camera isn't saved. A camera that is switched off can still
   be added.
-
 - **Reolens needs macOS 27, iOS 27 or iPadOS 27.** Devices on version 26
   stay on 0.10. The Mac app needs Apple silicon.
 - **The daily summary states the counts.** It no longer uses Apple's

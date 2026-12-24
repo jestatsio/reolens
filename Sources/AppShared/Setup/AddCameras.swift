@@ -37,7 +37,9 @@ final class AddCameras {
     @ObservationIgnored
     var check = CameraLoginCheck()
     @ObservationIgnored
-    var findCameras: @MainActor (_ isFirst: Bool, _ report: @MainActor (CameraScan.Progress) -> Void) async -> Bool = {
+    var findCameras: @MainActor (
+        _ isFirst: Bool, _ report: @MainActor (CameraScan.Progress) -> Void
+    ) async -> LocalNetworkPermission.State = {
         await CameraDiscovery.shared.scan(isFirst: $0, report: $1)
     }
 
@@ -64,7 +66,7 @@ final class AddCameras {
         var latest = CameraScan.Progress()
         scan.tried = 0
         let isFirst = !preferences.hasScannedNetwork && preferences.lastViewedCameraID == nil
-        let isAllowed = await findCameras(isFirst) { progress in
+        let permission = await findCameras(isFirst) { progress in
             latest = progress
             scan = progress
             let found = Set(progress.devices.map(\.host))
@@ -72,10 +74,14 @@ final class AddCameras {
         }
         isScanning = false
         guard !Task.isCancelled else { return }
-        isDenied = !isAllowed
-        guard isAllowed else { return }
+        isDenied = permission == .denied
+        if isDenied { return }
         scan = latest
-        preferences.hasScannedNetwork = true
+        // One that is chosen may be signing in right now, and its row says how that went.
+        let found = Set(latest.devices.map(\.host))
+        scan.devices += before.filter { chosen.contains($0.host) && !found.contains($0.host) }
+        // Without an answer to the system's question, the next one is the first again.
+        if permission != .pending || !latest.devices.isEmpty { preferences.hasScannedNetwork = true }
         hasScanned = true
     }
 
@@ -112,11 +118,11 @@ final class AddCameras {
         return found.map { .found($0.host) } + (hasTyped ? [.typed] : [])
     }
 
-    /// Those that can be saved although Reolens couldn't sign in. A refused
-    /// password is no reason to save it.
+    /// Those that can be saved although Reolens couldn't sign in. Not if something
+    /// answered: then the password is wrong, or it may not be a camera.
     func unreachable(typed draft: CameraEntryDraft, in cameras: [CameraEntry]) -> [Target] {
         targets(typed: draft, in: cameras).filter {
-            if case .failed(let reason) = attempts[$0] { !reason.refusesPassword } else { false }
+            if case .failed(let reason) = attempts[$0] { reason.isUnreachable } else { false }
         }
     }
 
@@ -145,7 +151,7 @@ final class AddCameras {
 
         // The typed name wins, then the one from the scan, then the camera's own.
         let hasName = Dictionary(uniqueKeysWithValues: entries.map { ($0.0, $0.1.displayName != $0.1.host) })
-        var typedIsSaved = false
+        var typed = TypedCamera.left
         await withTaskGroup(of: (Target, CameraLoginCheck.Result?).self) { group in
             var waiting = entries[...]
             for (target, entry) in waiting.prefix(Self.atOnce) {
@@ -161,28 +167,30 @@ final class AddCameras {
                 switch result {
                 case .worked(var entry, let name)?:
                     if hasName[target] == false, let name { entry.displayName = name }
-                    if save(entry, for: target, password: password, to: store), target == .typed { typedIsSaved = true }
+                    let result = save(entry, for: target, password: password, to: store)
+                    if target == .typed { typed = result }
                 case .failed(let reason)?: attempts[target] = .failed(reason)
                 case nil: attempts[target] = nil
                 }
             }
         }
         guard !Task.isCancelled else { return nil }
-        return finish(typedIsSaved: typedIsSaved, typed: &draft, in: store)
+        return finish(typed, typed: &draft, in: store)
     }
 
     /// Saves the cameras that couldn't be reached. They sign in when they are back.
     func addAnyway(typed draft: inout CameraEntryDraft, password: String, to store: CameraStore) -> Outcome {
         let targets = unreachable(typed: draft, in: store.cameras)
-        var typedIsSaved = false
+        var typed = TypedCamera.left
         switch entries(for: targets, typed: draft, in: store.cameras) {
         case .failure(let invalid): return .invalid(invalid.errors)
         case .success(let entries):
             for (target, entry) in entries {
-                if save(entry, for: target, password: password, to: store), target == .typed { typedIsSaved = true }
+                let result = save(entry, for: target, password: password, to: store)
+                if target == .typed { typed = result }
             }
         }
-        return finish(typedIsSaved: typedIsSaved, typed: &draft, in: store)
+        return finish(typed, typed: &draft, in: store)
     }
 
     private struct Invalid: Error { let errors: [CameraEntryDraft.Field: String] }
@@ -191,13 +199,18 @@ final class AddCameras {
         for targets: [Target], typed draft: CameraEntryDraft, in cameras: [CameraEntry]
     ) -> Result<[(Target, CameraEntry)], Invalid> {
         var entries: [(Target, CameraEntry)] = []
+        let isOnly = self.targets(typed: draft, in: cameras).count == 1
         for target in targets {
-            let fields: CameraEntryDraft
+            var fields: CameraEntryDraft
             switch target {
             case .typed: fields = draft
             case .found(let host):
                 guard let device = scan.devices.first(where: { $0.host == host }) else { continue }
                 fields = CameraEntryDraft(device, username: draft.username)
+                // For several, the form has the name turned off.
+                if isOnly, !draft.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    fields.displayName = draft.displayName
+                }
             }
             switch fields.validate(existing: cameras) {
             case .valid(let entry): entries.append((target, entry))
@@ -207,7 +220,12 @@ final class AddCameras {
         return .success(entries)
     }
 
-    private func save(_ entry: CameraEntry, for target: Target, password: String, to store: CameraStore) -> Bool {
+    /// What became of the camera with the typed address.
+    private enum TypedCamera {
+        case left, saved, wasThere
+    }
+
+    private func save(_ entry: CameraEntry, for target: Target, password: String, to store: CameraStore) -> TypedCamera {
         attempts[target] = nil
         // Another device may have added it while this one was signing in, or its
         // port turned out to be that of a camera in the list.
@@ -217,16 +235,16 @@ final class AddCameras {
         if !isThere {
             guard store.add(entry, password: password) else {
                 saveFailed = true
-                return false
+                return .left
             }
             added.append(entry.id)
         }
         if case .found(let host) = target { chosen.remove(host) }
-        return true
+        return isThere ? .wasThere : .saved
     }
 
-    private func finish(typedIsSaved: Bool, typed draft: inout CameraEntryDraft, in store: CameraStore) -> Outcome {
-        if typedIsSaved {
+    private func finish(_ typed: TypedCamera, typed draft: inout CameraEntryDraft, in store: CameraStore) -> Outcome {
+        if typed == .saved {
             draft = CameraEntryDraft(displayName: "", host: "", port: "80", username: draft.username)
         }
         // Saving selects each one. Show the first, not the slowest.
@@ -235,6 +253,8 @@ final class AddCameras {
         }).first?.id ?? added.first {
             store.selection = .device(first)
         }
+        // Its new password isn't saved either, so don't close as if it were.
+        if typed == .wasThere { return .invalid([.host: CameraEntryDraft.alreadyAdded]) }
         return targets(typed: draft, in: store.cameras).isEmpty ? .allAdded : .someLeft
     }
 }

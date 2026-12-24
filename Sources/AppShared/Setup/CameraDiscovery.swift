@@ -74,18 +74,19 @@ public actor CameraDiscovery {
         return config
     }
 
-    /// Reports the devices as they are found. Returns false if Reolens isn't
-    /// allowed on the local network.
+    /// Reports the devices as they are found. Returns whether Reolens is allowed on
+    /// the local network, `.pending` if the system didn't say in time.
     ///
     /// The first scan on a device brings up the system's question about that.
-    /// `isFirst` waits for the answer: whatever is sent before it is lost.
+    /// Whatever is sent before the answer is lost, so this gives it 8 seconds, and
+    /// `isFirst` the 3 of the Bonjour search on top.
     @MainActor
-    public func scan(isFirst: Bool, report: @MainActor (CameraScan.Progress) -> Void) async -> Bool {
-        guard await LocalNetworkPermission.check(timeoutSeconds: 8) != .denied else { return false }
-        guard !Task.isCancelled else { return true }
+    public func scan(isFirst: Bool, report: @MainActor (CameraScan.Progress) -> Void) async -> LocalNetworkPermission.State {
+        let permission = await LocalNetworkPermission.check(timeoutSeconds: 8)
+        guard permission != .denied, !Task.isCancelled else { return permission }
         guard let subnet = Self.primarySubnetPrefix() else {
             log.warning("Couldn't determine a usable /24 subnet — discovery skipped")
-            return true
+            return permission
         }
         // Addresses and names identify the user's network, so nothing here logs
         // them (AGENTS.md §11).
@@ -99,7 +100,7 @@ public actor CameraDiscovery {
             names: CameraNameLookup()
         ).run(bonjourFirst: isFirst, report: report)
         log.info("Discovery finished")
-        return true
+        return permission
     }
 
     /// Probe one IP for a Reolink control plane. Hits HTTP:80, HTTPS:443, and

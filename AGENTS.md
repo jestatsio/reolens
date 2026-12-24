@@ -172,6 +172,7 @@ When you bump the schema, write the migration in the PR description.
 **0.11.0 introductions:**
 
 - No `cameras.json` change. `com.reolens.startedCameraList` (`UserDefaults` key), bool, default false. **Device-local only.** True once this device found no camera list and saved a new one. It ends when another list is joined with ours, or when ours comes back with a change from another device, but only if that arrives while the app is running; a list that is already there at launch doesn't end it. While it's true, a list that names none of our cameras is joined instead of taken over (`CameraStore`).
+- `com.reolens.hasScannedNetwork` (`UserDefaults` key), bool, default false. **Device-local only.** True once a scan for cameras has finished, so the system's Local Network question is answered. Until then, iPhone and iPad scan only after a tap (`AddCameras`).
 
 Bump the suffix on any breaking field change in a future minor release; never overload an existing `_v1` field's semantics.
 

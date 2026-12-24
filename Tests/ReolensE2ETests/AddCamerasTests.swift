@@ -84,6 +84,7 @@ extension EndToEndTests {
             config.protocolClasses = [MockURLProtocol.self]
             let urlSession = URLSession(configuration: config)
             model.check.makeSession = { entry, credentials, policy in
+                // In place of the handshake, which the mock doesn't have.
                 policy.onObserved("first")
                 policy.onObserved("second")
                 let session = CameraSession(entry: entry, credentials: credentials, tlsPolicy: policy, urlSession: urlSession)
@@ -99,7 +100,7 @@ extension EndToEndTests {
         private func choose(_ devices: DiscoveredDevice...) async {
             model.findCameras = { _, report in
                 report(CameraScan.Progress(devices: devices, tried: 1))
-                return true
+                return .granted
             }
             await model.scan(preferences)
             for device in devices { model.toggle(device.host) }
@@ -194,6 +195,41 @@ extension EndToEndTests {
             #expect(await baichuan.subscriptions == 0)
         }
 
+        @Test("a camera that answers strangely on port 9000 gets one sign-in there, not two")
+        func oneBaichuanLogin() async {
+            await porch.alwaysAnswer("Login", with: .closedPort)
+            let baichuan = BaichuanLogins(accepted: 0, refusal: 400)
+            use(baichuan)
+            await choose(found(Self.porchHost, "Porch", .baichuan))
+            #expect(await add() == .someLeft)
+            #expect(await baichuan.count == 1)
+            #expect(store.cameras.isEmpty)
+        }
+
+        @Test("only a camera that doesn't answer can be saved without signing in", arguments: [
+            (.refusedPort, true), (.timedOut, true), (.hostNotFound, true), (.offline, true),
+            (.localNetworkDenied, true), (.generic, true), (.authRejected, false), (.accountLocked, false),
+            (.tooManyLogins, false), (.tls, false), (.cameraError(-1), false), (.httpError(404), false), (.unreadable, false),
+        ] as [(ConnectFailureMessage.Reason, Bool)])
+        func addAnyway(reason: ConnectFailureMessage.Reason, isOffered: Bool) {
+            #expect(reason.isUnreachable == isOffered)
+        }
+
+        @Test("a scan that ends during the sign-in, without the camera, doesn't hide that it failed")
+        func scanEndsDuringSignIn() async {
+            let baichuan = BaichuanLogins(accepted: 0, answers: false)
+            use(baichuan)
+            await choose(found(Self.porchHost, "Porch", .baichuan))
+            let adding = Task { await add() }
+            await wait { await baichuan.count == 1 }
+            model.findCameras = { _, _ in .granted }
+            await model.scan(preferences)
+            await baichuan.answer()
+            #expect(await adding.value == .someLeft)
+            #expect(model.scan.devices.map(\.host) == [Self.porchHost])
+            #expect(model.attempts == [.found(Self.porchHost): .failed(.authRejected)])
+        }
+
         @Test("nothing goes on after the sign-in")
         func leavesNothing() async {
             var sessions: [CameraSession] = []
@@ -222,6 +258,21 @@ extension EndToEndTests {
             #expect(name(Self.porchHost) == "Porch")
             #expect(name(Self.yardHost) == "Hub")
             #expect(name(Self.gateHost) == "My Gate")
+        }
+
+        @Test("a typed name also counts for the only chosen camera")
+        func nameForChosen() async {
+            await choose(found(Self.porchHost, "Porch"))
+            #expect(await add(typed(name: "Mine")) == .allAdded)
+            #expect(store.cameras.map(\.displayName) == ["Mine"])
+        }
+
+        @Test("typing a camera that turns out to be in the list says so")
+        func typedIsThere() async {
+            #expect(store.add(CameraEntry(displayName: "Mine", host: Self.porchHost, port: 443, username: "admin", useHTTPS: true), password: "x"))
+            await porch.answer("Login", with: .closedPort)
+            #expect(await add(typed(Self.porchHost)) == .invalid([.host: CameraEntryDraft.alreadyAdded]))
+            #expect(store.cameras.count == 1 && Array(passwords.stored.values) == ["x"])
         }
 
         @Test("a typed address of a chosen camera counts once")
@@ -277,15 +328,15 @@ extension EndToEndTests {
         @Test("only the first scan on a device waits, and a refused permission doesn't count")
         func firstScan() async {
             var first: [Bool] = []
-            for isAllowed in [false, true, true] {
+            for permission in [LocalNetworkPermission.State.denied, .pending, .granted, .granted] {
                 model.findCameras = { isFirst, _ in
                     first.append(isFirst)
-                    return isAllowed
+                    return permission
                 }
                 await model.scan(preferences)
-                #expect(model.isDenied == !isAllowed)
+                #expect(model.isDenied == (permission == .denied))
             }
-            #expect(first == [true, true, false])
+            #expect(first == [true, true, true, false])
             #expect(AppPreferences(defaults: settings.defaults).hasScannedNetwork)
         }
     }

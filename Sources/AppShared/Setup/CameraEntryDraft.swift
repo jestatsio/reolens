@@ -59,6 +59,8 @@ public struct CameraEntryDraft: Sendable {
         )
     }
 
+    static let alreadyAdded = "A camera at this address is already added."
+
     public enum Field: Hashable, Sendable { case host, port, username }
 
     public enum Result: Sendable {
@@ -106,7 +108,7 @@ public struct CameraEntryDraft: Sendable {
                     && entry.username.caseInsensitiveCompare(trimmedUser) == .orderedSame
             }
             if isDuplicate {
-                errors[.host] = "A camera at this address is already added."
+                errors[.host] = Self.alreadyAdded
             }
         }
 

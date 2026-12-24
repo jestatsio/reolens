@@ -67,9 +67,13 @@ struct CameraLoginCheck {
 }
 
 extension ConnectFailureMessage.Reason {
-    /// The camera says no to this user name and password, so saving them would
-    /// make no sense.
-    var refusesPassword: Bool { self == .authRejected || self == .accountLocked }
+    /// Nothing answered, so the camera may be switched off or on another network.
+    var isUnreachable: Bool {
+        switch self {
+        case .refusedPort, .timedOut, .hostNotFound, .offline, .localNetworkDenied, .generic: true
+        case .authRejected, .accountLocked, .tooManyLogins, .tls, .cameraError, .httpError, .unreadable: false
+        }
+    }
 
     /// For the row of a camera that is being added.
     var shortText: String {
@@ -81,7 +85,7 @@ extension ConnectFailureMessage.Reason {
         case .hostNotFound: "No camera at this address"
         case .offline: "This device isn't on the network"
         case .localNetworkDenied: "Reolens isn't allowed on your local network"
-        case .tls: "The camera's certificate can't be checked"
+        case .tls: "The camera's secure connection doesn't work"
         case .cameraError, .httpError, .unreadable: "The camera reported a problem"
         }
     }

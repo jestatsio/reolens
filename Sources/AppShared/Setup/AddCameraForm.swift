@@ -145,6 +145,8 @@ struct AddCameraForm: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.words)
                 #endif
+                // One name for several cameras makes no sense.
+                .disabled(targets.count > 1 && !targets.contains(.typed))
             DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
                 TextField("Port", text: $draft.port)
                     #if os(iOS)
