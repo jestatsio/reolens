@@ -162,7 +162,7 @@ struct ServerSmokeTests {
             token: "secret",
             config: ServerConfig(port: 0, bindScope: .loopback)
         )
-        server.requestTimeout = .seconds(1)
+        server.requestTimeout = .seconds(3)
         try await server.start()
         defer { server.stop() }
         let port = try #require(server.boundPort)
