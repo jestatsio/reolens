@@ -43,7 +43,8 @@ things, and tells people on version 26 that the next Reolens needs 27.
 - **The "Stream on Apple TV" setting**, until the Apple TV app is
   released. If you had turned it on, you still see it until you turn it
   off. If your passwords can't be removed from iCloud, it now stays on and
-  says so.
+  says so. If an older version left some behind, they are removed when the
+  app opens.
 - **Claims about apps that haven't been released.** The README and website
   listed Apple TV, Apple Watch and Mac widgets.
 
