@@ -643,7 +643,9 @@ extension EndToEndTests {
 
         @Test("A preview keeps the last picture when the camera sends something else")
         func previewKeepsLastPicture() async throws {
-            let service = CameraPreviewService(urlSession: urlSession)
+            let directory = FileManager.default.temporaryDirectory.appending(path: "reolens-previews-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let service = CameraPreviewService(urlSession: urlSession, directory: directory)
             let id = UUID()
             let session = makeSession()
             _ = try await session.client.login()
