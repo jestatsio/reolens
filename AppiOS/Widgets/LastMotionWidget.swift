@@ -3,8 +3,8 @@ import SwiftUI
 import AppShared
 
 /// Lock Screen (iPhone, iPad) and desktop (Mac) widget: which camera
-/// fired most recently + how long ago. Reads `RecentMotionEvents.plist` from the App Group; no
-/// network, no Keychain. AGENTS.md §16.
+/// fired most recently + how long ago. Reads `RecentMotionEvents.plist`
+/// from the App Group; no network, no Keychain. AGENTS.md §16.
 ///
 /// `#if os(...)`: the Lock Screen accessory sizes don't exist on macOS,
 /// so the Mac offers small and medium instead.
