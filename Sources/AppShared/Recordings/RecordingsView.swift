@@ -372,7 +372,7 @@ public struct RecordingsView: View {
             bookmarks = RecordingBookmarkStore.read(cameraID: session.entry.id)
             Task { await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session) }
         } catch {
-            log.warning("Couldn't save bookmark: \(error.localizedDescription, privacy: .public)")
+            log.warning("Couldn't save bookmark: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             reportBookmarkFailure()
         }
     }

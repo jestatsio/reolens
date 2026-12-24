@@ -104,18 +104,22 @@ public actor RecordingIndex {
     // MARK: - State
 
     private let storeURL: URL?
+    private let errors: AppErrorRecorder
     private let retentionDays: Int
     /// In-memory cache. Keyed by start-of-day so per-day refills are
     /// trivially indexable. Each entry's value is a flat array of all
     /// indexed recordings for that day.
     private var byDay: [Date: [IndexedRecording]] = [:]
     private var loaded: Bool = false
+    private var reportedUnreadable = false
 
     public init(
         storeURL: URL? = RecordingIndex.defaultStoreURL(),
-        retentionDays: Int = 30
+        retentionDays: Int = 30,
+        errors: AppErrorRecorder = .shared
     ) {
         self.storeURL = storeURL
+        self.errors = errors
         self.retentionDays = retentionDays
     }
 
@@ -137,7 +141,7 @@ public actor RecordingIndex {
         channel: Int,
         day: Date
     ) {
-        ensureLoaded()
+        guard ensureLoaded() else { return }
         let dayKey = Calendar.current.startOfDay(for: day)
         var existing = byDay[dayKey] ?? []
         // Remove this camera+channel's prior entries for the day so
@@ -173,7 +177,7 @@ public actor RecordingIndex {
         channel: Int,
         day: Date
     ) {
-        ensureLoaded()
+        guard ensureLoaded() else { return }
         let dayKey = Calendar.current.startOfDay(for: day)
         guard var rows = byDay[dayKey], !rows.isEmpty else {
             // Nothing to merge into yet — Baichuan landed before CGI.
@@ -276,9 +280,10 @@ public actor RecordingIndex {
         return byDay.keys.sorted(by: >)
     }
 
-    /// Wipe the index. Test + user-facing "Reset index" hook.
+    /// Wipe the index, also one that can't be read. Test + user-facing
+    /// "Reset index" hook.
     public func clear() {
-        ensureLoaded()
+        loaded = true
         byDay.removeAll()
         persist()
     }
@@ -319,41 +324,31 @@ public actor RecordingIndex {
         for day in removed { byDay.removeValue(forKey: day) }
     }
 
-    private func ensureLoaded() {
-        guard !loaded else { return }
+    /// False when the index is there but can't be read. Then nothing is kept
+    /// or saved, and the next call tries again. The failure shows in
+    /// Diagnostics Center, once.
+    @discardableResult
+    private func ensureLoaded() -> Bool {
+        if loaded { return true }
+        if let url = storeURL {
+            do {
+                let file = try Self.decoder.decodeSaved(RecordingIndexFile.self, at: url)
+                if let file, file.version != RecordingIndexFile.currentVersion {
+                    throw VersionedCodableError.versionMismatch(found: file.version, expected: RecordingIndexFile.currentVersion)
+                }
+                byDay = Dictionary(grouping: file?.rows ?? []) { Calendar.current.startOfDay(for: $0.start) }
+            } catch {
+                log.error("Couldn't read the recording index: \(error.localizedDescription, privacy: .public)")
+                if !reportedUnreadable {
+                    reportedUnreadable = true
+                    errors.recordUnreadable(url, error, context: "recordingIndex.load")
+                }
+                return false
+            }
+            purgeOldDays()
+        }
         loaded = true
-        guard let url = storeURL,
-              FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url) else {
-            return
-        }
-        let file: RecordingIndexFile
-        do {
-            file = try Self.decoder.decode(RecordingIndexFile.self, from: data)
-        } catch {
-            log.warning("Failed to decode recording index; starting fresh")
-            // 0.6.1 — surface index corruption through AppErrorRecorder
-            // so the user can discover from Diagnostics Center why
-            // their recordings disappeared briefly after launch.
-            // 0.6.1 M-2 — cap the decoder description at 120 chars so
-            // a malformed file with very long key paths doesn't bloat
-            // a single log record.
-            let reason = String(error.localizedDescription.prefix(120))
-            AppErrorRecorder.recordAsync(
-                .persistence(.decode(reason: "recording-index.v1.json: \(reason)")),
-                context: "recordingIndex.load"
-            )
-            return
-        }
-        guard file.version == RecordingIndexFile.currentVersion else {
-            log.notice("Recording index schema version \(file.version) — current is \(RecordingIndexFile.currentVersion). No migration available; starting fresh.")
-            return
-        }
-        for row in file.rows {
-            let day = Calendar.current.startOfDay(for: row.start)
-            byDay[day, default: []].append(row)
-        }
-        purgeOldDays()
+        return true
     }
 
     private func persist() {

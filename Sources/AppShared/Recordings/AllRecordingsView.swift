@@ -1018,7 +1018,10 @@ public struct AllRecordingsView: View {
         // clip file, removing the JSON entry).
         bookmarks.removeAll { $0.id == bm.id }
         Task {
-            await BookmarkAutoDownloader.shared.removeBookmark(bm)
+            guard await !BookmarkAutoDownloader.shared.removeBookmark(bm) else { return }
+            bookmarks.append(bm)
+            bookmarkToast = "Couldn't remove the bookmark."
+            scheduleBookmarkToastDismiss()
         }
     }
 
@@ -1077,7 +1080,7 @@ public struct AllRecordingsView: View {
             do {
                 try RecordingBookmarkStore.add(bookmark)
             } catch {
-                log.warning("Bookmark save failed: \(String(describing: error), privacy: .public)")
+                log.warning("Bookmark save failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 bookmarkToast = "Couldn't save the bookmark."
                 scheduleBookmarkToastDismiss()
                 return

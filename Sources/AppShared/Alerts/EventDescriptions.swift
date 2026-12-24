@@ -98,19 +98,13 @@ public actor EventDescriptions {
     private func load(now: Date) -> [EventDescription]? {
         if let cache { return cache }
         var items: [EventDescription] = []
-        if let file, FileManager.default.fileExists(atPath: file.path) {
-            let data: Data
+        if let file {
             do {
-                data = try Data(contentsOf: file)
-            } catch {
-                log.error("Failed to read saved descriptions; will try again")
-                return nil
-            }
-            do {
-                items = try JSONDecoder().decode([EventDescription].self, from: data)
+                items = try JSONDecoder().decodeSaved([EventDescription].self, at: file) ?? []
             } catch {
                 // No error detail: a decoding error can quote the file.
-                log.error("Failed to decode saved descriptions; starting fresh")
+                log.error("Failed to read saved descriptions; will try again")
+                return nil
             }
         }
         let fresh = items.filter { now.timeIntervalSince($0.time) <= Self.kept }

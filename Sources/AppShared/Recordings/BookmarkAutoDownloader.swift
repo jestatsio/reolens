@@ -98,6 +98,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
     /// Storage root for downloaded bookmark clips. Outside `Caches`
     /// so the OS can't reclaim a clip the user explicitly bookmarked.
     nonisolated public static var storageRoot: URL {
+        if let folder = RecordingFiles.testFolder { return folder }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let dir = support.appending(path: "Reolens/bookmarks")
@@ -282,21 +283,27 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
     ///   bloating Application Support indefinitely.
     ///
     /// This entry point makes the full lifecycle the easy default.
-    public func removeBookmark(_ bookmark: RecordingBookmark) async {
+    ///
+    /// False when the list can't be read or saved. Then the bookmark stays,
+    /// with its clip.
+    @discardableResult
+    public func removeBookmark(_ bookmark: RecordingBookmark) async -> Bool {
+        do {
+            try RecordingBookmarkStore.remove(id: bookmark.id, cameraID: bookmark.cameraID)
+        } catch {
+            log.warning("Bookmark \(bookmark.id, privacy: .public) JSON-store removal failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            return false
+        }
         await cancel(bookmarkID: bookmark.id)
         let localURL = Self.localFileURL(for: bookmark)
         if FileManager.default.fileExists(atPath: localURL.path) {
             do {
                 try FileManager.default.removeItem(at: localURL)
             } catch {
-                log.warning("Bookmark \(bookmark.id, privacy: .public) clip-file delete failed: \(String(describing: error), privacy: .public)")
+                log.warning("Bookmark \(bookmark.id, privacy: .public) clip-file delete failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             }
         }
-        do {
-            try RecordingBookmarkStore.remove(id: bookmark.id, cameraID: bookmark.cameraID)
-        } catch {
-            log.warning("Bookmark \(bookmark.id, privacy: .public) JSON-store removal failed: \(String(describing: error), privacy: .public)")
-        }
+        return true
     }
 
     /// Internal: move a completed download into the bookmark's

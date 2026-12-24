@@ -13,7 +13,7 @@ import Foundation
 ///   trips through JSON encode/decode for forward-compat.
 /// - `BookmarkAutoDownloader.EnqueueOutcome` is `Equatable` so call
 ///   sites can assert against it without string-comparing.
-@Suite("RecordingBookmark.sourceFileName + EnqueueOutcome")
+@Suite("RecordingBookmark.sourceFileName + EnqueueOutcome", .ownRecordingFolder)
 struct BookmarkAutoDownloaderTests {
 
     @Test("sourceFileName defaults to nil so legacy bookmarks_v1.json files decode cleanly")
@@ -119,10 +119,7 @@ struct BookmarkAutoDownloaderTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
 
         // Also drop a JSON entry so the store-removal half exercises
-        // the read-modify-write path. Using the production
-        // `RecordingBookmarkStore` because the store URL is derived
-        // from the iCloud container with a local-fallback that
-        // tests can write to safely.
+        // the read-modify-write path.
         try RecordingBookmarkStore.add(bookmark)
         #expect(RecordingBookmarkStore.read(cameraID: cameraID).count == 1)
 
@@ -160,7 +157,5 @@ struct BookmarkAutoDownloaderTests {
 
         #expect(RecordingBookmarkStore.read(cameraID: cameraA).isEmpty)
         #expect(RecordingBookmarkStore.read(cameraID: cameraB).count == 1)
-        // Teardown so the test doesn't leave cross-test detritus.
-        try? RecordingBookmarkStore.remove(id: bookmarkB.id, cameraID: cameraB)
     }
 }

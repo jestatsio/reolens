@@ -161,8 +161,11 @@ public struct BookmarksSheet: View {
     /// the swipe-to-delete route here so the in-flight-download
     /// cancel + local-clip-file cleanup always runs.
     private func performDelete(_ bookmark: RecordingBookmark) async {
-        await BookmarkAutoDownloader.shared.removeBookmark(bookmark)
-        bookmarks = RecordingBookmarkStore.read(cameraID: cameraID)
+        if await BookmarkAutoDownloader.shared.removeBookmark(bookmark) {
+            bookmarks.removeAll { $0.id == bookmark.id }
+        } else {
+            exportStatus = "Couldn't remove the bookmark."
+        }
         pendingDelete = nil
     }
 
@@ -329,10 +332,7 @@ public struct BookmarksSheet: View {
                 // swipe-delete also cancels an in-flight download +
                 // removes the downloaded clip file. Previously this
                 // path only removed the JSON entry.
-                await BookmarkAutoDownloader.shared.removeBookmark(target)
-            }
-            await MainActor.run {
-                bookmarks = RecordingBookmarkStore.read(cameraID: cameraID)
+                await performDelete(target)
             }
         }
     }

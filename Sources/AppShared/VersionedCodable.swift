@@ -105,6 +105,22 @@ public enum VersionedDecoder {
     }()
 }
 
+extension JSONDecoder {
+    /// What a saved file holds. Nil when there is no file. Throws when it is
+    /// there but can't be read: iCloud may not have brought it yet, or a newer
+    /// version wrote it. Whoever gets an error must not save over the file.
+    func decodeSaved<Value: Decodable>(_ type: Value.Type, at url: URL) throws -> Value? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile where (try? url.checkPromisedItemIsReachable()) != true {
+            // iCloud can know a file that isn't on this device; that one counts as unreadable.
+            return nil
+        }
+        return try decode(type, from: data)
+    }
+}
+
 /// Write-side helpers.
 public enum VersionedEncoder {
 
