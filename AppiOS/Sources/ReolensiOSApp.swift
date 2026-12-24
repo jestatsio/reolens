@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await RelayDiagnostics.shared.recordSilentPushReceived()
             let subscriber = CloudKitMotionEventSubscriber()
             if let motionEvent = await subscriber.fetch(recordID: recordID) {
-                await postLocalNotification(for: motionEvent)
+                await postLocalNotification(for: motionEvent, recordName: recordID.recordName)
                 completionHandler(.newData)
             } else {
                 completionHandler(.failed)
@@ -314,7 +314,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// permission gates so the user's notification preferences (per-
     /// tag mutes, motion-only off, master enable) apply uniformly
     /// to local AND relayed events.
-    private func postLocalNotification(for event: MotionEvent) async {
+    private func postLocalNotification(for event: MotionEvent, recordName: String) async {
         // Honor master + per-tag user preferences before posting.
         let notifier = EventNotifier.shared
         // Prefer the publisher-supplied name embedded in the CKRecord.
@@ -418,37 +418,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // properly-enriched banner; we just need to detect when the
         // NSE failed and post our own.
         //
-        // Coordination is via the App Group `UserDefaults` keys the
-        // NSE writes for telemetry. After the host fetch returns, we
-        // wait up to ~17 s (the NSE's retry budget plus a small
-        // buffer) for the NSE to settle, then check its outcome:
-        //   * Success in the recent window → skip our local post;
-        //     the user already has an enriched NSE banner.
-        //   * Anything else (failure, timeout, no recent invocation)
-        //     → post the enriched local notification. iOS groups it
-        //     with the NSE's fallback banner via threadIdentifier so
-        //     the user sees one entry in Notification Center.
-        let pushArrivalDate = Date()
+        // Coordination is via a list of record names the NSE keeps in
+        // the App Group `UserDefaults`. After the host fetch returns, we
+        // wait ~17 s (the NSE's retry budget plus a small buffer) for
+        // the NSE to settle, then look for this event's own record:
+        //   * Listed → skip our local post; the user already has an
+        //     enriched NSE banner.
+        //   * Not listed (failure, timeout, no list) → post the enriched
+        //     local notification and pull this record's plain banner. An
+        //     NSE that succeeds after this check adds a second alert,
+        //     which is better than none.
         let waitForNSESeconds: TimeInterval = 17
         try? await Task.sleep(nanoseconds: UInt64(waitForNSESeconds * 1_000_000_000))
-        let nseHandledSuccessfully = AppDelegate.nseHandledRecently(after: pushArrivalDate)
+        let enriched = UserDefaults(suiteName: SharedContainer.groupIdentifier)?
+            .stringArray(forKey: RelayedAlert.enrichedRecordNamesKey)
 
-        if !nseHandledSuccessfully {
-            // Remove any un-enriched NSE banner for this camera so
-            // the user doesn't see two banners stack briefly. The
-            // NSE-delivered notification has the same threadIdentifier
-            // set in `NotificationService.enrich(...)`, so we can find
-            // and pull it.
-            let threadID = content.threadIdentifier
+        if !RelayedAlert.wasEnriched(recordName, in: enriched) {
             let center = UNUserNotificationCenter.current()
-            let delivered = await center.deliveredNotifications()
-            let staleIDs = delivered
-                .filter { $0.request.content.threadIdentifier == threadID }
-                .map(\.request.identifier)
-            if !staleIDs.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: staleIDs)
-            }
-
             let request = UNNotificationRequest(
                 identifier: event.id.uuidString,
                 content: content,
@@ -457,6 +443,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             do {
                 try await center.add(request)
                 log.info("Posted enriched local notification (NSE race fallback)")
+                // Only now that ours is posted, pull this record's plain
+                // banner. Alerts for other records stay.
+                let delivered = await center.deliveredNotifications()
+                center.removeDeliveredNotifications(withIdentifiers: RelayedAlert.identifiersToReplace(
+                    for: recordName,
+                    in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }
+                ))
             } catch {
                 log.warning("Failed to post enriched local notification: \(error.localizedDescription, privacy: .public)")
             }
@@ -507,32 +500,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // the MotionEvent; we update the activity locally here (a true
         // ActivityKit push would need a provider server — AGENTS.md §5).
         await LiveActivityRelayUpdater.apply(event)
-    }
-
-    /// 0.6.11 — check whether the Notification Service Extension
-    /// successfully enriched the current push within a recent window.
-    ///
-    /// The NSE writes its outcome telemetry to the shared App Group
-    /// `UserDefaults` (keys mirrored from
-    /// `AppiOS/NotificationService/NotificationService.swift`). If the
-    /// last invocation landed after `cutoff` and reported "success",
-    /// the user already has an enriched NSE-delivered banner and the
-    /// host app should skip its local fallback post.
-    ///
-    /// Returns false when:
-    ///   * The App Group isn't accessible (entitlement misconfig),
-    ///   * No NSE invocation has been recorded after `cutoff`,
-    ///   * The most recent outcome isn't "success".
-    nonisolated static func nseHandledRecently(after cutoff: Date) -> Bool {
-        guard let defaults = UserDefaults(suiteName: "group.com.reolens.Reolens") else {
-            return false
-        }
-        let lastInvocationEpoch = defaults.object(forKey: "nse.lastInvocationDate") as? Double
-        guard let lastInvocationEpoch else { return false }
-        let lastInvocation = Date(timeIntervalSince1970: lastInvocationEpoch)
-        guard lastInvocation >= cutoff else { return false }
-        let outcome = defaults.string(forKey: "nse.lastOutcome")
-        return outcome == "success"
     }
 }
 

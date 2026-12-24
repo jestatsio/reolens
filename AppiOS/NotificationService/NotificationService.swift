@@ -74,6 +74,14 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     private static let telemetryKeyLastOutcome = "nse.lastOutcome"
     private static let telemetryKeyLastDate = "nse.lastInvocationDate"
 
+    /// Record names this extension filled in, newest last. The host app
+    /// posts its own alert for a record that isn't here. Mirror of
+    /// `RelayedAlert.enrichedRecordNamesKey` in AppShared.
+    private static let enrichedRecordNamesKey = "nse.enrichedRecordNames"
+    private static let enrichedRecordNamesLimit = 50
+    /// Pushes can overlap in this process.
+    private static let enrichedRecordNamesLock = NSLock()
+
     private let log = Logger(
         subsystem: "com.reolens.Reolens",
         category: "NotificationService"
@@ -199,6 +207,11 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
                    let assetURL = asset.fileURL {
                     Self.attach(snapshotURL: assetURL, to: bestAttempt, log: self.log)
                 }
+                // After `serviceExtensionTimeWillExpire` the plain banner is
+                // already out, so the host app still has to post.
+                if self.contentHandler != nil {
+                    Self.rememberEnriched(recordID.recordName)
+                }
                 Self.recordOutcome("success")
             } else {
                 Self.recordOutcome("noRecord")
@@ -252,6 +265,18 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
         defaults.set(outcome, forKey: telemetryKeyLastOutcome)
         defaults.set(Date().timeIntervalSince1970, forKey: telemetryKeyLastDate)
+    }
+
+    /// Tell the host app that this record's banner is complete.
+    /// shortcut: the lock covers this process only. If iOS ever ran two
+    /// extension processes at once, one name could be lost and the app would
+    /// post a second alert. Use one key per record if that shows up.
+    private static func rememberEnriched(_ recordName: String) {
+        guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
+        enrichedRecordNamesLock.withLock {
+            let names = (defaults.stringArray(forKey: enrichedRecordNamesKey) ?? []) + [recordName]
+            defaults.set(Array(names.suffix(enrichedRecordNamesLimit)), forKey: enrichedRecordNamesKey)
+        }
     }
 
     /// Compact a CKError for inclusion in the outcome string. We avoid
