@@ -297,6 +297,35 @@ extension EndToEndTests {
             #expect(session.status == status)
         }
 
+        // MARK: - Pictures
+
+        @Test("A picture's address never carries the password")
+        func pictureAddress() async throws {
+            let session = makeSession()
+            #expect(await session.snapshotURL(channel: 0) == nil)
+            _ = try await session.client.login()
+            let url = try #require(await session.snapshotURL(channel: 0)).absoluteString
+            #expect(url.contains("token=tok-1"))
+            #expect(!url.contains("admin") && !url.contains("hunter2"))
+        }
+
+        @Test("A preview keeps the last picture when the camera sends something else")
+        func previewKeepsLastPicture() async throws {
+            let service = CameraPreviewService(urlSession: urlSession)
+            let id = UUID()
+            let session = makeSession()
+            _ = try await session.client.login()
+            let url = try #require(await session.snapshotURL(channel: 0))
+
+            #expect(await service.refresh(snapshotURL: url, cameraID: id, channel: 0) == MockReolinkServer.jpeg)
+            await camera.alwaysAnswer("Snap", with: .refused("Snap", -6, "please login first"))
+            #expect(await service.refresh(snapshotURL: url, cameraID: id, channel: 0) == nil)
+            #expect(service.cachedData(cameraID: id, channel: 0) == MockReolinkServer.jpeg)
+            await service.purge(cameraID: id)
+            // A preview is background work, so it doesn't log in.
+            await expectRequests(["Login", "Snap tok-1", "Snap tok-1"])
+        }
+
         // MARK: - Helpers
 
         private func expectRequests(_ expected: [String], sourceLocation: SourceLocation = #_sourceLocation) async {

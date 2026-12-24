@@ -786,9 +786,17 @@ public final class CameraSession {
     public func snapshotURL(channel: Int) async -> URL? {
         // The CGI snapshot endpoint is off in Baichuan control mode; callers
         // (notifications, preview tiles) treat nil as "no still available".
-        if usingBaichuanControl { return nil }
-        let token = await client.currentToken?.name
+        // The same goes for a session without a login: a still is background
+        // work, so it waits for the next command to log in.
+        guard !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
         return streamURLs.snapshot(channel: channel, token: token)
+    }
+
+    /// The address of a recording that the person asked for. Logs in if it must,
+    /// so background work uses `currentToken` instead.
+    public func recordingURL(source: String) async throws -> URL {
+        let token = try await client.login().name
+        return streamURLs.recordingDownload(source: source, token: token)
     }
 
     /// Temporarily stop low-priority background CGI polling while a

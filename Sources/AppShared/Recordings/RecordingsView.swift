@@ -306,9 +306,16 @@ public struct RecordingsView: View {
         let quality = quality ?? store.preferences.defaultRecordingQuality
         Task {
             // Both are signed up front, so the player can switch between them.
-            let high = PlayableRecording.Variant(url: await downloadURL(for: file), file: file)
+            guard let url = try? await session.recordingURL(source: file.name) else {
+                // The list has the same problem and shows it.
+                await loader.reload()
+                return
+            }
+            let high = PlayableRecording.Variant(url: url, file: file)
             var low: PlayableRecording.Variant?
-            if let subFile { low = .init(url: await downloadURL(for: subFile), file: subFile) }
+            if let subFile, let url = try? await session.recordingURL(source: subFile.name) {
+                low = .init(url: url, file: subFile)
+            }
             log.info("Play channel=\(channel.channel) quality=\(quality.rawValue, privacy: .public) hasSub=\(subFile != nil)")
             nowPlaying = PlayableRecording(
                 id: "\(channel.channel):\(file.name)",
@@ -324,14 +331,6 @@ public struct RecordingsView: View {
                 initialQuality: quality
             )
         }
-    }
-
-    private func downloadURL(for file: SearchFile) async -> URL {
-        StreamURLs(credentials: await session.client.credentials).recordingDownload(
-            source: file.name,
-            output: file.name,
-            token: await session.client.currentToken?.name
-        )
     }
 
     // MARK: - Bookmarks
@@ -461,10 +460,17 @@ public struct RecordingsView: View {
                 ClipExportCoordinator.pruneStaging(olderThan: 30)
             }
             do {
-                let source = if let file, !BookmarkAutoDownloader.hasLocalClip(for: bookmark) {
-                    try await PlayableRecordingTransferable.fullDownload(from: downloadURL(for: file))
-                } else {
-                    BookmarkAutoDownloader.localFileURL(for: bookmark)
+                var source = BookmarkAutoDownloader.localFileURL(for: bookmark)
+                if let file, !BookmarkAutoDownloader.hasLocalClip(for: bookmark) {
+                    let url: URL
+                    do {
+                        url = try await session.recordingURL(source: file.name)
+                    } catch {
+                        // The system's text for a failed login can quote the camera's address.
+                        if !Task.isCancelled { bookmarksStatus = "Export failed: \(ConnectFailureMessage.text(for: error))" }
+                        return
+                    }
+                    source = try await PlayableRecordingTransferable.fullDownload(from: url)
                 }
                 let from = max(0, bookmark.startDate.timeIntervalSince(fileStart))
                 let to = max(from, bookmark.endDate.timeIntervalSince(fileStart))

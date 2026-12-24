@@ -975,13 +975,13 @@ public struct AllRecordingsView: View {
             return
         }
         Task { @MainActor in
-            let token = await session.client.currentToken?.name
-            let creds = await session.client.credentials
-            let streamURL = StreamURLs(credentials: creds).recordingDownload(
-                source: fileName,
-                output: fileName,
-                token: token
-            )
+            let streamURL: URL
+            do {
+                streamURL = try await session.recordingURL(source: fileName)
+            } catch {
+                showLoginProblem(error)
+                return
+            }
             // Open the player immediately on the streaming URL —
             // user sees video right away.
             nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: streamURL, fileName: fileName)
@@ -996,6 +996,11 @@ public struct AllRecordingsView: View {
                 )
             }
         }
+    }
+
+    private func showLoginProblem(_ error: any Error) {
+        bookmarkToast = ConnectFailureMessage.text(for: error)
+        scheduleBookmarkToastDismiss()
     }
 
     private func scheduleBookmarkToastDismiss() {
@@ -1025,13 +1030,13 @@ public struct AllRecordingsView: View {
         guard let session = session(for: row.cameraKey) else { return }
         let file = row.file
         Task {
-            let token = await session.client.currentToken?.name
-            let creds = await session.client.credentials
-            let url = StreamURLs(credentials: creds).recordingDownload(
-                source: file.name,
-                output: file.name,
-                token: token
-            )
+            let url: URL
+            do {
+                url = try await session.recordingURL(source: file.name)
+            } catch {
+                showLoginProblem(error)
+                return
+            }
             // AllRecordingsLoader fetches the main stream only, so
             // the All Recordings rows expose just `highQuality`. The
             // per-camera Recordings tab — which loads both streams —
@@ -1080,9 +1085,9 @@ public struct AllRecordingsView: View {
             // 0.5.1 — auto-download so the clip is available offline.
             // BookmarkAutoDownloader gates the actual URLSession on
             // Wi-Fi reachability.
-            await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session)
+            let outcome = await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session)
             bookmarks.append(bookmark)
-            bookmarkToast = "Bookmarked — downloading…"
+            bookmarkToast = outcome == .notLoggedIn ? "Bookmarked." : "Bookmarked — downloading…"
             try? await Task.sleep(for: .seconds(2))
             bookmarkToast = nil
         }

@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
+import ReolinkAPI
 import os
 #if canImport(WidgetKit)
 import WidgetKit
@@ -36,11 +37,11 @@ public actor CameraPreviewService {
     /// asking for the same preview only trigger one HTTP fetch.
     private var inflight: [String: Task<Data?, Never>] = [:]
 
-    public init() {
+    public init(urlSession: URLSession? = nil) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 4
         config.timeoutIntervalForResource = 8
-        self.session = URLSession(configuration: config)
+        self.session = urlSession ?? URLSession(configuration: config)
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         self.directory = caches
@@ -81,15 +82,20 @@ public actor CameraPreviewService {
             do {
                 let (data, response) = try await session.data(from: snapshotURL)
                 if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-                    // AGENTS.md §11 — don't log the URL (contains credentials
-                    // as fallback when no token is available). Status only.
+                    // AGENTS.md §11 — don't log the URL, which holds the token.
+                    // Status only.
                     log.warning("Snap returned HTTP \(http.statusCode, privacy: .public); preview not updated")
+                    return nil
+                }
+                // A refused token comes back as HTTP 200 with an error text.
+                guard data.isJPEG else {
+                    log.info("Snap returned no picture; preview not updated")
                     return nil
                 }
                 try await write(data: data, cameraID: cameraID, channel: channel)
                 return data
             } catch {
-                log.warning("Preview refresh failed: \(error.localizedDescription, privacy: .public)")
+                log.warning("Preview refresh failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 return nil
             }
         }
