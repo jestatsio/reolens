@@ -197,9 +197,11 @@ struct LiveCameraAPIHelperTests {
     @Test("A clip no search has listed is refused before the camera is contacted")
     @MainActor
     func unlistedClip() async {
+        let throwaway = ThrowawayDefaults("api")
+        defer { withExtendedLifetime(throwaway) {} }
         let store = CameraStore(
             listPersistence: CameraListPersistence(backend: CameraListPersistenceTests.InMemoryBackend()),
-            preferences: AppPreferences(defaults: UserDefaults(suiteName: "api-\(UUID().uuidString)")!))
+            preferences: AppPreferences(defaults: throwaway.defaults))
         let entry = CameraEntry(displayName: "Hub", host: "192.0.2.50", port: 80, username: "u", useHTTPS: false)
         store.cameras = [entry]
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

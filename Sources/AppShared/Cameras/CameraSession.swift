@@ -41,7 +41,7 @@ public struct TimestampedAIEvent: Sendable, Hashable, Identifiable {
 @MainActor
 @Observable
 public final class CameraSession {
-    /// Writable so a rename reaches open screens and alerts.
+    /// Writable so a rename reaches open screens.
     public internal(set) var entry: CameraEntry
     /// LAN credentials supplied at init time.
     public let credentials: CameraCredentials

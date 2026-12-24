@@ -3,6 +3,21 @@ import Foundation
 import ReolinkAPI
 @testable import AppShared
 
+/// A `UserDefaults` suite removed when its test ends. Its name is a path in the
+/// temporary folder: removing a plain name leaves an empty file in
+/// `~/Library/Preferences`.
+final class ThrowawayDefaults {
+    private let name: String
+    let defaults: UserDefaults
+
+    init(_ prefix: String) {
+        name = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString)").path
+        defaults = UserDefaults(suiteName: name)!
+    }
+
+    deinit { defaults.removePersistentDomain(forName: name) }
+}
+
 @MainActor
 @Suite("Camera store: sections, open camera and rename")
 struct CameraStoreNavigationTests {
@@ -14,9 +29,15 @@ struct CameraStoreNavigationTests {
     }
 
     let backend = MemoryBackend()
-    let preferences = AppPreferences(defaults: UserDefaults(suiteName: "nav-\(UUID().uuidString)")!)
+    let throwaway: ThrowawayDefaults
+    let preferences: AppPreferences
     let porch = CameraEntry(displayName: "Porch", host: "10.0.0.1", username: "admin")
     let yard = CameraEntry(displayName: "Yard", host: "10.0.0.2", username: "admin")
+
+    init() {
+        throwaway = ThrowawayDefaults("nav")
+        preferences = AppPreferences(defaults: throwaway.defaults)
+    }
 
     func makeStore() -> CameraStore {
         let persistence = CameraListPersistence(backend: backend)
@@ -75,6 +96,13 @@ struct CameraStoreNavigationTests {
         #expect(store.section == .live)
         #expect(store.selection == .channel(deviceID: porch.id, channel: 0))
         #expect(store.pendingRecordingScroll?.at == at)
+
+        // The daily summary is a sheet, so it opens over the current section.
+        store.section = .activity
+        AppIntentFocus.request(.digest(day: at))
+        store.applyPendingIntentFocus()
+        #expect(store.section == .activity)
+        #expect(store.pendingDigestDay == at)
     }
 
     @Test("rename trims, saves and ignores an empty name")

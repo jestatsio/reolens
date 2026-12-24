@@ -14,11 +14,13 @@ import Foundation
 @Suite("CameraPreviewPrefetcher — low-power gate")
 struct CameraPreviewPrefetcherTests {
 
+    private let throwaway = ThrowawayDefaults("prefetch")
+
     /// Never the real camera list or preferences.
     private func makeStore() -> CameraStore {
         CameraStore(
             listPersistence: CameraListPersistence(backend: CameraListPersistenceTests.InMemoryBackend()),
-            preferences: AppPreferences(defaults: UserDefaults(suiteName: "prefetch-\(UUID().uuidString)")!))
+            preferences: AppPreferences(defaults: throwaway.defaults))
     }
 
     @Test("sweepNow no-ops when no store is attached")
