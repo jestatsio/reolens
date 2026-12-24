@@ -26,6 +26,13 @@ struct HTTPRequestParserTests {
         #expect(HTTPRequest(method: "GET", path: path).pathSegments == ["v1", "cameras", "a b/c"])
         #expect(query["name"] == "front door")
     }
+
+    @Test("A parameter without a name doesn't crash the server")
+    func emptyParameter() {
+        let (path, query) = HTTPRequestParser.splitTarget("/v1/health?=&==&=x&&a&b=")
+        #expect(path == "/v1/health")
+        #expect(query == ["": "x", "a": "", "b": ""])
+    }
 }
 
 @Suite("Peer scope")

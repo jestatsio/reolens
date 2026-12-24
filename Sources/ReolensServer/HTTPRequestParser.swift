@@ -49,7 +49,8 @@ enum HTTPRequestParser {
         let queryString = target[target.index(after: qIndex)...]
         var query: [String: String] = [:]
         for pair in queryString.split(separator: "&") {
-            let kv = pair.split(separator: "=", maxSplits: 1)
+            // Keep empty parts: "=" would otherwise have none, and `kv[0]` would crash.
+            let kv = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             let key = decode(String(kv[0]))
             let raw = kv.count > 1 ? String(kv[1]) : ""
             query[key] = decode(raw.replacingOccurrences(of: "+", with: " "))
