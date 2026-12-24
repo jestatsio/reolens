@@ -1002,7 +1002,9 @@ public struct AllRecordingsView: View {
         scheduleBookmarkToastDismiss()
     }
 
+    /// Also reads the toast to VoiceOver, which doesn't notice it by itself.
     private func scheduleBookmarkToastDismiss() {
+        if let bookmarkToast { AccessibilityNotification.Announcement(bookmarkToast).post() }
         Task {
             try? await Task.sleep(for: .seconds(3))
             await MainActor.run { bookmarkToast = nil }
@@ -1017,9 +1019,12 @@ public struct AllRecordingsView: View {
         // clip file, removing the JSON entry).
         bookmarks.removeAll { $0.id == bm.id }
         Task {
-            guard await !BookmarkAutoDownloader.shared.removeBookmark(bm) else { return }
+            if await BookmarkAutoDownloader.shared.removeBookmark(bm) {
+                if bookmarkToast == BookmarksSheet.removeFailed { bookmarkToast = nil }
+                return
+            }
             bookmarks.append(bm)
-            bookmarkToast = "Couldn't remove the bookmark."
+            bookmarkToast = BookmarksSheet.removeFailed
             scheduleBookmarkToastDismiss()
         }
     }

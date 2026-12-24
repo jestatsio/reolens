@@ -280,8 +280,8 @@ public actor RecordingIndex {
         return byDay.keys.sorted(by: >)
     }
 
-    /// Wipe the index, also one that can't be read. Test + user-facing
-    /// "Reset index" hook.
+    /// Wipe the index, also one that can't be read. Nothing in the app calls
+    /// this yet.
     public func clear() {
         loaded = true
         byDay.removeAll()

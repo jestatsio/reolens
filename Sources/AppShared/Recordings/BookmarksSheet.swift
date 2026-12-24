@@ -129,7 +129,8 @@ public struct BookmarksSheet: View {
         .frame(minWidth: 480, minHeight: 360)
         #endif
         .onChange(of: exportStatus) { _, status in
-            if let status { AccessibilityNotification.Announcement(status).post() }
+            // A failed removal is announced where it happens: a second one doesn't change the text.
+            if let status, status != Self.removeFailed { AccessibilityNotification.Announcement(status).post() }
         }
         .confirmationDialog(
             "Remove bookmark?",
@@ -163,11 +164,15 @@ public struct BookmarksSheet: View {
     private func performDelete(_ bookmark: RecordingBookmark) async {
         if await BookmarkAutoDownloader.shared.removeBookmark(bookmark) {
             bookmarks.removeAll { $0.id == bookmark.id }
+            if exportStatus == Self.removeFailed { exportStatus = nil }
         } else {
-            exportStatus = "Couldn't remove the bookmark."
+            exportStatus = Self.removeFailed
+            AccessibilityNotification.Announcement(Self.removeFailed).post()
         }
         pendingDelete = nil
     }
+
+    static let removeFailed = "Couldn't remove the bookmark."
 
     private func bookmarkRow(_ bookmark: RecordingBookmark) -> some View {
         HStack(spacing: 12) {
