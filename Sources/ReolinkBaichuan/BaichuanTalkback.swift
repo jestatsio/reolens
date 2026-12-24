@@ -91,8 +91,8 @@ public actor BaichuanTalkbackSession {
             channels: 1,
             interleaved: true
         ) else {
-            state = .failed("Could not build 16 kHz mono Int16 AVAudioFormat")
             log.error("Talkback aborted: AVAudioFormat init returned nil")
+            await failAfterAccept("Could not build 16 kHz mono Int16 AVAudioFormat")
             throw BaichuanError.unexpectedReply(msgID: BcMessageID.talkConfig, code: 0)
         }
 
@@ -109,11 +109,20 @@ public actor BaichuanTalkbackSession {
         do {
             try engine.start()
         } catch {
-            state = .failed("AVAudioEngine.start failed: \(error)")
+            input.removeTap(onBus: bus)
+            await failAfterAccept("AVAudioEngine.start failed: \(error)")
             throw error
         }
         self.engine = engine
         state = .capturing
+    }
+
+    /// The camera accepted, so it holds a talk session open until it hears
+    /// otherwise. `state` changes first, so a `stop()` that arrives during the
+    /// reset doesn't send a second one.
+    func failAfterAccept(_ reason: String) async {
+        state = .failed(reason)
+        await sendReset()
     }
 
     public func stop() async {
@@ -121,28 +130,31 @@ public actor BaichuanTalkbackSession {
         engine?.inputNode.removeTap(onBus: 0)
         engine = nil
         if state == .capturing {
-            // Send TalkReset
-            let resetHeader = BcHeader(
-                msgID: BcMessageID.talkReset,
-                bodyLength: 0,
-                channelID: channelID,
-                streamType: 0,
-                msgNum: await client.nextMessageNumber(),
-                responseCode: 0,
-                msgClass: BcConstants.classModernWithOffset,
-                payloadOffset: 0
-            )
-            // Failure during reset isn't fatal — the engine is already
-            // stopped and the camera will GC the talk session on its own
-            // — but record it so an audio-stop regression doesn't disappear
-            // into the void (0.5.0 hardening pass: replace try? swallows).
-            do {
-                _ = try await client.sendAndAwait(BcMessage(header: resetHeader, body: Data()), timeout: 3, stage: "talkReset")
-            } catch {
-                log.error("TalkReset failed during stop: \(String(describing: error), privacy: .public)")
-            }
+            await sendReset()
         }
         state = .stopped
+    }
+
+    private func sendReset() async {
+        let resetHeader = BcHeader(
+            msgID: BcMessageID.talkReset,
+            bodyLength: 0,
+            channelID: channelID,
+            streamType: 0,
+            msgNum: await client.nextMessageNumber(),
+            responseCode: 0,
+            msgClass: BcConstants.classModernWithOffset,
+            payloadOffset: 0
+        )
+        // Failure during reset isn't fatal — the engine is already
+        // stopped and the camera will GC the talk session on its own
+        // — but record it so an audio-stop regression doesn't disappear
+        // into the void (0.5.0 hardening pass: replace try? swallows).
+        do {
+            _ = try await client.sendAndAwait(BcMessage(header: resetHeader, body: Data()), timeout: 3, stage: "talkReset")
+        } catch {
+            log.error("TalkReset failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private var adpcmEncoder = IMAADPCMEncoder()

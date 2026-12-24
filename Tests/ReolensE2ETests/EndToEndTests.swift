@@ -276,7 +276,7 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         guard let server = MockURLProtocol.server,
-              let body = readBody(from: request) else {
+              let body = Self.readBody(from: request) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
@@ -298,7 +298,7 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() { /* nothing to cancel */ }
 
-    private func readBody(from req: URLRequest) -> Data? {
+    static func readBody(from req: URLRequest) -> Data? {
         if let direct = req.httpBody { return direct }
         // URLSession converts bodies into a stream when you set
         // `httpBody`; drain it here.
