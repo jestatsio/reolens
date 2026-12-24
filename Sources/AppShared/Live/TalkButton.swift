@@ -92,14 +92,10 @@ public struct TalkButton: View {
     /// Turns the microphone on, and returns what turns it off.
     private func start() async throws -> TalkPress.Stop {
         guard let client = session.baichuanClient else {
-            throw TalkError(errorDescription: "Baichuan not connected yet")
+            throw BaichuanError.notLoggedIn
         }
         #if os(iOS)
-        do {
-            try Self.setUpAudio()
-        } catch {
-            throw TalkError(errorDescription: "Audio session: \(error.localizedDescription)")
-        }
+        try Self.setUpAudio()
         #endif
         let camera = BaichuanTalkbackSession(client: client, channelID: UInt8(channel))
         let stop: TalkPress.Stop = {
@@ -111,8 +107,6 @@ public struct TalkButton: View {
         do {
             try await camera.start()
         } catch {
-            // Private: a network error can hold the camera's address.
-            log.error("Talkback start failed: \(error.localizedDescription, privacy: .private)")
             await stop()
             throw error
         }
@@ -132,10 +126,6 @@ public struct TalkButton: View {
         try audio.setActive(true, options: [])
     }
     #endif
-}
-
-private struct TalkError: LocalizedError {
-    let errorDescription: String?
 }
 
 /// When talk starts and stops, apart from the view so it can be tested.
@@ -177,7 +167,9 @@ final class TalkPress {
                 // Off until the next press, even if this one goes on.
                 isHeld = false
                 isBusy = false
-                self.error = error.localizedDescription
+                // Private: a network error can hold the camera's address.
+                log.error("Talkback start failed: \(error.localizedDescription, privacy: .private)")
+                self.error = "Couldn't start talking. Try again in a moment."
             }
         }
     }

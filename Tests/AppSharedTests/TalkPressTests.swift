@@ -27,6 +27,8 @@ struct TalkPressTests {
         camera.fails = true
         talk.press(start: camera.start)
         await until { talk.error != nil }
+        // Not the system's text, which can hold the camera's address.
+        #expect(talk.error == "Couldn't start talking. Try again in a moment.")
         #expect(!talk.isTalking)
         #expect(!talk.isHeld)
 
