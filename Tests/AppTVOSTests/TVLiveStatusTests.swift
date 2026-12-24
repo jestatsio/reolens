@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import ReolinkStreaming
 import Testing
 @testable import AppTVOS
@@ -20,7 +19,11 @@ struct TVLiveStatusTests {
         ]
     )
     func refusedPassword(replies: [String], expected: TVLiveStatus) async throws {
-        let (listener, port) = try await camera(main: replies[0], sub: replies.last ?? "")
+        let (listener, port) = try await localCamera { request in
+            let status = request.contains("/main") ? replies[0] : replies.last ?? ""
+            let sequence = request.split(separator: "\r\n").first { $0.hasPrefix("CSeq:") } ?? ""
+            return "RTSP/1.0 \(status)\r\n\(sequence)\r\n\r\n"
+        }
         defer { listener.cancel() }
         let urls = ["main", "sub"].compactMap { URL(string: "rtsp://127.0.0.1:\(port)/\($0)") }
         let player = LiveVideoPlayer(urls: urls, username: "admin", password: "wrong")
@@ -59,39 +62,5 @@ struct TVLiveStatusTests {
     func staysRefused(details: Int?, refused: Int?, expected: TVLiveStatus) {
         #expect(TVLiveStatus(nil, details: details, refused: refused) == expected)
         #expect(TVLiveStatus(.connecting, details: details, refused: refused) == .connecting, "Try Again was pressed")
-    }
-
-    /// Answers requests for the main and the sub stream, on 127.0.0.1.
-    private func camera(main: String, sub: String) async throws -> (NWListener, UInt16) {
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        let listener = try NWListener(using: parameters)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: .main)
-            Self.answer(main: main, sub: sub, on: connection)
-        }
-        let ready = AsyncStream<UInt16?> { continuation in
-            listener.stateUpdateHandler = { [weak listener] state in
-                switch state {
-                case .ready: continuation.yield(listener?.port?.rawValue)
-                case .failed, .cancelled: continuation.finish()
-                default: break
-                }
-            }
-        }
-        listener.start(queue: .main)
-        for await port in ready { return (listener, try #require(port)) }
-        throw CancellationError()
-    }
-
-    private nonisolated static func answer(main: String, sub: String, on connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, error in
-            guard let data, !isComplete, error == nil else { return connection.cancel() }
-            let text = String(decoding: data, as: UTF8.self)
-            let status = text.contains("/main") ? main : sub
-            let sequence = text.split(separator: "\r\n").first { $0.hasPrefix("CSeq:") } ?? ""
-            connection.send(content: Data("RTSP/1.0 \(status)\r\n\(sequence)\r\n\r\n".utf8), completion: .contentProcessed { _ in })
-            answer(main: main, sub: sub, on: connection)
-        }
     }
 }

@@ -29,9 +29,10 @@ camera list and the passwords come from CloudKit:
    every 10 seconds while there are no cameras.
 4. `TVCloud.channels` signs in to every shared camera to learn whether it's a
    Home Hub or NVR. If it is, each of its cameras gets its own tile. The
-   repeat asks a camera again only if it couldn't be reached or has new
-   details. One that answered is left alone, because cameras lock an account
-   after a few refused sign-ins.
+   repeat asks a camera again if it has new details, couldn't be reached or
+   answered with an error. One that refused the password is left alone,
+   because cameras lock an account after a few refused sign-ins. It is asked
+   again after Try Again, or when the app opens at least five minutes later.
 5. `TVLiveFullscreenView` plays live video with
    `ReolinkStreaming.LiveVideoPlayer`. After a failure it starts over by
    itself after 10 seconds, but never after a refused password. That waits for
@@ -45,7 +46,7 @@ password. They start once the `camera` field is in CloudKit Production
 ## Testing
 
 `swift test --filter AppTVOSTests` runs on a Mac, with no iCloud account and
-no network. The live view's test talks to a made-up camera on 127.0.0.1. The
-iCloud and camera requests in `TVCloud`, and the screens, need a real Apple TV.
+no network. A few tests talk to a made-up camera on 127.0.0.1. The iCloud
+requests in `TVCloud`, and the screens, need a real Apple TV.
 The app target is `ReolensTVOS`, generated from
 `AppiOS/project.yml` by XcodeGen.

@@ -1,6 +1,7 @@
 import CloudKit
 import Foundation
 import ReolinkAPI
+import Synchronization
 import Testing
 @testable import AppTVOS
 
@@ -82,13 +83,27 @@ struct TVCloudRetryTests {
         #expect(asked == afterRequests)
     }
 
-    @Test("Only a camera that can't have seen the password counts as not reached", arguments: [
-        (URLError(.timedOut), false), (URLError(.cannotConnectToHost), false), (URLError(.cancelled), false),
-        (CancellationError(), false),
-        (URLError(.networkConnectionLost), true), (ReolinkClientError.loginFailed(nil), true),
-        (ReolinkClientError.http(status: 500, body: nil), true)
-    ] as [(any Error, Bool)])
-    func reached(error: any Error, expected: Bool) {
-        #expect(TVCloud.wasReached(error) == expected)
+    @Test("A login that fails is sent once per look, and none after leaving the app", .timeLimit(.minutes(1)), arguments: [
+        ("503 Service Unavailable", "", false), ("401 Unauthorized", "", false),
+        ("200 OK", #"[{"cmd":"Login","code":1,"error":{"rspCode":-7,"detail":"login failed"}}]"#, false),
+        ("200 OK", #"[{"cmd":"Login","code":1,"error":{"rspCode":-5,"detail":"max session"}}]"#, false),
+        ("200 OK", "starting", false), ("200 OK", "", true)
+    ])
+    @MainActor
+    func oneLogin(status: String, body: String, canceled: Bool) async throws {
+        let logins = Mutex(0)
+        let (listener, port) = try await localCamera { request in
+            // The body can arrive on its own, and needs no answer.
+            guard request.hasPrefix("POST") else { return "" }
+            logins.withLock { $0 += 1 }
+            return "HTTP/1.1 \(status)\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
+        }
+        defer { listener.cancel() }
+        let credential = CameraCredential(cameraID: UUID(), password: "pw", camera: .init(
+            displayName: "Home Hub", host: "127.0.0.1", port: Int(port), username: "admin", useHTTPS: false))
+        let look = Task { try await TVCloud.channels(credential) }
+        if canceled { look.cancel() }
+        await #expect(throws: (any Error).self) { try await look.value }
+        #expect(logins.withLock { $0 } == (canceled ? 0 : 1))
     }
 }

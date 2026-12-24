@@ -14,8 +14,9 @@ struct TVCameraStoreTests {
         /// Cameras whose records iCloud listed but couldn't send.
         var failed: [UUID] = []
         var channels: [UUID: [ChannelStatus]] = [:]
-        /// Cameras that can't be reached.
-        var off: Set<UUID> = []
+        /// What goes wrong at a camera. One with the password "wrong" refuses it anyway.
+        var errors: [UUID: any Error] = [:]
+        var time = ContinuousClock.now
         /// How many requests the cameras got.
         var asked = 0
         /// The passwords the cameras got, in order.
@@ -42,6 +43,10 @@ struct TVCameraStoreTests {
         }
     }
 
+    private static let refused = ReolinkClientError.loginFailed(CGIError(rspCode: -7, detail: "password wrong"))
+    /// A wrong password, or a hub that is starting up.
+    private static let loginFailed = ReolinkClientError.loginFailed(CGIError(rspCode: -7, detail: "login failed"))
+
     private let fake = Fake()
     private let hub = UUID()
     private let porch = UUID()
@@ -56,10 +61,12 @@ struct TVCameraStoreTests {
             },
             // Cameras are asked at the same time, so they take turns here.
             channels: { @MainActor in
-                if fake.off.contains($0.cameraID) { return nil }
                 fake.signIns.append($0.password)
+                if $0.password == "wrong" { throw Self.refused }
+                if let error = fake.errors[$0.cameraID] { throw error }
                 return fake.channels[$0.cameraID] ?? []
-            }
+            },
+            now: { fake.time }
         )
     }
 
@@ -67,14 +74,13 @@ struct TVCameraStoreTests {
     /// 10 second wait, and the repeat ends after the last one.
     private func look(_ store: TVCameraStore, waits: Int, during: (Int) -> Void = { _ in }) async {
         var wait = 0
-        var time = ContinuousClock.now
-        await store.keepLooking(now: { time }, sleep: { duration in
+        await store.keepLooking { duration in
             #expect(duration == .seconds(10))
-            time += duration
             wait += 1
             if wait > waits { throw CancellationError() }
+            fake.time += duration
             during(wait)
-        })
+        }
     }
 
     private func shared(
@@ -261,7 +267,7 @@ struct TVCameraStoreTests {
             fetch: { (try fake.shared.get(), []) },
             channels: { credential in
                 guard credential.cameraID == hub else { return [] }
-                return try? await TVCloud.retrying(pause: .zero) {
+                return try await TVCloud.retrying(pause: .zero) {
                     fake.asked += 1
                     if fake.asked == 1 { await firstRequest.call() }
                     throw URLError(.timedOut)
@@ -319,7 +325,7 @@ struct TVCameraStoreTests {
             accountStatus: { .available },
             fetch: { (try fake.shared.get(), []) },
             channels: { _ in
-                try? await TVCloud.retrying(pause: .zero) {
+                try await TVCloud.retrying(pause: .zero) {
                     fake.asked += 1
                     if fake.asked == 1 { await firstRequest.call() }
                     throw URLError(.timedOut)
@@ -541,47 +547,101 @@ struct TVCameraStoreTests {
         #expect(store.credential(for: porch)?.password == "right")
 
         await store.load()
-        #expect(fake.signIns.count == 5, "opening the app and Try Again ask every camera")
+        #expect(fake.signIns.count == 5, "Try Again asks every camera")
     }
 
-    @Test("A hub that was off gets its tiles once it's on, without a press")
-    func hubTurnedOnLater() async {
+    @Test("A hub that was off, or that answered with an error, gets its tiles later without a press", arguments: [
+        URLError(.cannotConnectToHost), URLError(.networkConnectionLost), ReolinkClientError.http(status: 503, body: nil),
+        ReolinkClientError.loginFailed(CGIError(rspCode: -5, detail: "max session")), ReolinkClientError.emptyResponse
+    ] as [any Error])
+    func hubReadyLater(error: any Error) async {
         fake.shared = .success([shared(hub, "Home Hub"), shared(porch, "Porch", password: "wrong")])
         fake.channels[hub] = [channel(0, "Garage"), channel(1, "Yard")]
-        fake.off = [hub]
+        fake.errors[hub] = error
         let store = makeStore()
         await look(store, waits: 18) { wait in
             if wait == 12 {
                 #expect(store.tiles.map(\.name) == ["Home Hub", "Porch"])
-                fake.off = []
+                fake.errors = [:]
             }
         }
         #expect(store.tiles.map(\.name) == ["Garage", "Yard", "Porch"])
-        #expect(fake.signIns == ["wrong", "pw"], "the camera that answered isn't asked again")
+        #expect(fake.signIns.count { $0 == "pw" } == 3, "once per look, and not again after its list")
+        #expect(fake.signIns.count { $0 == "wrong" } == 1, "the camera that refused isn't asked again")
+    }
+
+    @Test("A hub that only says \"login failed\" gets one more try, because it says that while it starts up")
+    func loginFailed() async {
+        fake.shared = .success([shared(hub, "Home Hub")])
+        fake.channels[hub] = [channel(0, "Garage"), channel(1, "Yard")]
+        fake.errors[hub] = Self.loginFailed
+        let store = makeStore()
+        await look(store, waits: 12) { wait in
+            if wait == 1 { fake.errors = [:] }
+        }
+        #expect(store.tiles.map(\.name) == ["Garage", "Yard"])
+        #expect(fake.signIns.count == 2)
+
+        fake.errors[hub] = Self.loginFailed
+        await look(store, waits: 60)
+        #expect(fake.signIns.count == 4, "the second one in a row counts as a refused password")
+        await look(store, waits: 60)
+        #expect(fake.signIns.count == 5, "and the next opening gets only one try")
+
+        fake.shared = .success([shared(hub, "Home Hub", password: "new")])
+        await look(store, waits: 60)
+        #expect(fake.signIns.count == 7, "a new password starts over")
+    }
+
+    @Test("Opening the app asks a camera that refused the password only after five minutes")
+    func openedAgain() async {
+        fake.shared = .success([shared(porch, "Porch", password: "wrong"), shared(hub, "Yard")])
+        let store = makeStore()
+        func wrong() -> Int { fake.signIns.count { $0 == "wrong" } }
+        await look(store, waits: 0)
+        for _ in 1...10 {
+            fake.time += .seconds(29)
+            await look(store, waits: 0)
+        }
+        #expect(wrong() == 1)
+        #expect(fake.signIns.count == 12, "the other camera is asked at each opening")
+
+        fake.time += .seconds(10)
+        await look(store, waits: 30)
+        #expect(wrong() == 2)
+        fake.time -= .seconds(1)
+        await look(store, waits: 0)
+        #expect(wrong() == 2, "the five minutes start again")
+
+        await store.checkAgain()
+        #expect(wrong() == 3, "a press doesn't wait")
+        fake.shared = .success([shared(porch, "Porch", password: "wrong", host: "10.0.0.6"), shared(hub, "Yard")])
+        await look(store, waits: 0)
+        #expect(wrong() == 4, "new details don't wait")
     }
 
     @Test("A slow answer from a camera doesn't add to the minute between two looks")
     func slowLook() async {
         let fake = fake
         fake.shared = .success([shared(hub, "Home Hub")])
-        var time = ContinuousClock.now
-        let start = time
+        let start = fake.time
         var looks: [Duration] = []
         let store = TVCameraStore(
             accountStatus: { .available },
             fetch: { @MainActor in
-                looks.append(time - start)
+                looks.append(fake.time - start)
                 return (try fake.shared.get(), [])
             },
             channels: { @MainActor _ in
-                time += .seconds(49)
-                return nil
-            }
+                fake.time += .seconds(49)
+                throw URLError(.timedOut)
+            },
+            now: { fake.time }
         )
-        await store.keepLooking(now: { time }, sleep: {
-            time += $0
+        await store.keepLooking {
+            fake.time += $0
             if looks.count == 3 { throw CancellationError() }
-        })
+        }
         #expect(looks == [.zero, .seconds(69), .seconds(138)])
     }
 
@@ -664,10 +724,14 @@ struct TVCameraStoreTests {
         #expect(fake.signIns.sorted() == ["pw", "pw", "wrong"])
         #expect(store.tiles.map(\.name) == ["Garage", "Yard", "Porch"])
 
+        fake.shared = .success([shared(hub, "Home Hub", password: "wrong"), shared(porch, "Porch", password: "wrong")])
+        await store.refresh()
+        #expect(fake.signIns.count { $0 == "wrong" } == 2, "the hub has a new password now, and refuses it")
+
         await store.accountChanged()
-        #expect(fake.signIns.count { $0 == "wrong" } == 1)
+        #expect(fake.signIns.count { $0 == "wrong" } == 2)
         await store.load()
-        #expect(fake.signIns.count { $0 == "wrong" } == 2, "Try Again asks every camera")
+        #expect(fake.signIns.count { $0 == "wrong" } == 4, "Try Again asks every camera")
     }
 
     @Test("A second press on Check Again does nothing while the first check runs", .timeLimit(.minutes(1)))
