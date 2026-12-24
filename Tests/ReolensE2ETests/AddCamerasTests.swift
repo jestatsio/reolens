@@ -18,6 +18,8 @@ extension EndToEndTests {
                 if refusesWrites { throw CocoaError(.fileWriteOutOfSpace) }
                 self.data = data
             }
+            func conflict() -> CameraListPersistence.Conflict? { nil }
+            func inOneStep(_ body: () throws -> Void) throws { try body() }
         }
 
         private final class Passwords: KeychainItems {
