@@ -347,10 +347,9 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         do {
             try await Self.send(recordToSave, for: event, decision: decision, lateDescription: lateDescription) {
                 try await db.save($0)
-            } sent: { [log] refusal in
-                if let refusal {
-                    log.warning("Alert sent without its description (error \((refusal as NSError).code))")
-                }
+            } refused: { [log] error in
+                log.warning("Alert refused, trying without its description (error \((error as NSError).code))")
+            } sent: { [log] in
                 log.info("Relayed motion event for channel \(event.channel) (detection \(event.detection, privacy: .public))")
                 if let enrolledHash {
                     CloudKitAccountIdentityGuard.enroll(hash: enrolledHash)
@@ -378,8 +377,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
     }
 
     /// Saves the alert, reports it with `sent`, and only then waits for a late
-    /// description. `sent` gets the first error if iCloud refused the alert's
-    /// own description.
+    /// description.
     static func send(
         _ record: CKRecord,
         for event: MotionEvent,
@@ -387,10 +385,11 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         lateDescription: Task<String?, Never>?,
         isOn: () -> Bool = { DescriptionSwitch.isOnNow },
         save: (CKRecord) async throws -> CKRecord,
-        sent: ((any Error)?) async -> Void
+        refused: (any Error) -> Void,
+        sent: () async -> Void
     ) async throws {
-        let (saved, refusal) = try await saveAlert(record, for: event, save: save)
-        await sent(refusal)
+        let (saved, refusal) = try await saveAlert(record, for: event, save: save, refused: refused)
+        await sent()
         // Not on a summary of many events, and not after a refusal: iCloud just turned the field down.
         guard decision == .allow, refusal == nil else { return }
         await addLate(lateDescription, to: saved) {
@@ -400,11 +399,13 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
     }
 
     /// A description never costs an alert: a refused record that has one is
-    /// saved once more without it. `refusal` is the first error then.
+    /// saved once more without it. `refusal` is the first error then, and
+    /// `refused` gets it before that second try, which may fail too.
     static func saveAlert(
         _ record: CKRecord,
         for event: MotionEvent,
-        save: (CKRecord) async throws -> CKRecord
+        save: (CKRecord) async throws -> CKRecord,
+        refused: (any Error) -> Void
     ) async throws -> (saved: CKRecord, refusal: (any Error)?) {
         do {
             return (try await save(record), nil)
@@ -412,6 +413,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
             guard record.encryptedValues[MotionEvent.RecordKey.aiDescription] != nil,
                   (error as? CKError)?.code != .serverRecordChanged,
                   !Task.isCancelled else { throw error }
+            refused(error)
             // A new record: this one would list the field as changed even when cleared.
             var plain = event
             plain.aiDescription = nil

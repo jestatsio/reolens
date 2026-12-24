@@ -94,7 +94,7 @@ struct RefusedDescriptionTests {
         refusals: [CKError.Code],
         onRefusal: () -> Void = {}
     ) async -> (tries: [CKRecord], refusal: CKError.Code?, error: CKError.Code?) {
-        var tries: [CKRecord] = []
+        var tries: [CKRecord] = [], refusal: CKError.Code?
         do {
             let record = record ?? CloudKitMotionEventPublisher.makeDedupedRecord(for: event)
             let result = try await CloudKitMotionEventPublisher.saveAlert(record, for: event) {
@@ -104,11 +104,16 @@ struct RefusedDescriptionTests {
                     throw CKError(refusals[tries.count - 1])
                 }
                 return $0
+            } refused: {
+                // Before the second try, which may fail too.
+                #expect(tries.count == 1)
+                refusal = ($0 as? CKError)?.code
             }
             #expect(result.saved === tries.last)
-            return (tries, (result.refusal as? CKError)?.code, nil)
+            #expect((result.refusal as? CKError)?.code == refusal)
+            return (tries, refusal, nil)
         } catch {
-            return (tries, nil, (error as? CKError)?.code)
+            return (tries, refusal, (error as? CKError)?.code)
         }
     }
 
@@ -133,10 +138,11 @@ struct RefusedDescriptionTests {
         #expect(second["cameraName"] as? String == "Porch")
     }
 
-    @Test("refused twice, it fails with the second error")
+    @Test("refused twice, it reports both errors")
     func refusedTwice() async {
         let result = await send(event("Person standing by a door"), refusals: [.invalidArguments, .networkFailure])
         #expect(result.tries.count == 2)
+        #expect(result.refusal == .invalidArguments)
         #expect(result.error == .networkFailure)
     }
 
@@ -177,7 +183,8 @@ struct SendingAlertTests {
         cameraName: "Porch", aiDescription: "Person standing by a door"
     )
 
-    /// What happened, in order: "alert" and "late" are saves, "sent" is the report that the alert is out.
+    /// What happened, in order: "alert" and "late" are saves, "refused" is iCloud turning the
+    /// description down, "sent" is the report that the alert is out.
     func send(
         _ decision: MotionEventRateLimiter.Decision = .allow, late: String? = "Person walking on path",
         isOn: Bool = true, refusals: Int = 0
@@ -192,10 +199,12 @@ struct SendingAlertTests {
             ) {
                 let isLate = $0.encryptedValues["aiDescription"] as? String == "Person walking on path"
                 steps.append(isLate ? "late" : "alert")
-                if steps.count <= refusals { throw CKError(.invalidArguments) }
+                if steps.filter({ $0 == "alert" }).count <= refusals { throw CKError(.invalidArguments) }
                 return $0
+            } refused: { _ in
+                steps.append("refused")
             } sent: {
-                steps.append($0 == nil ? "sent" : "sent without")
+                steps.append("sent")
             }
         } catch {
             steps.append("failed")
@@ -211,13 +220,13 @@ struct SendingAlertTests {
 
     @Test("no late text after iCloud refused one, on a summary of many events, or once turned off")
     func noLateText() async {
-        #expect(await send(refusals: 1) == ["alert", "alert", "sent without"])
+        #expect(await send(refusals: 1) == ["alert", "refused", "alert", "sent"])
         #expect(await send(.burstSummary(suppressedSinceLast: 3)) == ["alert", "sent"])
         #expect(await send(isOn: false) == ["alert", "sent"])
     }
 
     @Test("an alert that didn't go out isn't reported as sent and gets no late text")
     func failed() async {
-        #expect(await send(refusals: 2) == ["alert", "alert", "failed"])
+        #expect(await send(refusals: 2) == ["alert", "refused", "alert", "failed"])
     }
 }
