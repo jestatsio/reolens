@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ReolinkAPI
 
 /// 0.6.0 Slice 15 — UserDefaults-backed preferences extracted from
 /// `CameraStore`.
@@ -153,7 +154,7 @@ public final class AppPreferences {
 
     // MARK: - Keys
 
-    static let developerModeKey = "com.reolens.developerMode"
+    static let developerModeKey = LogRedaction.developerModeKey
     static let showCameraNameKey = "com.reolens.showCameraNameOnFeed"
     static let defaultRecordingQualityKey = "com.reolens.defaultRecordingQuality"
     static let lastViewedCameraKey = "com.reolens.lastViewedCameraID"
