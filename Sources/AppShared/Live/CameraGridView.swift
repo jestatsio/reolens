@@ -306,6 +306,7 @@ private struct OpenedCameraPresenter: ViewModifier {
         content.sheet(item: $channel) { opened in
             camera(opened)
                 .frame(minWidth: 920, minHeight: 600, idealHeight: 760)
+                .environment(\.isInSheet, true)
                 // Not in `onDismiss`. On the Mac that comes when the sheet
                 // starts to close, and its stream is still on.
                 .onDisappear { isCovered = false }

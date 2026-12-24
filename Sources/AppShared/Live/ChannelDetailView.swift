@@ -30,7 +30,7 @@ struct ChannelDetailView: View {
 
     @Environment(CameraStore.self) private var store
     @Environment(\.opensAlerts) private var opensAlerts
-    @Environment(\.isPresented) private var isPresented
+    @Environment(\.isInSheet) private var isInSheet
     @Environment(\.isInFullscreenWindow) private var isInFullscreenWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pane: Pane
@@ -113,7 +113,7 @@ struct ChannelDetailView: View {
 
     private var picksInToolbar: Bool {
         #if os(macOS)
-        !isPresented
+        !isInSheet
         #else
         false
         #endif
@@ -277,6 +277,12 @@ public extension EnvironmentValues {
     /// when the alert's camera is chosen, and in a camera in its own window.
     /// Two screens would search the camera at once, and it refuses the second.
     @Entry var opensAlerts = true
+}
+
+extension EnvironmentValues {
+    /// Whether this is in a Mac sheet, which has no toolbar on top.
+    /// `isPresented` can't tell: it is also true in a camera's own window.
+    @Entry var isInSheet = false
 }
 
 #if os(iOS)
