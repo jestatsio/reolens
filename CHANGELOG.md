@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   hub.**
 - **Bookmarks and Refresh are visible in Recordings on iPhone and iPad.**
 - **On iPhone, a tile no longer stays dimmed after you open its menu.**
+- **Cameras no longer disappear when two of your devices save the camera list
+  at the same time.** Reolens now joins both lists. A camera you removed just
+  before may come back once.
 
 ## [0.10.5] — 2026-12-24
 
