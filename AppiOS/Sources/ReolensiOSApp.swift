@@ -27,6 +27,7 @@ struct ReolensiOSApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .upgradeNotice()
                 .environment(store)
                 .task {
                     // Drain any pending intent the user fired before

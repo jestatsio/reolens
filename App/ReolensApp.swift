@@ -20,6 +20,7 @@ struct ReolensApp: App {
     var body: some Scene {
         WindowGroup("Reolens") {
             ContentView()
+                .upgradeNotice()
                 .environment(store)
                 .frame(minWidth: 900, minHeight: 600)
                 .task {
