@@ -27,6 +27,8 @@ extension View {
             // Not together with `isPresented`: a cover that never came on
             // screen would leave the stream off for good.
             content().onAppear { isCovered.wrappedValue = true }
+                // And `onDismiss`: when a sheet waited behind the cover, SwiftUI can leave out either one.
+                .onDisappear { isCovered.wrappedValue = false }
         }
         #endif
     }

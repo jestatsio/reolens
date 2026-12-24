@@ -317,7 +317,10 @@ private struct OpenedCameraPresenter: ViewModifier {
         // Not a push. On iPad, inside the split view, SwiftUI can't tell which
         // column a push from here belongs to, and keeps rebuilding all of them.
         // With 16 cameras that froze the app.
-        content.fullScreenCover(item: $channel, onDismiss: { isCovered = false }) { opened in camera(opened) }
+        content.fullScreenCover(item: $channel, onDismiss: { isCovered = false }) { opened in
+            // And `onDismiss`: when a sheet waited behind the cover, SwiftUI can leave out either one.
+            camera(opened).onDisappear { isCovered = false }
+        }
         #endif
     }
 
