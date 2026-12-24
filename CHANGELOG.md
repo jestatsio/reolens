@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.5] — 2026-12-24
+
+Three fixes for the Mac app. iPhone and iPad work as in 0.10.4.
+
+### Fixed
+
+- **The Mac app can save snapshots to your Pictures folder.** It had no
+  permission for that folder, so Save Snapshot failed.
+- **A malformed request to the Local API no longer crashes Reolens.** Any
+  program that could reach the API was able to do this, even without a token.
+- **The Local API can no longer cut Reolens off from its cameras** when a
+  program opens too many connections. At most 64 stay open at once, and a
+  request has to arrive within ten seconds.
+
 ## [0.10.4] — 2026-12-24
 
 The last 0.10 release. It stops password sharing and search from losing
