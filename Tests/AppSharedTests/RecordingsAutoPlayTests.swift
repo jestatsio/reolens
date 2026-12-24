@@ -75,6 +75,12 @@ struct RecordingsAutoPlayTests {
         #expect(source(others, day: Self.noon.addingTimeInterval(86_400), offline: false) == .dayNotOpen)
         #expect(source([], day: nil, offline: false) == .dayNotOpen)
         #expect(source([], day: nil, offline: true) == .offlineCopy)
+
+        // Without a name the list is only searched by time, so the bookmark's own copy is safer.
+        let start = Self.noon.timeIntervalSince1970
+        let unnamed = RecordingBookmark(cameraID: UUID(), channel: 0, startEpoch: start, endEpoch: start + 60)
+        #expect(RecordingsAutoPlay.source(for: unnamed, in: others, loadedDay: Self.noon, hasOfflineCopy: true) == .offlineCopy)
+        #expect(RecordingsAutoPlay.source(for: unnamed, in: others, loadedDay: Self.noon, hasOfflineCopy: false) == .recording(others[0]))
     }
 
     @Test("a request for the current time asks for the day, an older one is an alert")
