@@ -31,6 +31,7 @@ public enum LivePlayerState: Sendable, Equatable {
     case idle
     case connecting
     case playing
+    /// Someone called `stop()`. A stream that ends on its own is `failed`.
     case stopped
     case failed(String)
 }
@@ -84,11 +85,14 @@ public final class LiveVideoPlayer {
     /// lazily on the first sample whose format description we see;
     /// recreated whenever the format changes (rare — only on stream
     /// restart). Nil when no samples have flowed through yet, or
-    /// after `stop()`.
+    /// after `removePicture()`.
     @ObservationIgnored
-    private var snapshotSession: VTDecompressionSession?
+    private(set) var snapshotSession: VTDecompressionSession?
     @ObservationIgnored
     private var snapshotFormatDescription: CMFormatDescription?
+    /// Goes up when the picture is removed.
+    @ObservationIgnored
+    private var pictureGeneration = 0
     @ObservationIgnored
     private lazy var snapshotCIContext = CIContext(options: nil)
 
@@ -99,7 +103,8 @@ public final class LiveVideoPlayer {
     private let username: String
     private let password: String
     private var client: RTSPClient?
-    private var task: Task<Void, Never>?
+    /// Readable so a test can wait for a session to end.
+    private(set) var task: Task<Void, Never>?
 
     public convenience init(url: URL, username: String, password: String) {
         self.init(urls: [url], username: username, password: password)
@@ -153,55 +158,68 @@ public final class LiveVideoPlayer {
         task = nil
         let c = client
         client = nil
-        Task.detached {
-            await c?.teardown()
-            t?.cancel()
-        }
-        // Tear down the parallel snapshot decoder so a stopped player
-        // doesn't hold a VT session or a frame of memory.
+        // Cancel before closing the connection, so the session can tell this
+        // from a stream the camera dropped.
+        t?.cancel()
+        Task.detached { await c?.teardown() }
+        removePicture()
+        state = .stopped
+    }
+
+    /// A picture is shown, or saved as a snapshot, only while it is live.
+    private func removePicture() {
+        pictureGeneration += 1
+        displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
         if let session = snapshotSession {
             VTDecompressionSessionInvalidate(session)
         }
         snapshotSession = nil
         snapshotFormatDescription = nil
         latestPixelBuffer = nil
-        state = .stopped
     }
 
     private func runSession(urls: [URL], username: String, password: String) async {
         var attempts: [String] = []
         for (index, url) in urls.enumerated() {
             if Task.isCancelled { return }
-            let pathLabel = url.path.isEmpty ? url.absoluteString : url.lastPathComponent
+            // Logged as public and shown to the user, so never the address.
+            let pathLabel = url.path.isEmpty ? "(no path)" : url.lastPathComponent
+            // `LogRedaction` drops the credentials. The host that is left is
+            // private too: AGENTS.md §3.
+            log.info("Attempting \(index + 1) of \(urls.count) path=\(pathLabel, privacy: .public) address=\(LogRedaction.redact(url), privacy: .private)")
             do {
                 try await playOne(url: url, username: username, password: password)
-                return // ended normally
             } catch {
+                // `stop()` has set the state, and a new session may own it now.
+                if Task.isCancelled { return }
+                removePicture()
+                // Shown to the user, so no error may quote the camera or name
+                // an address.
                 let detail = String(describing: error)
                 attempts.append("\(pathLabel): \(detail)")
-                log.warning("Live candidate failed path=\(pathLabel, privacy: .public): \(detail, privacy: .public)")
+                log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(detail, privacy: .private)")
                 let isLast = index == urls.count - 1
                 if isLast {
                     state = .failed("All streams failed:\n" + attempts.joined(separator: "\n"))
                 } else {
-                    if let c = client { await c.teardown() }
-                    client = nil
+                    state = .connecting
                 }
+                // After the last address too, so a failed player doesn't hold
+                // one of the hub's streams. Let go of the client first: during
+                // the wait, `stop()` and `start()` can put a new one here.
+                let c = client
+                client = nil
+                await c?.teardown()
             }
         }
     }
 
-    /// Run one URL's worth of session. Throws on failure so the caller can try a fallback.
-    private func playOne(url: URL, username: String, password: String) async throws {
+    /// Run one URL's worth of session. Always throws, so the caller can try a
+    /// fallback: a live stream that ends was dropped by the camera or the hub.
+    private func playOne(url: URL, username: String, password: String) async throws -> Never {
         enqueuedSampleCount = 0
         droppedSampleCount = 0
         didSetTimebase = false
-        // Never log the bare absoluteString — RTSP URLs embed
-        // `user:password@host`. `LogRedaction.redact(_:)` drops the
-        // userInfo segment and any token / user / password query
-        // items while preserving the LAN host + path for diagnosis.
-        // AGENTS.md §11.
-        log.info("Attempting \(LogRedaction.redact(url), privacy: .public)")
         let client = RTSPClient(configuration: .init(url: url, username: username, password: password))
         self.client = client
 
@@ -211,10 +229,11 @@ public final class LiveVideoPlayer {
         }
         let codec = video.rtpmap?.codec.uppercased() ?? ""
         let clockRate = Int32(video.rtpmap?.clockRate ?? 90_000)
-        log.info("Codec=\(codec, privacy: .public) clockRate=\(clockRate)")
+        log.info("Codec=\(codec, privacy: .private) clockRate=\(clockRate)")
 
         try await client.setupVideo()
         let stream = try await client.play()
+        try Task.checkCancellation()
         state = .playing
         log.info("PLAY ok, awaiting frames")
 
@@ -234,7 +253,7 @@ public final class LiveVideoPlayer {
                 default:
                     throw NSError(
                         domain: "Reolens.LivePlayer", code: 2,
-                        userInfo: [NSLocalizedDescriptionKey: "Unsupported codec: \(codec.isEmpty ? "(none)" : codec)"]
+                        userInfo: [NSLocalizedDescriptionKey: "Unsupported codec"]
                     )
                 }
             }
@@ -268,7 +287,7 @@ public final class LiveVideoPlayer {
             }
             group.cancelAll()
         }
-        if state == .playing { state = .stopped }
+        throw RTSPError.protocolError("the camera or hub closed the stream")
     }
 
     /// Maximum number of seconds without any new decoded sample before we
@@ -355,7 +374,7 @@ public final class LiveVideoPlayer {
     private var ttffSignpostID: OSSignpostID?
     private var ttffSignpostState: OSSignpostIntervalState?
 
-    private func enqueue(_ sample: CMSampleBuffer) {
+    func enqueue(_ sample: CMSampleBuffer) {
         if !didSetTimebase {
             // Pin the layer's clock to the first sample's PTS so that the camera's
             // arbitrary RTP-timestamp-derived PTS values render in real time
@@ -433,7 +452,7 @@ public final class LiveVideoPlayer {
     // MARK: - Snapshot
 
     /// Capture the current live frame as a `CGImage`. Returns nil if
-    /// the player hasn't decoded any frames yet (still connecting,
+    /// there is no live frame (still connecting, the stream dropped,
     /// or VT session creation failed).
     ///
     /// Applies the rotation the host view is showing so the saved
@@ -477,6 +496,7 @@ public final class LiveVideoPlayer {
             createSnapshotSession(formatDescription: fd)
         }
         guard let session = snapshotSession else { return }
+        let generation = pictureGeneration
         var infoFlagsOut = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(
             session,
@@ -494,7 +514,9 @@ public final class LiveVideoPlayer {
             guard status == noErr, let imageBuffer else { return }
             let boxed = SendablePixelBuffer(buffer: imageBuffer)
             Task { @MainActor [weak self] in
-                self?.latestPixelBuffer = boxed.buffer
+                // A late frame from before the picture was removed isn't live.
+                guard let self, generation == pictureGeneration else { return }
+                latestPixelBuffer = boxed.buffer
             }
         }
         if status != noErr && enqueuedSampleCount <= 5 {

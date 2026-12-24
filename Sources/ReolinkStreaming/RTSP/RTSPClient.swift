@@ -4,11 +4,13 @@ import OSLog
 
 private let log = Logger(subsystem: "com.reolens.streaming", category: "rtsp")
 
+/// The description is shown to the user, so it never quotes the camera, which
+/// can send its address and credentials.
 public enum RTSPError: Error, CustomStringConvertible {
     case connectionFailed(any Error)
     case protocolError(String)
     case authenticationFailed
-    case status(Int, reason: String)
+    case status(Int)
     case noVideoTrack
     case malformedURL
     case cancelled
@@ -18,7 +20,7 @@ public enum RTSPError: Error, CustomStringConvertible {
         case .connectionFailed(let e): "Connection failed: \(e)"
         case .protocolError(let s): "Protocol error: \(s)"
         case .authenticationFailed: "Authentication failed"
-        case .status(let c, let r): "RTSP \(c) \(r)"
+        case .status(let c): "RTSP \(c)"
         case .noVideoTrack: "No video track in SDP"
         case .malformedURL: "Malformed URL"
         case .cancelled: "Cancelled"
@@ -123,6 +125,7 @@ public actor RTSPClient {
     }
 
     public func connect() async throws -> SessionDescription {
+        try Task.checkCancellation()
         try await openTCP()
         startReceiveLoop()
 
@@ -133,7 +136,7 @@ public actor RTSPClient {
             extraHeaders: ["Accept": "application/sdp"]
         )
         guard describeResp.statusCode == 200 else {
-            throw RTSPError.status(describeResp.statusCode, reason: describeResp.reason)
+            throw RTSPError.status(describeResp.statusCode)
         }
         // Some Reolink Home Hub channels return a Content-Base whose host is the
         // camera's INTERNAL ip (e.g. 172.16.x.x on the hub-camera link), which is
@@ -157,19 +160,10 @@ public actor RTSPClient {
         let parsed = SDPParser.parse(describeResp.body)
         self.sdp = parsed
         guard parsed.firstVideoTrack != nil else {
-            let preview = String(describeResp.body.prefix(900))
-            let firstLineBytes = describeResp.body.prefix(80).unicodeScalars.map { String(format: "%02X", $0.value) }.joined(separator: " ")
-            let hasMVideo = describeResp.body.contains("m=video")
-            let mediaKinds = parsed.media.map { $0.kind }.joined(separator: ",")
-            throw RTSPError.protocolError(
-                """
-                No video track in SDP.
-                len=\(describeResp.body.count) parsedMedia=[\(mediaKinds)] containsLiteralMVideo=\(hasMVideo)
-                first80HEX: \(firstLineBytes)
-                Body:
-                \(preview)
-                """
-            )
+            // The kind is the camera's text too, so only known ones are named.
+            let knownKinds = ["audio", "text", "application", "message", "image"]
+            let mediaKinds = parsed.media.map { knownKinds.contains($0.kind) ? $0.kind : "other" }.joined(separator: ",")
+            throw RTSPError.protocolError("No video track in SDP.\nlen=\(describeResp.body.count) parsedMedia=[\(mediaKinds)]")
         }
         return parsed
     }
@@ -186,8 +180,8 @@ public actor RTSPClient {
                 "Transport": "RTP/AVP/TCP;unicast;interleaved=\(interleavedChannels.rtp)-\(interleavedChannels.rtcp)"
             ]
         )
-        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .public)")
-        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode, reason: resp.reason) }
+        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .private)")
+        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
         if let sess = resp.header("Session") {
             // `Session: 12345678;timeout=30` — parse both halves.
             let parts = sess.split(separator: ";")
@@ -198,7 +192,7 @@ public actor RTSPClient {
                     self.sessionTimeoutSeconds = t
                 }
             }
-            log.debug("Session=\(self.session ?? "?", privacy: .public) timeout=\(self.sessionTimeoutSeconds)s")
+            log.debug("Session=\(self.session ?? "?", privacy: .private) timeout=\(self.sessionTimeoutSeconds)s")
         }
     }
 
@@ -211,7 +205,10 @@ public actor RTSPClient {
             extraHeaders: ["Range": "npt=0.000-"]
         )
         log.debug("PLAY response status=\(resp.statusCode)")
-        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode, reason: resp.reason) }
+        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
+        // The camera can close along with its answer. Nothing would end a
+        // stream opened after that.
+        guard connection != nil else { throw RTSPError.cancelled }
 
         // Unbounded buffer: dropping RTP fragments under load corrupts H.265
         // FU reassembly and makes the decoder lock up. Better to grow memory
@@ -450,12 +447,12 @@ public actor RTSPClient {
         if firstAttempt.statusCode == 401, let www = firstAttempt.header("WWW-Authenticate"),
            let challenge = DigestChallenge(headerValue: www) {
             // Cache (or refresh) the challenge for future requests.
-            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .public) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
+            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .private); retrying")
             self.authChallenge = challenge
             cseq += 1
             let auth = currentAuthorization(for: method, uri: uri)
             let retry = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: auth, extraHeaders: extraHeaders)
-            log.info("RTSP \(method, privacy: .public) Digest retry status=\(retry.statusCode, privacy: .public) \(retry.reason, privacy: .public)")
+            log.info("RTSP \(method, privacy: .public) Digest retry status=\(retry.statusCode, privacy: .public) \(retry.reason, privacy: .private)")
             if retry.statusCode == 401 { throw RTSPError.authenticationFailed }
             return retry
         }
@@ -585,7 +582,7 @@ public actor RTSPClient {
         }
     }
 
-    private func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
+    func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
         if let data, !data.isEmpty {
             readBuffer.append(data)
             // Drain the buffer until no further progress can be made. A TCP
