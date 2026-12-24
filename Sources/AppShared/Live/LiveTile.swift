@@ -234,6 +234,7 @@ public struct LiveTile: View {
             password: credentials.password,
             rotationDegrees: userRotation
         )
+        newPlayer.waitForTurn = { _ = await LivePlayerStartGate.shared.acquire() }
         player = newPlayer
         newPlayer.start()
     }

@@ -101,10 +101,15 @@ public final class LiveVideoPlayer {
     /// So a test doesn't have to wait.
     @ObservationIgnored
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    /// A connection that lasted this long was a good one, so the next break
-    /// gets all of `returnPauses` again.
+    /// Waits until another stream may open. A hub that restarts drops every
+    /// tile at once, and turns away streams that come back together. The first
+    /// connection doesn't use it: whoever calls `start()` has waited already.
     @ObservationIgnored
-    var goodAfter: Duration = .seconds(30)
+    public var waitForTurn: @Sendable () async -> Void = {}
+    /// A connection that lasted this long was a good one, so the next break
+    /// gets all of `returnPauses` again. Hubs that freeze a stream do it sooner.
+    @ObservationIgnored
+    var goodAfter: Duration = .seconds(120)
     /// After a picture, how long to wait before each new try at the same
     /// address. Long enough for a camera or hub to restart.
     nonisolated static let returnPauses: [Duration] = [.zero, .seconds(5), .seconds(10), .seconds(20), .seconds(40)]
@@ -323,6 +328,7 @@ public final class LiveVideoPlayer {
                     let pause = Self.returnPauses[returns] - (.now - began)
                     returns += 1
                     if pause > .zero { try? await sleep(pause) }
+                    await waitForTurn()
                 } else {
                     index += 1
                     (hadPicture, returns) = (false, 0)

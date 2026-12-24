@@ -174,15 +174,19 @@ struct LiveVideoPlayerTests {
         defer { camera.stop() }
         let player = camera.player(paths)
         let pauses = skipPauses(of: player)
+        let turns = Mutex(0)
+        player.waitForTurn = { turns.withLock { $0 += 1 } }
 
         player.start()
         try await until { player.state == .playing }
+        #expect(turns.withLock { $0 } == 0)
         camera.drop()
         try await until {
             player.state == .playing ? camera.connectionCount == 4 : player.state != .connecting
         }
         #expect(player.state == .playing)
         #expect(camera.paths == ["1"])
+        #expect(turns.withLock { $0 } == 3)
         // At once, then after 5 and 10 seconds. The time that a try took is
         // part of its pause.
         let waited = pauses.all.withLock { $0 }
@@ -218,6 +222,36 @@ struct LiveVideoPlayerTests {
         #expect(camera.paths == paths)
     }
 
+    @Test(
+        "stop() during a pause ends the session, and leaves a new one alone",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture")
+    )
+    func stopDuringPause() async throws {
+        let camera = try await FakeCamera.start { request in
+            request.connection == 2 ? .close : request.isPlaying ? .video : .ok
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1"])
+        let isPausing = Mutex(false)
+        player.sleep = { duration in
+            if duration != .seconds(1) { isPausing.withLock { $0 = true } }
+            // Longer than the suite may take, unless it is canceled.
+            try await Task.sleep(for: duration == .seconds(1) ? duration : .seconds(600))
+        }
+
+        player.start()
+        try await until { player.state == .playing }
+        camera.drop()
+        try await until { isPausing.withLock { $0 } }
+        let old = player.task
+        player.stop()
+        player.start()
+        await old?.value
+        try await until { player.state == .playing }
+        #expect(camera.connectionCount == 3)
+        player.stop()
+    }
+
     /// A full hub can drop each new stream after a moment.
     @Test(
         "Only a connection that lasted earns new tries",
@@ -236,11 +270,9 @@ struct LiveVideoPlayerTests {
         for connection in 1...6 {
             try await until { player.state == .playing && camera.connectionCount == connection }
             camera.drop()
-            try await until { player.state != .playing }
         }
         if lasts {
-            try await until { player.state == .playing }
-            #expect(camera.connectionCount == 7)
+            try await until { player.state == .playing && camera.connectionCount == 7 }
             player.stop()
         } else {
             #expect(try await failure(of: player) == "The connection to the camera broke off.")
