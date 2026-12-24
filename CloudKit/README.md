@@ -80,10 +80,10 @@ export CKTOOL_CONTAINER=iCloud.com.reolens.Reolens
 #    EITHER define them in the CloudKit Console (Development env) — create
 #    HubStatus + CameraCredential per the spec above, tick "Encrypt" on
 #    CameraCredential.password, add the recordName Queryable indexes —
-#    OR run a Debug build signed into iCloud and toggle "Run as Hub" and
-#    "Stream on Apple TV" so the app writes one of each (the encryptedValues
-#    write auto-creates `password` as encrypted). Either way, add the
-#    recordName Queryable index in the Console (auto-create won't).
+#    OR, for HubStatus, run a Debug build signed into iCloud and toggle
+#    "Run as Hub" so the app writes one. CameraCredential needs the Console:
+#    0.10.4 hides "Stream on Apple TV" until that app ships. Either way, add
+#    the recordName Queryable index in the Console (auto-create won't).
 
 # 2. Snapshot Dev → commit the source of truth:
 Scripts/deploy-cloudkit-schema.sh export

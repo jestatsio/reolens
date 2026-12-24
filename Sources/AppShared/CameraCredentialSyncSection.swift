@@ -14,6 +14,10 @@ public enum TVCredentialSync {
         UserDefaults.standard.bool(forKey: enabledKey)
     }
 
+    /// Keep an upload from landing after the passwords are removed.
+    private static var publishing: Task<Void, Never>?
+    private static var removing = false
+
     /// Remove the passwords from iCloud, then turn the opt-in off. If they
     /// couldn't be removed it stays on, because the switch is only shown
     /// while it is on and would leave no way to try again.
@@ -24,6 +28,9 @@ public enum TVCredentialSync {
             await CloudKitCameraCredentialPublisher().deleteAll(cameraIDs: $0)
         }
     ) async -> Bool {
+        removing = true
+        defer { removing = false }
+        await publishing?.value
         guard await remove(cameraIDs) else { return false }
         defaults.set(false, forKey: enabledKey)
         return true
@@ -32,7 +39,7 @@ public enum TVCredentialSync {
     /// Re-publish all credentials if the opt-in is on. Call on launch and
     /// after a password add/change so the Apple TV stays current.
     public static func republishIfEnabled(store: CameraStore) {
-        guard isEnabled else { return }
+        guard isEnabled, !removing else { return }
         republish(store: store)
     }
 
@@ -44,7 +51,11 @@ public enum TVCredentialSync {
             guard let password = store.keychainStore.password(for: entry.id) else { return nil }
             return CameraCredential(cameraID: entry.id, password: password)
         }
-        Task { await CloudKitCameraCredentialPublisher().publish(credentials) }
+        let previous = publishing
+        publishing = Task {
+            await previous?.value
+            await CloudKitCameraCredentialPublisher().publish(credentials)
+        }
     }
 }
 
@@ -85,11 +96,11 @@ public struct CameraCredentialSyncSection: View {
             ))
             .disabled(!cloudKitAvailable || removing)
             if cloudKitAvailable {
-                Text("The Apple TV app isn't out yet. Your camera passwords are stored encrypted in your private iCloud, ready for it. Turning this off removes them, and hides this switch until the app is released.")
+                Text("The Apple TV app isn't out yet. Your camera passwords are stored encrypted in your private iCloud, ready for it. Turning this off removes them, and hides this switch until the app is released. If you turned it on on other devices, turn it off there too.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if removalFailed {
-                    Label("Couldn't remove your passwords from iCloud, so this is still on. Check your connection and try again.", systemImage: "exclamationmark.triangle.fill")
+                    Label("Couldn't remove your passwords from iCloud, so this is still on. Check your connection, and that you're signed in to the same iCloud account, then try again.", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
