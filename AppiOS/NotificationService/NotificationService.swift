@@ -317,9 +317,6 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         } else if let channel {
             content.body = "Channel \(channel + 1)"
         }
-        if let channel {
-            content.threadIdentifier = "ch-\(channel)"
-        }
         // Carry the camera UUID + channel + event time forward in
         // userInfo so a tap can route into the right camera. The
         // tap delegate in AppShared reads `cameraID` / `channelID` /
@@ -327,6 +324,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         var enrichedUserInfo = content.userInfo
         if let cameraIDString = record[Self.recordKeyCameraID] as? String {
             enrichedUserInfo["cameraID"] = cameraIDString
+            if let channel {
+                // Mirror of `EventNotifier.threadIdentifier` in AppShared.
+                content.threadIdentifier = "\(cameraIDString)-ch-\(channel)"
+            }
         }
         if let channel {
             enrichedUserInfo["channelID"] = channel

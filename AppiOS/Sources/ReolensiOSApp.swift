@@ -376,7 +376,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         content.title = title
         content.body = cameraName
         content.sound = .default
-        content.threadIdentifier = "ch-\(event.channel)"
+        content.threadIdentifier = EventNotifier.threadIdentifier(
+            cameraID: event.cameraID,
+            channel: event.channel
+        )
         content.categoryIdentifier = "reolens.alarm"
         content.userInfo = [
             EventNotifier.userInfoCameraIDKey: event.cameraID.uuidString,
@@ -431,12 +434,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let nseHandledSuccessfully = AppDelegate.nseHandledRecently(after: pushArrivalDate)
 
         if !nseHandledSuccessfully {
-            // Remove any un-enriched NSE banner for this channel so
+            // Remove any un-enriched NSE banner for this camera so
             // the user doesn't see two banners stack briefly. The
             // NSE-delivered notification has the same threadIdentifier
-            // ("ch-N") set in `NotificationService.enrich(...)`, so we
-            // can find and pull it.
-            let threadID = "ch-\(event.channel)"
+            // set in `NotificationService.enrich(...)`, so we can find
+            // and pull it.
+            let threadID = content.threadIdentifier
             let center = UNUserNotificationCenter.current()
             let delivered = await center.deliveredNotifications()
             let staleIDs = delivered

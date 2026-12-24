@@ -46,7 +46,7 @@ public protocol MotionEventLiveActivityBridge: Sendable {
 ///   1. Honors a user-toggleable "enabled" preference plus the OS
 ///      authorization state (we never show a notification the user hasn't
 ///      consented to).
-///   2. Throttles per `(channel, kind)` pair on a 30 s cooldown so a
+///   2. Throttles per `(camera, channel, kind)` on a 30 s cooldown so a
 ///      sustained motion event doesn't fire dozens of identical
 ///      notifications.
 ///   3. Downloads a fresh still from the camera's `cmd=Snap` endpoint and
@@ -116,7 +116,6 @@ public final class EventNotifier {
     private static func perTagKey(_ tag: DetectionType) -> String {
         "com.reolens.notifications.tag.\(tag.rawValue)"
     }
-    private static let cooldown: TimeInterval = 30
 
     // userInfo dictionary keys used to carry the routing payload from a
     // posted notification back into the app on tap. Public so the
@@ -146,30 +145,20 @@ public final class EventNotifier {
     /// is more useful than the (already-stopped) live feed.
     nonisolated static let liveTapThreshold: TimeInterval = 60
 
-    /// Per-(channel, kind) timestamp of the last delivered notification.
-    /// Used to throttle sustained alarm streams.
-    private var lastNotifiedAt: [String: Date] = [:]
+    /// Throttles sustained alarm streams on this device.
+    private var localCooldown = AlertCooldown()
     /// Same throttle, but for the macOS CloudKit relay path. Relay is
     /// deliberately independent from local notification authorization,
     /// yet it must not download a snapshot for every repeated push in a
     /// motion burst.
-    private var lastRelayedAt: [String: Date] = [:]
-    /// 0.6.11 — per-channel "last AI relay" timestamp. A Reolink camera
-    /// typically fires a `motionStart` event AND an `ai:<tag>` event
-    /// within ~1 s of each other for the same physical motion. Before
-    /// this guard both relayed as separate CKRecords and iOS users got
-    /// two banners for one event ("Motion detected" + "Person detected").
-    /// We collapse to the AI event when one is available.
-    private var lastAIRelayAt: [Int: Date] = [:]
-    /// In-flight deferred motion relays keyed by channel. A motion event
-    /// is delayed by `aiCoFireWindow` so a follow-up AI event can cancel
-    /// it (AI wins — it's the richer classification). If no AI arrives,
-    /// the deferred task fires the motion relay normally.
-    private var pendingMotionRelay: [Int: Task<Void, Never>] = [:]
-    /// How long to wait after a motion event before relaying. Long
-    /// enough to catch the AI follow-up that Reolink hubs send a beat
-    /// later, short enough that the iPhone push isn't perceptibly late.
-    private static let aiCoFireWindow: TimeInterval = 2.5
+    private var relayCooldown = AlertCooldown()
+    /// 0.6.11 — a Reolink camera typically fires a `motionStart` event
+    /// AND an `ai:<tag>` event within ~1 s of each other for the same
+    /// physical motion. Before this guard both relayed as separate
+    /// CKRecords and iOS users got two banners for one event ("Motion
+    /// detected" + "Person detected"). We collapse to the AI event when
+    /// one is available.
+    private var relayMerge = MotionRelayMerge()
 
     private init() {
         // Default `enabled` to true; the OS permission state is what
@@ -321,15 +310,11 @@ public final class EventNotifier {
             return
         }
 
-        // Stable throttle key derived from event kind. Used for both
-        // the local-notification and CloudKit-relay cooldown maps so
-        // that a category mute on this device (which lands the event
-        // in `.suppressedForLog`) still produces a usable key for the
-        // relay branch below — the original code only computed the
-        // throttle key inside `.composed`, which meant any locally
-        // muted event silently lost its key and never reached the
-        // relay.
-        guard let throttleKey = Self.throttleKey(for: event) else { return }
+        // The device ID and the channel: neither names a camera on its own.
+        let camera = CameraNotificationPreferences.ChannelKey(
+            deviceID: cameraID,
+            channel: Int(event.channelID)
+        )
 
         // Pull title/body/tag out of the classification so every
         // early-exit log entry below uses the same strings the user
@@ -340,7 +325,7 @@ public final class EventNotifier {
         let body: String
         let tag: String?
         switch classification {
-        case .composed(let t, let b, _, let tg):
+        case .composed(let t, let b, let tg):
             title = t
             body = b
             tag = tg
@@ -415,11 +400,11 @@ public final class EventNotifier {
         // The relay stays INDEPENDENT of this Mac's OS permission and
         // master-enable state — those gate only the local banner, so a
         // Mac with notifications muted at the OS level keeps relaying.
-        // The shared throttle key still prevents a sustained motion
-        // burst from flooding the relay.
+        // The relay's own cooldown still prevents a sustained motion
+        // burst from flooding it.
         relayAllowed = Self.relayEligible(classification: classification)
             && MotionEventRelaySettings.publisherEnabled
-            && consumeRelayCooldown(for: throttleKey)
+            && relayCooldown.consume(event.kind, from: camera, at: Date())
         #else
         relayAllowed = false
         #endif
@@ -436,7 +421,7 @@ public final class EventNotifier {
         let permissionGranted = permissionStatus == .authorized
         let throttleOK: Bool
         if locallySuppressedReason == nil {
-            throttleOK = consumeLocalNotificationCooldown(for: throttleKey)
+            throttleOK = localCooldown.consume(event.kind, from: camera, at: Date())
         } else {
             throttleOK = false
         }
@@ -510,7 +495,7 @@ public final class EventNotifier {
         content.title = title
         content.body = body
         content.sound = .default
-        content.threadIdentifier = "ch-\(event.channelID)"
+        content.threadIdentifier = Self.threadIdentifier(cameraID: cameraID, channel: Int(event.channelID))
         content.categoryIdentifier = "reolens.alarm"
         // userInfo lets the tap handler route to live view (when fresh)
         // or the recording browser (when older). Stored as primitives —
@@ -754,10 +739,10 @@ public final class EventNotifier {
     ///
     /// Strategy:
     ///   * AI event: relay immediately; cancel any pending deferred
-    ///     motion relay for the same channel; record `lastAIRelayAt`.
-    ///   * Motion event: if AI just relayed for this channel, skip.
-    ///     Otherwise, defer the relay by `aiCoFireWindow`. If an AI
-    ///     event arrives in that window it cancels the deferred task.
+    ///     motion relay for the same camera.
+    ///   * Motion event: if AI just relayed for this camera, skip.
+    ///     Otherwise, defer the relay by `MotionRelayMerge.window`. If an
+    ///     AI event arrives in that window it cancels the deferred task.
     ///
     /// Net effect: the iPhone receiver sees one banner per physical
     /// event ("Person detected" when AI was available, "Motion detected"
@@ -769,14 +754,13 @@ public final class EventNotifier {
         cameraName: String,
         snapshotFileURL: URL?
     ) async {
-        let channel = Int(event.channelID)
+        let camera = CameraNotificationPreferences.ChannelKey(
+            deviceID: cameraID,
+            channel: Int(event.channelID)
+        )
         switch event.kind {
         case .ai:
-            if let pending = pendingMotionRelay[channel] {
-                pending.cancel()
-                pendingMotionRelay.removeValue(forKey: channel)
-            }
-            lastAIRelayAt[channel] = Date()
+            relayMerge.aiRelayed(from: camera, at: Date())
             await relayToCloudKit(
                 event: event,
                 cameraID: cameraID,
@@ -784,18 +768,16 @@ public final class EventNotifier {
                 snapshotFileURL: snapshotFileURL
             )
         case .motionStart:
-            if let lastAI = lastAIRelayAt[channel],
-               Date().timeIntervalSince(lastAI) < Self.aiCoFireWindow {
-                log.debug("Skipping motion relay on channel \(channel) — AI relayed within co-fire window")
+            if relayMerge.aiCoversMotion(from: camera, at: Date()) {
+                log.debug("Skipping motion relay on channel \(camera.channel) — AI relayed within co-fire window")
                 return
             }
-            pendingMotionRelay[channel]?.cancel()
             let capturedEvent = event
             let capturedCameraID = cameraID
             let capturedCameraName = cameraName
             let capturedSnapshot = snapshotFileURL
-            let delaySeconds = Self.aiCoFireWindow
-            pendingMotionRelay[channel] = Task { @MainActor [weak self] in
+            let delaySeconds = MotionRelayMerge.window
+            let relay = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
                 if Task.isCancelled { return }
                 await self?.relayToCloudKit(
@@ -804,8 +786,9 @@ public final class EventNotifier {
                     cameraName: capturedCameraName,
                     snapshotFileURL: capturedSnapshot
                 )
-                self?.pendingMotionRelay.removeValue(forKey: channel)
+                self?.relayMerge.motionRelayed(from: camera)
             }
+            relayMerge.holdMotion(relay, from: camera)
         case .motionStop, .other:
             return
         }
@@ -814,9 +797,8 @@ public final class EventNotifier {
     #endif
 
     /// Decision tree for a Baichuan event. Three outcomes:
-    ///   - `.composed` — passed all `format`-level filters; this is
-    ///     the title/body the user should see and the cache key for
-    ///     the throttle.
+    ///   - `.composed` — passed the category filters; this is the
+    ///     title/body the user should see.
     ///   - `.suppressedForLog` — the user has explicitly muted this
     ///     class of event (AI master off, per-tag off, or motion-only
     ///     off). The notification log records it so the user can see
@@ -824,7 +806,7 @@ public final class EventNotifier {
     ///   - `.ignored` — non-notifiable event kind (motion-stop, other)
     ///     that should never appear in the user log.
     enum FormatResult {
-        case composed(title: String, body: String, throttleKey: String, tag: String?)
+        case composed(title: String, body: String, tag: String?)
         case suppressedForLog(syntheticTitle: String, tag: String?, reason: NotificationRecord.DeliveryStatus)
         case ignored
     }
@@ -849,7 +831,6 @@ public final class EventNotifier {
             return .composed(
                 title: synthetic,
                 body: cameraName,
-                throttleKey: "\(event.channelID)-ai-\(tag)",
                 tag: tag
             )
         case .motionStart:
@@ -866,7 +847,6 @@ public final class EventNotifier {
             return .composed(
                 title: "Motion detected",
                 body: cameraName,
-                throttleKey: "\(event.channelID)-motion",
                 tag: nil
             )
         case .motionStop, .other:
@@ -891,47 +871,11 @@ public final class EventNotifier {
         return false
     }
 
-    /// Back-compat shim used by the existing `notify(...)` body until
-    /// the call site is updated. Returns empty strings on every
-    /// non-`.composed` result.
-    func format(event: BaichuanEvent, cameraName: String) -> (title: String, body: String, throttleKey: String) {
-        if case .composed(let title, let body, let key, _) = classify(event: event, cameraName: cameraName) {
-            return (title, body, key)
-        }
-        return ("", "", "")
-    }
-
-    /// Stable throttle key derived purely from `event.kind` and the
-    /// channel ID. Same value `classify(...)` returns inside
-    /// `.composed`, but also valid for events the user has muted
-    /// locally (which `classify` returns as `.suppressedForLog`) so
-    /// the CloudKit relay branch in `notify(...)` can still cooldown-
-    /// gate publication. Returns nil for non-notifiable kinds
-    /// (motion-stop, other).
-    nonisolated public static func throttleKey(for event: BaichuanEvent) -> String? {
-        switch event.kind {
-        case .ai(let tag): return "\(event.channelID)-ai-\(tag)"
-        case .motionStart: return "\(event.channelID)-motion"
-        case .motionStop, .other: return nil
-        }
-    }
-
-    private func consumeLocalNotificationCooldown(for key: String) -> Bool {
-        if let last = lastNotifiedAt[key],
-           Date().timeIntervalSince(last) < Self.cooldown {
-            return false
-        }
-        lastNotifiedAt[key] = Date()
-        return true
-    }
-
-    private func consumeRelayCooldown(for key: String) -> Bool {
-        if let last = lastRelayedAt[key],
-           Date().timeIntervalSince(last) < Self.cooldown {
-            return false
-        }
-        lastRelayedAt[key] = Date()
-        return true
+    /// Groups one camera's alerts into one stack in Notification Center.
+    /// `NotificationService.enrich(...)` builds the same string without
+    /// importing this module; keep them in sync.
+    nonisolated public static func threadIdentifier(cameraID: UUID, channel: Int) -> String {
+        "\(cameraID.uuidString)-ch-\(channel)"
     }
 
     /// Write a dropped-event record into the notification log. Called
