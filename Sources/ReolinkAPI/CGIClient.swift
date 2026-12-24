@@ -49,15 +49,25 @@ public actor CGIClient {
     private var token: Token?
     private var loginTask: Task<Token, any Error>?
     private var loginFailedOnce = false
-    /// A camera that was restarting, or whose lock has run out, takes the same
-    /// password again. So it's asked once an hour, and alerts come back by themselves.
-    public static let loginRefusalLifetime: Duration = .seconds(3600)
-    private var refusal: (error: ReolinkClientError, at: ContinuousClock.Instant)?
-    /// Set for an hour when the camera refuses the password. Until then `login()`
-    /// fails without asking the camera, so nothing in the background locks the account.
+    /// How long a refused password rests. A camera whose lock has run out takes it
+    /// again, and a hub that restarts refuses right ones for a minute or two. So the
+    /// first rest is short, and alerts come back by themselves.
+    private static let firstRest: Duration = .seconds(300)
+    private static let laterRest: Duration = .seconds(3600)
+    private var refusal: (error: ReolinkClientError, until: ContinuousClock.Instant)?
+    /// Since the last login that worked.
+    private var refusedBefore = false
+    /// Set while a refused password rests. Until then `login()` fails without
+    /// asking the camera, so nothing in the background locks the account.
     public var loginRefusal: ReolinkClientError? {
-        guard let refusal, now() - refusal.at < Self.loginRefusalLifetime else { return nil }
+        guard let refusal, now() < refusal.until else { return nil }
         return refusal.error
+    }
+    /// When a session may connect again by itself: after the rest, or after five
+    /// minutes when the camera didn't answer and no password rests.
+    public var reconnectDelay: Duration {
+        let rest = refusal.map { $0.until - now() } ?? .zero
+        return rest > .zero ? rest : Self.firstRest
     }
     private var turnTaken = false
     private var turnWaiters: [CheckedContinuation<Void, any Error>] = []
@@ -103,6 +113,8 @@ public actor CGIClient {
         if let token, !token.isExpiring() {
             return token
         }
+        // One that ran out is no login, and `currentToken` must not say so.
+        token = nil
         if let loginRefusal { throw loginRefusal }
         if let existing = loginTask {
             return try await existing.value
@@ -117,7 +129,7 @@ public actor CGIClient {
                 guard let value = first.value else { throw ReolinkClientError.loginFailed(nil) }
                 let issued = Date()
                 let token = Token(name: value.Token.name, issuedAt: issued, leaseTime: TimeInterval(value.Token.leaseTime))
-                self.forgetLoginRefusal()
+                self.loginWorked()
                 return token
             } catch let error as ReolinkClientError {
                 self.noteFailedLogin(error)
@@ -134,7 +146,7 @@ public actor CGIClient {
     /// Decides when to stop: at once when the camera refuses the password, and
     /// at the second "login failed" since the last login that worked. One more
     /// try is fair, because a hub that is starting up refuses right passwords.
-    /// The login an hour later doesn't get that second try.
+    /// The login after a rest doesn't get that second try.
     private func noteFailedLogin(_ error: ReolinkClientError) {
         if error.refusesLogin {
             refuseLogins(error)
@@ -146,14 +158,22 @@ public actor CGIClient {
 
     /// The default is for a camera that refused the same password over Baichuan.
     public func refuseLogins(_ error: ReolinkClientError = .http(status: 401, body: nil)) {
-        refusal = (error, now())
+        refusal = (error, now() + (refusedBefore ? Self.laterRest : Self.firstRest))
+        refusedBefore = true
         loginFailedOnce = true
     }
 
-    /// For a login that worked, and for a person who asks for another try.
+    /// For a person who asks for another try. If that is refused too, the
+    /// password still rests for an hour.
     public func forgetLoginRefusal() {
         refusal = nil
         loginFailedOnce = false
+    }
+
+    /// Also for a login over Baichuan.
+    public func loginWorked() {
+        forgetLoginRefusal()
+        refusedBefore = false
     }
 
     public func logout() async {

@@ -116,9 +116,7 @@ extension EndToEndTests {
 
         @Test("Logging out with a login that has run out sends nothing")
         func logoutExpired() async throws {
-            await camera.answer("Login", with: .text(
-                #"[{"cmd":"Login","code":0,"value":{"Token":{"leaseTime":1,"name":"short"}}}]"#
-            ))
+            await camera.answer("Login", with: .login("short", lease: 1))
             _ = try await client.login()
             await client.logout()
             await expectRequests(["Login"])
@@ -186,19 +184,19 @@ extension EndToEndTests {
             await expectRequests(["Login", "Login", "Login", "Login"])
         }
 
-        // MARK: - An hour later
+        // MARK: - Five minutes later, then every hour
 
-        @Test("A refused password gets one login every hour", arguments: [
+        @Test("A refused password rests for five minutes, then for an hour each time", arguments: [
             (Refusal(-504, "invalid password"), Refusal(-504, "invalid password")),
             // Any refusal starts the next hour, also one "login failed".
             (Refusal(-506, "account locked"), Refusal(-7, "login failed")),
         ])
-        func oneLoginAnHour(first: Refusal, then: Refusal) async {
+        func rests(first: Refusal, then: Refusal) async {
             await camera.alwaysAnswer("Login", with: then.reply(to: "Login"))
             await camera.answer("Login", with: first.reply(to: "Login"))
             await tryLogins(3)
-            for logins in 1...3 {
-                clock.advance(by: .seconds(3599))
+            for (logins, rest) in [(1, 300), (2, 3600), (3, 3600)] {
+                clock.advance(by: .seconds(rest - 1))
                 await tryLogins(3)
                 await expectRequests(Array(repeating: "Login", count: logins))
                 clock.advance(by: .seconds(1))
@@ -207,11 +205,11 @@ extension EndToEndTests {
             }
         }
 
-        @Test("A login that works after an hour clears everything")
-        func acceptedAfterAnHour() async throws {
+        @Test("A login that works clears everything")
+        func acceptedAgain() async throws {
             await camera.answer("Login", with: .refused("Login", -504, "invalid password"))
             await tryLogins(1)
-            clock.advance(by: .seconds(3600))
+            clock.advance(by: .seconds(300))
             // Two at the same moment share the one login.
             async let one = client.login().name
             async let two = client.login().name
@@ -233,18 +231,19 @@ extension EndToEndTests {
         func hubComesBack(transport: ControlTransport?) async {
             await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
             let baichuan = BaichuanLogins(accepted: 0)
-            let session = makeSession(transport: transport)
-            session.makeBaichuanClient = baichuan.makeClient
+            let session = makeSession(transport: transport, baichuan: baichuan)
+            // Leaves the coming back to the hub.
+            session.sleep = { _ in throw CancellationError() }
             let hub = HubEngine(host: OneCamera(session: session), sweepInterval: .seconds(3600))
             func logins() async -> Int {
-                if transport == .baichuan { await baichuan.count } else { await camera.requests.count { $0 == "Login" } }
+                if transport == .baichuan { await baichuan.count } else { await loginCount() }
             }
 
             // The hub asks every minute.
             for _ in 0..<2 { await hub.reconcile() }
-            for refused in 1...2 {
+            for (refused, rest) in [(1, 300), (2, 3600)] {
                 #expect(await logins() == refused)
-                clock.advance(by: .seconds(3599))
+                clock.advance(by: .seconds(rest - 1))
                 await hub.reconcile()
                 #expect(await logins() == refused)
                 clock.advance(by: .seconds(1))
@@ -269,14 +268,24 @@ extension EndToEndTests {
 
         // MARK: - A refused password, in a session
 
-        private let quick = ConnectRetryPolicy(
-            maxAttempts: 4, baseSeconds: 0.001, maxBackoffSeconds: 0.001, jitterFraction: 0
-        )
-
-        private func makeSession(transport: ControlTransport? = nil) -> CameraSession {
+        private func makeSession(
+            transport: ControlTransport? = nil, baichuan: BaichuanLogins = BaichuanLogins(accepted: .max)
+        ) -> CameraSession {
             var entry = CameraEntry(displayName: "Porch", host: credentials.host, port: 80, username: "admin")
             entry.controlTransport = transport
-            return CameraSession(entry: entry, credentials: credentials, urlSession: urlSession, now: clock.now)
+            let session = CameraSession(entry: entry, credentials: credentials, urlSession: urlSession, now: clock.now)
+            session.makeBaichuanClient = baichuan.makeClient
+            session.sleep = clock.sleep
+            session.recordError = { _ in }
+            return session
+        }
+
+        /// The camera drops the login and refuses the next one, which ends the session.
+        private func endAtNextPoll(_ session: CameraSession) async {
+            await camera.answer("GetMdState", with: .refused("GetMdState", -6, "please login first"))
+            await camera.answer("Login", with: .refused("Login", -504, "invalid password"))
+            await session.pollOnce()
+            #expect(session.status == .error(ConnectFailureMessage.text(for: .authRejected)))
         }
 
         @Test("A wrong password costs two logins at most, and nothing tries again by itself", arguments: [
@@ -288,22 +297,24 @@ extension EndToEndTests {
             await camera.alwaysAnswer("Login", with: refusal.reply(to: "Login"))
             let session = makeSession()
             // The Mac hub calls this every minute, the Local API for every request.
-            for _ in 0..<3 { await session.connect(policy: quick) }
+            for _ in 0..<3 { await session.connect() }
             await expectRequests(Array(repeating: "Login", count: logins))
             guard case .error(let message) = session.status else {
                 Issue.record("expected an error, got \(session.status)")
                 return
             }
             #expect(message.contains("Settings → Cameras"))
+            await session.disconnect()
         }
 
         @Test("Try Again does try again")
         func tryAgain() async {
             await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
             let session = makeSession()
-            await session.connect(policy: quick)
+            await session.connect()
             await session.reconnect()
             await expectRequests(["Login", "Login"])
+            await session.disconnect()
         }
 
         @Test("A camera that refuses once while it starts up gets a second login")
@@ -311,8 +322,10 @@ extension EndToEndTests {
             await camera.answer("Login", with: .refused("Login", -7, "login failed"))
             // Ends the connect here, before it opens the event connection.
             await camera.alwaysAnswer("GetDevInfo", with: .text("", status: 403))
-            await makeSession().connect(policy: quick)
+            let session = makeSession()
+            await session.connect()
             await expectRequests(["Login", "Login", "GetDevInfo tok-1"])
+            await session.disconnect()
         }
 
         @Test("A password changed on the camera ends the session at the next poll")
@@ -327,84 +340,270 @@ extension EndToEndTests {
             // One login for eight questions, and the person gets to know.
             await expectRequests(["Login"])
             #expect(session.status != .connected)
+            await session.disconnect()
         }
 
-        @Test("A session that was working comes back by itself, also without a hub")
-        func comesBack() async {
-            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
-            let baichuan = BaichuanLogins(accepted: .max)
+        @Test("A login that ran out: one \"login failed\" during a poll doesn't end the session")
+        func expiredLogin() async throws {
+            await camera.answer("Login", with: .login("old", lease: 1), .refused("Login", -7, "login failed"))
             let session = makeSession()
-            session.makeBaichuanClient = baichuan.makeClient
-            let hours = hoursPass(for: session)
+            _ = try await session.client.login()
             session.channels = [ChannelStatus(channel: 0, name: "Porch", online: 1, typeInfo: nil, uid: nil, sleep: 0)]
             session.status = .connected
             await session.pollOnce()
-            await expectRequests(["Login"])
-
-            // The first hour ends with another refusal, the second one with a login.
-            hours.yield()
-            await wait { await camera.requests.count == 2 }
-            await camera.alwaysAnswer("Login", with: nil)
-            hours.yield()
-            await wait { await baichuan.subscriptions > 0 }
+            await expectRequests(["Login", "Login"])
             #expect(session.status == .connected)
-            await expectRequests(["Login", "Login", "Login", "GetDevInfo tok-1", "GetChannelstatus tok-1"])
+
+            await session.pollOnce()
+            await expectRequests(["Login", "Login", "Login", "GetMdState tok-1", "GetAiState tok-1"])
+            await session.disconnect()
+        }
+
+        // MARK: - Coming back without a hub
+
+        @Test("The waits: five minutes, then an hour, and five minutes again after a login that worked")
+        func waits() async {
+            let baichuan = BaichuanLogins(accepted: .max)
+            let session = makeSession(baichuan: baichuan)
+            await session.connect()
+            await wait { await baichuan.subscriptions == 1 }
+            await camera.answer("Login", with: .refused("Login", -504, "invalid password"))
+            await endAtNextPoll(session)
+            await wait { clock.waits == [.seconds(300)] }
+            clock.advance(by: .seconds(300))
+            await wait { clock.waits == [.seconds(300), .seconds(3600)] }
+            #expect(await loginCount() == 3)
+
+            clock.advance(by: .seconds(3600))
+            await wait { await baichuan.subscriptions == 2 }
+            #expect(session.status == .connected)
+            // Time for a wait that nobody needs any more.
+            for _ in 0..<1000 { await Task.yield() }
+            #expect(clock.waits == [.seconds(300), .seconds(3600)])
+            await endAtNextPoll(session)
+            await wait { clock.waits == [.seconds(300), .seconds(3600), .seconds(300)] }
+            await session.disconnect()
+        }
+
+        @Test("A refused Try Again comes back too", arguments: [true, false])
+        func refusedTryAgain(newSession: Bool) async {
+            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            var session = makeSession()
+            await session.connect()
+            if newSession {
+                // What the Mac does.
+                await session.disconnect()
+                session = makeSession()
+                await session.connect()
+            } else {
+                await session.reconnect()
+            }
+            #expect(await loginCount() == 2)
+
+            await camera.alwaysAnswer("Login", with: nil)
+            clock.advance(by: .seconds(newSession ? 300 : 3600))
+            await wait { session.status == .connected }
+            #expect(await loginCount() == 3)
+            await session.disconnect()
+        }
+
+        @Test("A try in between doesn't double the wait")
+        func triesInBetween() async {
+            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            let session = makeSession()
+            await session.connect()
+            await wait { clock.waits == [.seconds(300)] }
+
+            // Someone presses "Try Again" after three minutes.
+            clock.advance(by: .seconds(180))
+            await session.reconnect()
+            await wait { clock.waits == [.seconds(300), .seconds(3600)] }
+
+            // Ten minutes later a login goes past the session, which then waits for the rest only.
+            clock.advance(by: .seconds(600))
+            await session.client.forgetLoginRefusal()
+            _ = try? await session.client.login()
+            clock.advance(by: .seconds(3000))
+            await wait { clock.waits == [.seconds(300), .seconds(3600), .seconds(600)] }
+            #expect(await loginCount() == 3)
+
+            await camera.alwaysAnswer("Login", with: nil)
+            clock.advance(by: .seconds(600))
+            await wait { session.status == .connected }
+            #expect(await loginCount() == 4)
+            await session.disconnect()
+        }
+
+        @Test("A camera that doesn't answer is asked again after five minutes")
+        func unreachable() async {
+            await camera.answer("Login", with: .refused("Login", -504, "invalid password"))
+            await camera.alwaysAnswer("Login", with: .text("", status: 500))
+            let session = makeSession()
+            await session.connect()
+            await wait { clock.waits == [.seconds(300)] }
+            clock.advance(by: .seconds(300))
+            await wait { clock.waits == [.seconds(300), .seconds(300)] }
+            await camera.alwaysAnswer("Login", with: nil)
+            clock.advance(by: .seconds(300))
+            await wait { session.status == .connected }
+            await session.disconnect()
+        }
+
+        @Test("A session that comes back keeps its new event connection when the old one ends")
+        func oldEventsStillOpen() async {
+            let baichuan = BaichuanLogins(accepted: .max)
+            let session = makeSession(baichuan: baichuan)
+            var clients: [BaichuanClient] = []
+            session.makeBaichuanClient = {
+                clients.append(baichuan.makeClient($0))
+                return clients.last!
+            }
+            await session.connect()
+            await wait { await baichuan.subscriptions == 1 }
+            let oldEvents = session.baichuanTask
+
+            await endAtNextPoll(session)
+            await session.reconnect()
+            await wait { await baichuan.subscriptions == 2 }
+            // Already canceled, unless the test has failed above.
+            oldEvents?.cancel()
+            await oldEvents?.value
+            #expect(clients.count == 2)
+            // Talk, waking and alarm labels use this one.
+            #expect(session.baichuanClient === clients.last)
+            await session.disconnect()
+        }
+
+        @Test("A quick reconnect of the same session keeps polling")
+        func keepsPolling() async {
+            let session = makeSession()
+            await session.connect()
+            await endAtNextPoll(session)
+            #expect(!session.pollManager.isRunning)
+            await session.reconnect()
+            // Time for the old polling to end.
+            for _ in 0..<1000 { await Task.yield() }
+            #expect(session.status == .connected)
+            #expect(session.pollManager.isRunning)
+            await session.disconnect()
+        }
+
+        @Test("Removing a camera ends its wait")
+        func removedWhileWaiting() async {
+            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            let session = makeSession()
+            await session.connect()
+            let waiting = session.comeBackTask
+            await session.disconnect()
+            #expect(waiting?.isCancelled == true)
+            #expect(session.comeBackTask == nil)
+        }
+
+        @Test("A refusal that arrives after the camera was removed starts no wait")
+        func refusedAfterRemoval() async {
+            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            let session = makeSession()
+            session.status = .connected
+            // Removing a camera cancels its event connection, which runs this.
+            let events = Task { await session.checkRefusedPassword() }
+            events.cancel()
+            _ = await events.value
+            await expectRequests(["Login"])
+            #expect(session.comeBackTask == nil)
             await session.disconnect()
         }
 
         // MARK: - A refused password, over Baichuan
 
-        @Test("Baichuan: a refused password ends the connect, with no login over the web API")
+        @Test("Baichuan: a refused password ends the connect, with no login over the web API, and comes back")
         func baichuanRefuses() async {
             let baichuan = BaichuanLogins(accepted: 0)
-            // So that a connect that goes on anyway ends without a record.
-            await camera.alwaysAnswer("Login", with: .text("", status: 403))
-            let session = makeSession(transport: .baichuan)
-            session.makeBaichuanClient = baichuan.makeClient
-            for _ in 0..<3 { await session.connect(policy: quick) }
+            let session = makeSession(transport: .baichuan, baichuan: baichuan)
+            await session.connect()
+            #expect(session.comeBackTask != nil)
+            for _ in 0..<2 { await session.connect() }
             #expect(await baichuan.count == 1)
-            await expectRequests([])
             #expect(session.status == .error(ConnectFailureMessage.text(for: .authRejected)))
+
+            await baichuan.acceptFromNowOn()
+            clock.advance(by: .seconds(300))
+            await wait { session.status == .connected }
+            await expectRequests([])
+            await session.disconnect()
         }
 
-        @Test("Baichuan: the event connection stops at the second refusal, and comes back after an hour")
+        @Test("Baichuan: the event connection stops at the second refusal, and comes back")
         func baichuanEvents() async {
             let baichuan = BaichuanLogins(accepted: 1)
-            let session = makeSession(transport: .baichuan)
-            session.makeBaichuanClient = baichuan.makeClient
-            let hours = hoursPass(for: session)
-            await session.connect(policy: quick)
+            let session = makeSession(transport: .baichuan, baichuan: baichuan)
+            await session.connect()
             #expect(session.usingBaichuanControl)
-            let events = session.baichuanTask
-            // Without the cancel, a loop that never stops would hang the run.
-            await withTaskCancellationHandler { await events?.value } onCancel: { events?.cancel() }
+            await wait { clock.waits == [.seconds(300)] }
             #expect(await baichuan.count == 3)
             #expect(session.status == .error(ConnectFailureMessage.text(for: .authRejected)))
 
-            // An hour later the camera takes the password again: once to connect, once for events.
+            // The camera takes the password again: once to connect, once for events.
             await baichuan.acceptFromNowOn()
-            hours.yield()
-            await wait { await baichuan.subscriptions > 0 }
+            clock.advance(by: .seconds(300))
+            await wait { await baichuan.subscriptions == 1 }
             #expect(await baichuan.count == 5)
             #expect(session.status == .connected)
             await expectRequests([])
             await session.disconnect()
         }
 
-        @Test("Baichuan: the web API settles whether a refused password is wrong", arguments: [
-            (nil, true, ConnectionStatus.connected),
-            (Reply.refused("Login", -7, "login failed"), true, .error(ConnectFailureMessage.text(for: .authRejected))),
-            (Reply.refused("Login", -506, "account locked"), true, .error(ConnectFailureMessage.text(for: .accountLocked))),
-            // No answer: ask again at the next refusal.
-            (Reply.text("", status: 500), false, .connected),
+        @Test("Baichuan refused twice: only a login over the web API keeps the session", arguments: [
+            (nil, ConnectionStatus.connected),
+            (Reply.refused("Login", -7, "login failed"), .error(ConnectFailureMessage.text(for: .authRejected))),
+            (Reply.refused("Login", -504, "invalid password"), .error(ConnectFailureMessage.text(for: .authRejected))),
+            (Reply.refused("Login", -506, "account locked"), .error(ConnectFailureMessage.text(for: .accountLocked))),
+            // These don't say, so Baichuan's word counts.
+            (Reply.text("", status: 500), .error(ConnectFailureMessage.text(for: .authRejected))),
+            (Reply.closedPort, .error(ConnectFailureMessage.text(for: .authRejected))),
         ])
-        func webAPISettles(reply: Reply?, settled: Bool, status: ConnectionStatus) async {
+        func webAPISettles(reply: Reply?, status: ConnectionStatus) async {
             if let reply { await camera.alwaysAnswer("Login", with: reply) }
             let session = makeSession()
             session.status = .connected
-            #expect(await session.checkRefusedPassword() == settled)
+            _ = await session.checkRefusedPassword()
             await expectRequests(["Login"])
             #expect(session.status == status)
+            // One refusal, and not one for each connection.
+            if reply != nil { await wait { clock.waits == [.seconds(300)] } }
+            await session.disconnect()
+        }
+
+        @Test("Baichuan refuses for a day while the web API doesn't say", arguments: [
+            // The web API answers, so nothing asks Baichuan again.
+            (Reply.text("", status: 500), 2),
+            // Two at once, two with five minutes between them, then one an hour.
+            (Reply.closedPort, 27),
+        ])
+        func unclearForADay(reply: Reply, logins: Int) async {
+            await camera.answer("Login", with: .login("tok-0"))
+            await camera.alwaysAnswer("Login", with: reply)
+            let baichuan = BaichuanLogins(accepted: 0)
+            let session = makeSession(baichuan: baichuan)
+            session.sleep = clock.skip
+            await session.connect()
+            await wait { clock.dayIsOver }
+            #expect(await baichuan.count == logins)
+            await session.disconnect()
+        }
+
+        @Test("Removing a camera during its Baichuan login leaves nothing connected", arguments: [Int.max, 0])
+        func removedDuringLogin(accepted: Int) async {
+            let baichuan = BaichuanLogins(accepted: accepted, answers: false)
+            let session = makeSession(transport: .baichuan, baichuan: baichuan)
+            let connecting = Task { await session.connect() }
+            await wait { await baichuan.count == 1 }
+            await session.disconnect()
+            await baichuan.answer()
+            await connecting.value
+            #expect(session.status == .disconnected)
+            #expect(session.baichuanTask == nil)
+            #expect(session.comeBackTask == nil)
+            await session.disconnect()
         }
 
         // MARK: - Pictures
@@ -439,20 +638,15 @@ extension EndToEndTests {
         // MARK: - Helpers
 
         /// Ends with the time limit too, so that a session that never comes back fails the test.
-        private func wait(until isTrue: () async -> Bool) async {
+        private func wait(
+            sourceLocation: SourceLocation = #_sourceLocation, until isTrue: () async -> Bool
+        ) async {
             while await !isTrue(), !Task.isCancelled { await Task.yield() }
-            #expect(await isTrue())
+            #expect(await isTrue(), sourceLocation: sourceLocation)
         }
 
-        /// The session's long waits end when the test says so.
-        private func hoursPass(for session: CameraSession) -> AsyncStream<Void>.Continuation {
-            let (hours, continuation) = AsyncStream<Void>.makeStream()
-            session.sleep = { [clock] duration in
-                for await _ in hours { break }
-                try Task.checkCancellation()
-                clock.advance(by: duration)
-            }
-            return continuation
+        private func loginCount() async -> Int {
+            await camera.requests.count { $0 == "Login" }
         }
 
         private func expectRequests(_ expected: [String], sourceLocation: SourceLocation = #_sourceLocation) async {
@@ -475,11 +669,40 @@ extension EndToEndTests {
     }
 }
 
+/// Moves only when the test says so, so no test really waits.
 private final class TestClock: Sendable {
-    private let time = Mutex(ContinuousClock.now)
+    private static let start = ContinuousClock.now
+    private let time = Mutex(start)
+    private let longWaits = Mutex([Duration]())
+
+    /// The waits of a minute or more that a session asked for.
+    var waits: [Duration] { longWaits.withLock { $0 } }
+    var dayIsOver: Bool { now() - Self.start >= .seconds(86_400) }
 
     @Sendable func now() -> ContinuousClock.Instant { time.withLock { $0 } }
     func advance(by duration: Duration) { time.withLock { $0 += duration } }
+
+    /// A short wait is over at once, a long one when the clock gets there.
+    @Sendable func sleep(for duration: Duration) async throws {
+        try Task.checkCancellation()
+        guard duration >= .seconds(60) else { return }
+        let end = now() + duration
+        longWaits.withLock { $0.append(duration) }
+        while now() < end {
+            await Task.yield()
+            try Task.checkCancellation()
+        }
+    }
+
+    /// Moves the clock by itself, until a day is over.
+    @Sendable func skip(_ duration: Duration) async throws {
+        try Task.checkCancellation()
+        advance(by: duration)
+        while dayIsOver {
+            await Task.yield()
+            try Task.checkCancellation()
+        }
+    }
 }
 
 @MainActor
@@ -498,21 +721,36 @@ private final class OneCamera: HubCameraHosting {
 /// A camera's Baichuan side: accepts the first logins, then refuses the password.
 private actor BaichuanLogins {
     private var accepted: Int
+    private var answers: Bool
     private(set) var count = 0
     private(set) var subscriptions = 0
+    private var streams: [AsyncStream<BcMessage>.Continuation] = []
 
-    init(accepted: Int) { self.accepted = accepted }
+    init(accepted: Int, answers: Bool = true) {
+        self.accepted = accepted
+        self.answers = answers
+    }
 
     func acceptFromNowOn() { accepted = .max }
+    func answer() { answers = true }
     private func subscribed() { subscriptions += 1 }
+
+    /// Stays open, as on a camera.
+    private func open() -> AsyncStream<BcMessage> {
+        let (stream, continuation) = AsyncStream<BcMessage>.makeStream()
+        streams.append(continuation)
+        return stream
+    }
 
     nonisolated func makeClient(_ credentials: BaichuanCredentials) -> BaichuanClient {
         BaichuanClient(credentials: credentials, transport: Connection(logins: self))
     }
 
-    private func login() -> UInt16 {
+    private func login() async -> UInt16 {
         count += 1
-        return count <= accepted ? 200 : 401
+        let isAccepted = count <= accepted
+        while !answers { await Task.yield() }
+        return isAccepted ? 200 : 401
     }
 
     private struct Connection: BcMessageTransport {
@@ -520,7 +758,7 @@ private actor BaichuanLogins {
 
         func connect() async throws {}
         func close() async {}
-        func subscribe() async -> AsyncStream<BcMessage> { AsyncStream { $0.finish() } }
+        func subscribe() async -> AsyncStream<BcMessage> { await logins.open() }
         func nextMessageNumber() async -> UInt16 { 0 }
         func currentCipher() async -> BcCipher { .unencrypted }
         func setCipher(_ new: BcCipher) async {}

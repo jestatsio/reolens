@@ -143,6 +143,14 @@ actor MockReolinkServer {
             Reply(status: status, body: Data(body.utf8))
         }
 
+        /// A login that works. One with a lease under a minute counts as run out.
+        static func login(_ name: String, lease: Int = 3600) -> Reply {
+            .text(#"[{"cmd":"Login","code":0,"value":{"Token":{"leaseTime":\#(lease),"name":"\#(name)"}}}]"#)
+        }
+
+        /// Nothing listens on the port.
+        static let closedPort = Reply(status: 0, body: Data())
+
         /// A refusal the way real cameras write it, spaces included.
         static func refused(_ cmd: String, _ rspCode: Int, _ detail: String? = nil) -> Reply {
             let detail = detail.map { #""detail" : "\#($0)", "# } ?? ""
@@ -205,7 +213,7 @@ actor MockReolinkServer {
             loginCount += 1
             let token = "tok-\(loginCount)"
             issuedToken = token
-            return Reply(body: loginResponse(token: token))
+            return .login(token)
 
         case "GetDevInfo":
             return Reply(body: devInfoResponse())
@@ -228,16 +236,6 @@ actor MockReolinkServer {
 
     /// The start of a JPEG, which is all the app looks at.
     static let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
-
-    private func loginResponse(token: String) -> Data {
-        let json = """
-        [{
-          "cmd":"Login","code":0,
-          "value":{"Token":{"leaseTime":3600,"name":"\(token)"}}
-        }]
-        """
-        return Data(json.utf8)
-    }
 
     private func devInfoResponse() -> Data {
         let json = """
@@ -307,6 +305,10 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             .queryItems?.first { $0.name == "token" }?.value
         Task {
             let reply = await server.respond(to: body, token: token)
+            if reply.status == 0 {
+                urlClient?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+                return
+            }
             let url = req.url ?? URL(string: "http://mock/cgi-bin/api.cgi")!
             let response = HTTPURLResponse(
                 url: url, statusCode: reply.status,
