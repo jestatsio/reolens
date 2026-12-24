@@ -124,6 +124,24 @@ struct RequestOrderTests {
         await expectRequests(["Login", "PtzCtrl Left T1"])
     }
 
+    @Test("Canceling a request while it is being sent lets the next one go")
+    func canceledWhileSending() async throws {
+        _ = try await client.login()
+        await camera.hold("PtzCtrl Left T1")
+        let move = await press(.left)
+        let stop = await press(.stop)
+        await camera.waitFor("PtzCtrl Left T1")
+        move.cancel()
+
+        // The camera never answers the move, so only the cancel can end its turn.
+        let error = await #expect(throws: URLError.self) { try await move.value }
+        #expect(error?.code == .cancelled)
+        try await stop.value
+        try await press(.right).value
+        await expectRequests(["Login", "PtzCtrl Left T1", "PtzCtrl Stop T1", "PtzCtrl Right T1"])
+        await camera.release("PtzCtrl Left T1")
+    }
+
     @Test("Canceling the request that is logging in keeps the login for the next one")
     func canceledDuringLogin() async throws {
         await camera.hold("Login")
@@ -229,6 +247,7 @@ private actor StubCamera {
     private var refusesLogins = false
     private var toDrop: Set<String> = []
     private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var arrivals: [String: CheckedContinuation<Void, Never>] = [:]
 
     func forgetToken() { validToken = nil }
     func refuseLogins(_ refuse: Bool) { refusesLogins = refuse }
@@ -239,8 +258,15 @@ private actor StubCamera {
         for waiter in held.removeValue(forKey: request) ?? [] { waiter.resume() }
     }
 
+    /// Returns once `request` has reached the camera.
+    func waitFor(_ request: String) async {
+        guard !requests.contains(request) else { return }
+        await withCheckedContinuation { arrivals[request] = $0 }
+    }
+
     func reply(to request: String, token: String?) async -> Reply {
         requests.append(request)
+        arrivals.removeValue(forKey: request)?.resume()
         if held[request] != nil {
             await withCheckedContinuation { held[request]?.append($0) }
         }
