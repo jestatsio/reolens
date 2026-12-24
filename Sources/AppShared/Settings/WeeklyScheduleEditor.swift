@@ -63,7 +63,7 @@ public struct WeeklyScheduleEditor: View {
                 Text(Self.weekdayLabel(day))
                     .font(.caption.monospacedDigit().weight(.medium))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.4)
+                    .minimumScaleFactor(0.3)
                     .frame(width: 32, height: 18, alignment: .trailing)
                     .padding(.trailing, 4)
             }
