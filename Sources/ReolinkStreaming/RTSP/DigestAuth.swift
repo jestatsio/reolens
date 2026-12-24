@@ -9,6 +9,8 @@ public struct DigestChallenge: Sendable {
     public let qop: String?
     public let algorithm: String?
     public let opaque: String?
+    /// The login was right, but for a nonce that is too old.
+    public let isStale: Bool
 
     public init?(headerValue: String) {
         // `Digest realm="...", nonce="...", qop="auth", algorithm=MD5`
@@ -43,6 +45,7 @@ public struct DigestChallenge: Sendable {
         self.qop = params["qop"]
         self.algorithm = params["algorithm"]
         self.opaque = params["opaque"]
+        self.isStale = params["stale"]?.lowercased() == "true"
     }
 }
 
