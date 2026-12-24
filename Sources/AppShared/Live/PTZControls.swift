@@ -11,6 +11,11 @@ public struct PTZControls: View {
     private let session: CameraSession
     private let channel: Int
 
+    /// Resets when the press ends, and also when a scroll or a call cuts it
+    /// short. `onEnded` doesn't run then.
+    @GestureState private var pressed: PtzOp?
+    @State private var press = PTZPress()
+
     #if os(macOS)
     private static let keySize: CGFloat = 32
     private static let keySpacing: CGFloat = 4
@@ -47,6 +52,11 @@ public struct PTZControls: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: Self.alignment)
+        .onChange(of: pressed) { _, op in
+            if op == nil { press.halt(send: send) }
+        }
+        // Closing the controls during a press doesn't reset `pressed`.
+        .onDisappear { press.halt(send: send) }
     }
 
     private var pad: some View {
@@ -89,8 +99,10 @@ public struct PTZControls: View {
             .background(.quaternary, in: .rect(cornerRadius: Self.keyRadius))
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { _ in send(op) }
-                    .onEnded { _ in send(.stop) }
+                    .updating($pressed) { _, pressed, _ in pressed = op }
+                    // Runs again each time the finger shifts, which retries
+                    // a move the camera missed.
+                    .onChanged { _ in press.move(op, send: send) }
             )
             .accessibilityLabel(name)
             .accessibilityHint("Moves for half a second.")
@@ -98,14 +110,46 @@ public struct PTZControls: View {
             // VoiceOver can't press and hold.
             .accessibilityAction {
                 Task {
-                    await session.ptz(channel: channel, op: op)
+                    await send(op)
                     try? await Task.sleep(for: .seconds(0.5))
-                    await session.ptz(channel: channel, op: .stop)
+                    await send(.stop)
                 }
             }
     }
 
-    private func send(_ op: PtzOp) {
-        Task { await session.ptz(channel: channel, op: op) }
+    private func send(_ op: PtzOp) async {
+        await session.ptz(channel: channel, op: op)
+    }
+}
+
+/// What a press sends, apart from the view so it can be tested.
+@MainActor
+final class PTZPress {
+    typealias Send = @MainActor (PtzOp) async -> Void
+
+    private var isMoving = false
+    /// The move the camera hasn't answered yet.
+    private var unanswered: UUID?
+
+    /// Does nothing while a move is unanswered. Requests wait in line, so
+    /// extra moves would hold up the stop.
+    func move(_ op: PtzOp, send: @escaping Send) {
+        isMoving = true
+        guard unanswered == nil else { return }
+        let id = UUID()
+        unanswered = id
+        Task {
+            await send(op)
+            if unanswered == id { unanswered = nil }
+        }
+    }
+
+    /// Sends one stop per press, whether or not the move got through.
+    func halt(send: @escaping Send) {
+        guard isMoving else { return }
+        isMoving = false
+        // The next press must not wait for this one's move.
+        unanswered = nil
+        Task { await send(.stop) }
     }
 }
