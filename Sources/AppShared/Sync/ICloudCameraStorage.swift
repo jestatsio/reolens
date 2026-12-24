@@ -70,7 +70,7 @@ package final class ICloudCameraStorage {
     /// we never see a partial file, but doesn't wait for a file that isn't here:
     /// it asks for the download, and iCloud's report starts the next try.
     package func read() throws -> Data? {
-        try requireDownloaded()
+        try requireDownloaded(currentURL)
         let data = if let heldURL {
             try Data.saved(at: heldURL) { try Data(contentsOf: $0) }
         } else {
@@ -89,31 +89,33 @@ package final class ICloudCameraStorage {
         return data
     }
 
-    private func requireDownloaded() throws {
-        guard downloadStatus == .notDownloaded else { return }
-        try FileManager.default.startDownloadingUbiquitousItem(at: currentURL)
+    private func requireDownloaded(_ file: URL) throws {
+        guard downloadStatus(of: file) == .notDownloaded else { return }
+        try FileManager.default.startDownloadingUbiquitousItem(at: file)
         throw CocoaError(.ubiquitousFileUnavailable)
     }
 
     /// Nil outside iCloud.
-    private var downloadStatus: URLUbiquitousItemDownloadingStatus? {
-        var file = currentURL
+    private func downloadStatus(of file: URL) -> URLUbiquitousItemDownloadingStatus? {
+        var file = file
         file.removeAllCachedResourceValues()
         return try? file.promisedItemResourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
     }
 
-    /// Goes by the folder's name, so a copy that someone put in a subfolder doesn't count.
-    private var iCloudNamesTheList: Bool {
-        (metadataQuery?.results as? [NSMetadataItem] ?? []).contains {
-            let file = $0.value(forAttribute: NSMetadataItemURLKey) as? URL
-            return file?.deletingLastPathComponent().lastPathComponent == "Documents"
-        }
+    private var iCloudNamesTheList: Bool { filesInICloud.contains { $0.lastPathComponent == Self.fileName } }
+
+    /// What our search finds, here or not. Goes by the folder's name, so a
+    /// copy that someone put in a subfolder doesn't count.
+    private var filesInICloud: [URL] {
+        (metadataQuery?.results as? [NSMetadataItem] ?? [])
+            .compactMap { $0.value(forAttribute: NSMetadataItemURLKey) as? URL }
+            .filter { $0.deletingLastPathComponent().lastPathComponent == "Documents" }
     }
 
     /// Runs `body` while nobody else, iCloud included, can change the file.
     /// `read()` and `write(_:)` work inside.
     package func inOneStep(_ body: () throws -> Void) throws {
-        try requireDownloaded()  // the coordinator would wait for the download
+        try requireDownloaded(currentURL)  // the coordinator would wait for the download
         var coordError: NSError?
         var result: Result<Void, any Error> = .failure(CocoaError(.fileWriteUnknown))
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: currentURL, options: .forMerging, error: &coordError) { url in
@@ -134,26 +136,39 @@ package final class ICloudCameraStorage {
         try data.write(to: heldURL, options: .atomic)
     }
 
-    /// The versions that iCloud kept because two devices saved at the same
-    /// time. Nil when there are none, as always outside iCloud.
+    /// The lists that iCloud kept because two devices saved at the same time.
+    /// Nil when there are none, as always outside iCloud.
     package func conflict() -> CameraListPersistence.Conflict? {
-        let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: currentURL) ?? []
-        guard !versions.isEmpty else { return nil }
+        let versions = (NSFileVersion.unresolvedConflictVersionsOfItem(at: currentURL) ?? []).map { version in
+            CameraListPersistence.Conflict.Version(date: version.modificationDate) {
+                // Reading one that isn't here would wait for the download.
+                guard version.hasLocalContents else { throw CocoaError(.ubiquitousFileUnavailable) }
+                return try Data(contentsOf: version.url)
+            } markResolved: {
+                version.isResolved = true
+                // Otherwise it stays in iCloud and uses the person's storage.
+                try? version.remove()
+            }
+        }
+        // Two devices that each created the list don't get versions. iCloud
+        // renames one to "cameras 2.json" (Apple's Technical Note TN2336).
+        let renamed = filesInICloud.filter { $0.lastPathComponent.wholeMatch(of: /cameras \d+\.json/) != nil }.map { file in
+            CameraListPersistence.Conflict.Version(date: savedDate(of: file)) {
+                try self.requireDownloaded(file)
+                return try Data(contentsOf: file)
+            } markResolved: {
+                // Not coordinated: a second coordinator inside a step could wait forever.
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        guard !(versions + renamed).isEmpty else { return nil }
         return .init(
-            fileDate: NSFileVersion.currentVersionOfItem(at: currentURL)?.modificationDate,
-            isSettled: downloadStatus.map { $0 == .current } ?? true,
-            versions: versions.map { version in
-                .init(date: version.modificationDate) {
-                    // Reading one that isn't here would wait for the download.
-                    guard version.hasLocalContents else { throw CocoaError(.ubiquitousFileUnavailable) }
-                    return try Data(contentsOf: version.url)
-                } markResolved: {
-                    version.isResolved = true
-                    // Otherwise it stays in iCloud and uses the person's storage.
-                    try? version.remove()
-                }
-            })
+            fileDate: savedDate(of: currentURL),
+            isSettled: downloadStatus(of: currentURL).map { $0 == .current } ?? true,
+            versions: versions + renamed)
     }
+
+    private func savedDate(of file: URL) -> Date? { NSFileVersion.currentVersionOfItem(at: file)?.modificationDate }
 
     /// Subscribe to remote-change notifications. Handler fires on the
     /// main actor when another device pushes a change (download finished,
@@ -165,7 +180,7 @@ package final class ICloudCameraStorage {
         guard isUsingICloud, metadataQuery == nil else { return }
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
-        query.predicate = NSPredicate(format: "%K == %@", NSMetadataItemFSNameKey, Self.fileName)
+        query.predicate = NSPredicate(format: "%K LIKE %@", NSMetadataItemFSNameKey, "cameras*.json")  // see `conflict()`
         observe(query)
         query.start()
     }
