@@ -46,8 +46,7 @@ public struct BaichuanCredentials: Sendable {
 ///
 /// As of Phase 3c, `BaichuanClient` is a thin wrapper that
 /// delegates the wire-level work to an `any BcMessageTransport`.
-/// The transport — `LANTransport` for the TCP/9000 path,
-/// `RemoteTransport` for the future BcUdp-over-hole-punch path —
+/// The transport — `LANTransport` for the TCP/9000 path —
 /// owns the socket, the receive loop, the reply-slot map, the
 /// rolling message-num counter, and the negotiated cipher.
 ///

@@ -609,8 +609,7 @@ public final class CameraSession {
                     log.info("Baichuan login OK device=\(deviceName, privacy: .public)")
                     backoffSeconds = 2
                     // 0.7.0 Phase 4b — opportunistically capture
-                    // the camera UID for the future P2P remote-
-                    // access path. Only fetched when we don't
+                    // the camera UID. Only fetched when we don't
                     // already have one stored AND haven't already
                     // captured it this session; `fetchUID` returns
                     // "" on failure, which we treat as "try again
@@ -823,7 +822,7 @@ public final class CameraSession {
     public var dualLensOverride: (@MainActor (Int) -> Bool)?
 
     /// 0.7.0 Phase 4b — back-channel from the session to the
-    /// store so a freshly-fetched Reolink P2P UID can be
+    /// store so a freshly-fetched Reolink UID can be
     /// persisted to `cameras.json` without the session itself
     /// taking a hard reference to `CameraStore`. Wired in
     /// `CameraStore.session(for:)`, mirrored on the same pattern

@@ -10,8 +10,8 @@ import CoreMedia
 /// Reolens started life with a single video path: RTSP/RTP →
 /// depacketize H.264 or H.265 NALUs → `CMSampleBuffer` →
 /// `AVSampleBufferDisplayLayer`. The protocol abstracted here
-/// keeps room for a second path (e.g. Baichuan `msg_id=3` frames
-/// over the BcUdp-backed transport) that produces NALUs by
+/// keeps room for a second path (e.g. Baichuan `msg_id=3`
+/// frames) that produces NALUs by
 /// another means and feeds the same depacketize → `CMSampleBuffer`
 /// → display layer pipeline.
 ///

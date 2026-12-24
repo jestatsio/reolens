@@ -55,8 +55,8 @@ landed in `[Unreleased]` and pivoted off-LAN access to **Tailscale**
 were previously slated for 0.6.3 (TTFF perf measurement, iOS-build
 CI promotion, accessibility follow-ups, view-file decomposition)
 deferred to **0.6.4**. The 0.7.0 storyline as a "remote-connectivity"
-release no longer exists — the BcUdp / P2P infrastructure stays in
-the tree dormant, and 0.7.0's slot reopens for whatever the next
+release no longer exists — the unused BcUdp / P2P code was removed in
+0.11 and is kept under the `archive/remote-p2p` tag, and 0.7.0's slot reopens for whatever the next
 genuinely minor-bump-worthy storyline turns out to be.
 
 ---

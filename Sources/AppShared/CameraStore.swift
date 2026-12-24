@@ -85,21 +85,9 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
     /// when older Reolens builds read a newer cameras.json.
     public var homeKitEnabled: Bool = false
 
-    /// 0.7.0 Phase 4b (remote connectivity) — Reolink camera UID,
-    /// fetched on first successful LAN login via the Baichuan
-    /// `msg_id=114` exchange (see
-    /// `Sources/ReolinkBaichuan/BaichuanUID.swift`). The UID is
-    /// the only key needed to look the camera up through Reolink's
-    /// P2P discovery cluster when the LAN endpoint is unreachable
-    /// (user is away from home, on cellular, etc.). nil means
-    /// "not yet captured" — the next successful LAN session will
-    /// populate it. Forward-compatible decode-and-ignore for
-    /// older Reolens builds reading a newer cameras.json.
-    ///
-    /// The UID is **never** shown to the user. It exists to
-    /// preserve the zero-config UX contract: the user adds a
-    /// camera on LAN, Reolens silently remembers the UID, and
-    /// remote access "just works" later without any extra step.
+    /// Reolink camera UID, captured on a successful Baichuan login.
+    /// Nothing uses it since 0.11; it stays so the synced
+    /// `cameras.json` keeps its shape. Never shown to the user.
     public var uid: String? = nil
 
     /// 0.9.0 A4 — control plane the session should use to reach this camera.
@@ -158,7 +146,7 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
              tlsFingerprint,           // 0.4.1: TOFU TLS pinning
              hiddenAppBadgeChannels,   // 0.4.1: per-channel "hide app badges"
              homeKitEnabled,           // 0.6.0 Slice B2: HomeKit exposure opt-in
-             uid,                      // 0.7.0 Phase 4b: Reolink P2P identifier
+             uid,                      // 0.7.0 Phase 4b: Reolink camera UID
              controlTransport          // 0.9.0 A4: persisted control plane (skip web-API re-probe)
     }
 
@@ -845,12 +833,12 @@ public final class CameraStore {
         save()
     }
 
-    /// 0.7.0 Phase 4b — persist the Reolink P2P UID observed
+    /// 0.7.0 Phase 4b — persist the Reolink UID observed
     /// during the camera's first successful Baichuan login.
     /// Idempotent: writing the same UID is a no-op, so the
     /// CameraSession hook can call it on every login without
     /// thrashing iCloud sync. The UID is never shown to the user
-    /// — see `CameraEntry.uid` for the rationale.
+    /// — see `CameraEntry.uid`.
     public func recordUID(_ uid: String, for id: CameraEntry.ID) {
         guard !uid.isEmpty else { return }
         guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }

@@ -9,12 +9,8 @@ import Foundation
 ///
 /// Reolens started life as a strict LAN client: a single
 /// `NWConnection` over TCP/9000, owned by `BaichuanClient`,
-/// carrying Baichuan messages directly. Remote connectivity
-/// (0.7.0) introduces a second pipe — BcUdp Data packets over a
-/// hole-punched UDP socket, brokered through Reolink's discovery
-/// servers — that ferries the same `BcMessage` payloads. Both
-/// pipes need to expose the same surface so the control plane
-/// doesn't care which one it's standing on.
+/// carrying Baichuan messages directly. The protocol keeps the
+/// control plane independent of the pipe it's standing on.
 ///
 /// ## Conformance contract
 ///
