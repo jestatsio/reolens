@@ -9,6 +9,10 @@ import Foundation
 /// user-visible error text.
 public enum LogRedaction {
 
+    /// The setting behind Developer Mode. A camera's raw answers are logged
+    /// only while it's on.
+    public static let developerModeKey = "com.reolens.developerMode"
+
     /// Sanitize a URL for logging: drops userInfo, drops sensitive
     /// query items (`token`, `user`, `password`), and keeps the
     /// scheme + host + port + path so logs are still useful for

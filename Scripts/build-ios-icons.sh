@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Slice the master 1024×1024 icon into every legacy iOS app-icon size
-# the App Store Connect validator wants to see in the bundle's asset
+# Draw the icon edge to edge and slice it into every legacy iOS app-icon
+# size the App Store Connect validator wants to see in the bundle's asset
 # catalog. Idempotent — re-running just overwrites the same files.
 #
 # Why we don't rely on the "single universal 1024" workflow alone:
@@ -18,21 +18,23 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MASTER="${REPO_ROOT}/Resources/icon-master.png"
+ICON_SCRIPT="${REPO_ROOT}/Scripts/make-icon.swift"
 OUT_DIR="${REPO_ROOT}/AppiOS/Resources/Assets.xcassets/AppIcon.appiconset"
 FLATTEN_SCRIPT="${REPO_ROOT}/Scripts/flatten-png.swift"
 
-if [[ ! -f "${MASTER}" ]]; then
-    echo "Master icon missing at ${MASTER}" >&2
-    echo "Run: swift Scripts/make-icon.swift" >&2
-    exit 1
-fi
 if [[ ! -f "${FLATTEN_SCRIPT}" ]]; then
     echo "Flatten helper missing at ${FLATTEN_SCRIPT}" >&2
     exit 1
 fi
 
 mkdir -p "${OUT_DIR}"
+
+# icon-master.png has the Mac's margin and rounded corners. iOS cuts the
+# corners itself, so its icons start from a full square.
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "${WORK_DIR}"' EXIT
+MASTER="${WORK_DIR}/icon-flat.png"
+swift "${ICON_SCRIPT}" 1024 1024 flat "${MASTER}"
 
 # (output_filename, pixel_size). Covers the full "Apple-prescribed iOS
 # app icon set" — iPhone notification/settings/spotlight/app at 2x and

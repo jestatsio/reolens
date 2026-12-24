@@ -228,6 +228,20 @@ struct DigestAuthTests {
         #expect(challenge?.algorithm == "MD5")
     }
 
+    @Test("Of the kinds of protection a camera offers, the app takes auth", arguments: [
+        ("auth", "auth"), ("auth-int,auth", "auth"), ("AUTH, auth-int", "auth"), ("", nil)
+    ] as [(String, String?)])
+    func qop(offer: String, taken: String?) throws {
+        let challenge = try #require(DigestChallenge(headerValue: "Digest realm=\"r\", nonce=\"n\", qop=\"\(offer)\""))
+        #expect(challenge.qop == taken)
+        let login = DigestAuth.response(username: "u", password: "p", method: "OPTIONS", uri: "rtsp://host", challenge: challenge)
+        #expect(login.contains("qop=auth") == (taken != nil))
+    }
+
+    @Test func auth_int_alone_is_a_login_the_app_cannot_do() {
+        #expect(DigestChallenge(headerValue: "Digest realm=\"r\", nonce=\"n\", qop=\"auth-int\"") == nil)
+    }
+
     @Test func response_differs_per_method_and_uri() {
         // Regression: caching the Authorization header across requests was breaking
         // SETUP because HA2 = MD5(method:uri) varies. Two different method+uri
