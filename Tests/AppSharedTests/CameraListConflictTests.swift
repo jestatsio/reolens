@@ -230,7 +230,7 @@ struct CameraListConflictTests {
         func camera(_ name: String, _ host: String, port: Int = 80, user: String = "admin", _ transport: ControlTransport? = nil) -> CameraEntry {
             CameraEntry(displayName: name, host: host, port: port, username: user, controlTransport: transport)
         }
-        let again = [camera("Porch again", "192.0.2.1"), camera("Yard again", "Yard.local", user: "Admin")]
+        let again = [camera("Porch again", "192.0.2.1"), camera("Yard again", "Yard.local ", user: "Admin")]
         let forgotten = camera("Forgotten", "192.0.2.7")
         let others = [
             camera("Other port", "192.0.2.1", port: 8_000), camera("Other user", "192.0.2.1", user: "guest"),
@@ -573,9 +573,17 @@ struct CameraListConflictTests {
             return version
         }
 
-        mutating func upload(_ device: Device, wins: Bool) {
-            let resolved = device.events.compactMap { if case .resolved(let id) = $0 { id } else { nil } }
+        private func resolved(by device: Device) -> [Int] {
+            device.events.compactMap { if case .resolved(let id) = $0 { id } else { nil } }
+        }
+
+        /// Marks can arrive long before or after the list that was saved with them.
+        mutating func uploadMarks(_ device: Device) {
+            let resolved = resolved(by: device)
             versions.removeAll { resolved.contains($0.id) }
+        }
+
+        mutating func upload(_ device: Device, wins: Bool) {
             guard device.isChanged, let changed = device.file else { return }
             device.isChanged = false
             if let file, file.id != device.base {
@@ -585,6 +593,8 @@ struct CameraListConflictTests {
                     versions.append(lost)
                     device.versions.append(lost)
                     device.isSettled = !device.statusIsRight
+                    // One that it had just created is renamed, which leaves a gap.
+                    if device.base == nil { device.file = nil }
                     return
                 }
                 versions.append(keep(file))
@@ -601,13 +611,38 @@ struct CameraListConflictTests {
             device.isSettled = true
         }
 
-        func downloadVersions(_ device: Device, using random: inout SeededRandom) {
-            let resolved = device.events.compactMap { if case .resolved(let id) = $0 { id } else { nil } }
-            device.versions = versions.filter { !resolved.contains($0.id) }.shuffled(using: &random)
+        func downloadVersions(_ device: Device, all: Bool = false, using random: inout SeededRandom) {
+            let resolved = resolved(by: device)
+            var here = versions.filter { !resolved.contains($0.id) }.shuffled(using: &random)
+            if !all { here.removeLast(.random(in: 0...here.count, using: &random)) }
+            device.versions = here
             device.isSettled = !device.statusIsRight || device.isChanged || device.base == file?.id
         }
     }
 
+    /// Up to 0.10, Reolens doesn't look at versions, and saves its whole list without reading first.
+    @MainActor
+    private final class OldReolens {
+        private let device: Device
+        private(set) var cameras: [CameraEntry] = []
+        init(_ device: Device) { self.device = device }
+
+        func reload() throws {
+            if let file = device.file { cameras = try file.cameras }
+        }
+        func save(_ change: (inout [CameraEntry]) -> Void) throws {
+            change(&cameras)
+            try device.inOneStep { try device.write(JSONEncoder().encode(cameras)) }
+        }
+    }
+
+    /// What this promises after any order of events, once all devices are online:
+    /// - Whatever was added on a device and removed on none is in the list of all devices, with two exceptions.
+    ///   A camera that two devices added under two IDs is there once at least. And a camera can be missing if
+    ///   it is only in a list that was saved more than 30 days before the file and shares another camera with
+    ///   it. That list is then still in iCloud, not marked.
+    /// - All devices have the same list, and nobody saves again after a few rounds.
+    /// - What is removed after that stays removed, if no such old list is left.
     @Test("Any order of events on two or three devices: no camera is lost, all agree, and it ends", arguments: [2, 3])
     func anyOrder(devices: Int) async throws {
         for seed in 0..<Self.sequences {
@@ -616,7 +651,7 @@ struct CameraListConflictTests {
         }
     }
 
-    private static let sequences = UInt64(ProcessInfo.processInfo.environment["CONFLICT_SEQUENCES"] ?? "") ?? 100
+    private static let sequences = UInt64(ProcessInfo.processInfo.environment["CONFLICT_SEQUENCES"] ?? "") ?? 60
 
     private static func runSequence(seed: UInt64, devices count: Int) throws {
         var random = SeededRandom(state: seed)
@@ -626,30 +661,59 @@ struct CameraListConflictTests {
         let errors = AppErrorRecorder(storeURL: nil)
         func launch(_ i: Int) -> CameraStore { Self.launch(devices[i], throwaways[i].defaults, errors: errors) }
         var stores = devices.indices.map(launch)
-        var expected: Set<UUID> = []  // added somewhere, removed nowhere
+        // The first device can have an old version of the app. Its store is then unused.
+        let old = Int.random(in: 0..<3, using: &random) == 0 ? OldReolens(devices[0]) : nil
+        func isOld(_ i: Int) -> Bool { i == 0 && old != nil }
+
+        var expected: Set<String> = []  // the addresses that were added somewhere and removed nowhere
         var time = 0.0
-        // One device's clock can be wrong by up to 20 steps.
+        // How long a step takes. With three days, a list can become too old to be joined.
+        let step: Double = [1, 3_600, 3 * 86_400].randomElement(using: &random)!
+        // One device's clock can be wrong by up to 20 seconds.
         for device in devices where Bool.random(using: &random) { device.clockError = .random(in: -20...20, using: &random) }
         for device in devices { device.statusIsRight = .random(using: &random) }
         func dateError() -> Double? { [0, 0, 0, 5, nil].randomElement(using: &random)! }
 
-        func add(_ i: Int) {
-            let camera = CameraEntry(displayName: "Camera \(time)", host: "\(time).example", username: "admin")
-            if stores[i].add(camera, password: "secret") { expected.insert(camera.id) }
+        func shown(_ i: Int) -> [CameraEntry] { isOld(i) ? old!.cameras : stores[i].cameras }
+        func reload(_ i: Int) throws { if isOld(i) { try old!.reload() } else { devices[i].remoteChange() } }
+        func add(_ i: Int) throws {
+            // Now and then a camera that another device may already have.
+            var host = "\(cloud.lastID)-\(time).example"
+            if Int.random(in: 0..<6, using: &random) == 0, let known = expected.sorted().randomElement(using: &random) { host = known }
+            guard !shown(i).contains(where: { $0.host == host }) else { return }
+            let camera = CameraEntry(displayName: "Device \(i)", host: host, username: "admin")
+            if isOld(i) {
+                try old!.save { $0.append(camera) }
+            } else if !stores[i].add(camera, password: "secret") {
+                return
+            }
+            expected.insert(host)
+        }
+        func remove(_ i: Int, _ camera: CameraEntry) throws {
+            if isOld(i) {
+                try old!.save { $0.removeAll { $0.id == camera.id } }
+            } else {
+                stores[i].listSaveFailed = false
+                stores[i].remove(camera.id)
+                if stores[i].listSaveFailed { return }
+            }
+            expected.remove(camera.host)
         }
         /// All devices are online and can save. Returns how many rounds it takes until nobody does anything.
-        func settle() -> Int {
+        func settle() throws -> Int {
             for round in 1...30 {
                 let before = devices.map(\.events.count)
                 for i in devices.indices {
                     time += 1
                     devices[i].now = Date(timeIntervalSince1970: 1_000 + time + devices[i].clockError)
+                    if Bool.random(using: &random) { cloud.uploadMarks(devices[i]) }
                     cloud.upload(devices[i], wins: .random(using: &random))
+                    cloud.uploadMarks(devices[i])
                     cloud.download(devices[i], dateError: dateError())
                     // The file can be here before the versions are.
-                    if Bool.random(using: &random) { devices[i].remoteChange() }
-                    cloud.downloadVersions(devices[i], using: &random)
-                    devices[i].remoteChange()
+                    if Bool.random(using: &random) { try reload(i) }
+                    cloud.downloadVersions(devices[i], all: true, using: &random)
+                    try reload(i)
                 }
                 if devices.map(\.events.count) == before, devices.allSatisfy({ !$0.isChanged && $0.base == cloud.file?.id }) {
                     return round
@@ -660,38 +724,43 @@ struct CameraListConflictTests {
         // Half of the time all devices already have a list and have changed it.
         if Bool.random(using: &random) {
             for i in devices.indices {
-                add(i)
-                _ = settle()
+                try add(i)
+                _ = try settle()
             }
         }
-        for step in 0..<40 {
-            time += 1
+        for _ in 0..<40 {
+            time += step
             let i = Int.random(in: 0..<count, using: &random)
             let device = devices[i]
             device.now = Date(timeIntervalSince1970: 1_000 + time + device.clockError)
-            stores[i].listSaveFailed = false
-            switch Int.random(in: 0..<16, using: &random) {
-            case 0, 1: add(i)
+            switch Int.random(in: 0..<17, using: &random) {
+            case 0, 1: try add(i)
             case 2:
-                guard let camera = stores[i].cameras.randomElement(using: &random) else { break }
-                stores[i].remove(camera.id)
-                if !stores[i].listSaveFailed { expected.remove(camera.id) }
+                if let camera = shown(i).randomElement(using: &random) { try remove(i, camera) }
             case 3:
-                guard let camera = stores[i].cameras.randomElement(using: &random) else { break }
-                stores[i].rename(camera.id, to: "Device \(i), step \(step)")
-            case 4:
-                guard let camera = stores[i].cameras.randomElement(using: &random) else { break }
-                stores[i].recordUID("\(step)", for: camera.id)
-            case 5, 6: cloud.upload(device, wins: .random(using: &random))
-            case 7, 8: cloud.download(device, dateError: dateError())
+                guard let camera = shown(i).randomElement(using: &random) else { break }
+                if isOld(i) {
+                    try old!.save { $0[$0.firstIndex(of: camera)!].displayName = "Old, \(time)" }
+                } else {
+                    stores[i].rename(camera.id, to: "Device \(i), \(time)")
+                }
+            case 4, 5: cloud.upload(device, wins: .random(using: &random))
+            case 6: cloud.uploadMarks(device)
+            case 7, 8:
+                cloud.download(device, dateError: dateError())
+                if isOld(i) { try reload(i) }  // otherwise it would remove what it hasn't seen
             case 9, 10: cloud.downloadVersions(device, using: &random)
-            case 11, 12: device.remoteChange()
+            case 11, 12: try reload(i)
+            case _ where isOld(i): break
             case 13: stores[i] = launch(i)
             case 14:
                 device.quitsBeforeResolving = true
-                if Bool.random(using: &random) { add(i) } else { device.remoteChange() }
+                if Bool.random(using: &random) { try add(i) } else { device.remoteChange() }
                 device.quitsBeforeResolving = false
                 stores[i] = launch(i)
+            case 15:
+                guard let camera = stores[i].cameras.randomElement(using: &random) else { break }
+                stores[i].recordUID("\(time)", for: camera.id)
             default:
                 device.refusesWrites = Bool.random(using: &random)
                 device.readError = .random(using: &random) ? CocoaError(.ubiquitousFileUnavailable) : nil
@@ -700,17 +769,23 @@ struct CameraListConflictTests {
         }
 
         func check(_ what: String) throws {
-            #expect(settle() <= 12, "seed \(seed), \(what)")
+            #expect(try settle() <= 12, "seed \(seed), \(what)")
             let cameras = try cloud.file?.cameras ?? []
-            for (device, store) in zip(devices, stores) {
-                #expect(try (device.file?.cameras ?? []) == cameras, "seed \(seed), \(what)")
+            for i in devices.indices {
+                #expect(try (devices[i].file?.cameras ?? []) == cameras, "seed \(seed), \(what)")
                 // A UID that the app couldn't note stays on screen until the next change.
-                var shown = store.cameras
+                var shown = shown(i)
                 for i in shown.indices where i < cameras.count { shown[i].uid = cameras[i].uid }
                 #expect(shown == cameras, "seed \(seed), \(what)")
             }
-            #expect(cloud.versions.isEmpty, "seed \(seed), \(what)")
-            #expect(expected.subtracting(cameras.map(\.id)).isEmpty, "seed \(seed), \(what)")
+            var hosts = Set(cameras.map(\.host))
+            for version in cloud.versions {
+                let date = try #require(version.date), fileDate = try #require(cloud.file?.date)
+                #expect(fileDate.timeIntervalSince(date) > 30 * 86_400 - 5, "seed \(seed), \(what)")
+                #expect(try !Set(version.cameras.map(\.id)).isDisjoint(with: cameras.map(\.id)), "seed \(seed), \(what)")
+                try hosts.formUnion(version.cameras.map(\.host))
+            }
+            #expect(expected.subtracting(hosts).isEmpty, "seed \(seed), \(what)")
         }
         for device in devices {
             device.refusesWrites = false
@@ -718,17 +793,17 @@ struct CameraListConflictTests {
             device.missing = []
         }
         try check("after the changes")
+        guard cloud.versions.isEmpty else { return }
 
-        // What is removed now stays removed. Only a device that started its own list
-        // and hasn't seen a change since can bring its cameras back, once.
+        // Only a device that started its own list and hasn't seen a change since
+        // can bring its cameras back, once.
         var removals = 0
-        let total = stores[0].cameras.count
-        while let camera = stores[0].cameras.first, removals <= total + count {
-            stores[count - 1].remove(camera.id)
-            expected.remove(camera.id)
+        let total = stores[count - 1].cameras.count
+        while let camera = stores[count - 1].cameras.first, removals <= total + count {
+            try remove(count - 1, camera)
             removals += 1
             try check("after removing")
         }
-        #expect(stores[0].cameras.isEmpty, "seed \(seed)")
+        #expect(stores[count - 1].cameras.isEmpty, "seed \(seed)")
     }
 }

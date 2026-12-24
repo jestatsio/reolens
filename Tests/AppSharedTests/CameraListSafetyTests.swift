@@ -679,7 +679,7 @@ struct CameraListSafetyTests {
     private final class Folder {
         let url = FileManager.default.temporaryDirectory.appending(path: "list-\(UUID().uuidString)/Documents")
         var file: URL { url.appending(path: "cameras.json") }
-        private let start = Date.now.addingTimeInterval(-100)
+        private let start = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded() - 100)
 
         init() throws {
             try FileManager.default.createDirectory(at: url.appending(path: "Old/Documents"), withIntermediateDirectories: true)
@@ -822,6 +822,25 @@ struct CameraListSafetyTests {
         #expect(throws: CocoaError.self) { try storage.read() }
         NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)
         #expect(changes == 2)
+    }
+
+    @Test("The dates of the lists are those on disk, also right after a change")
+    func freshDates() throws {
+        let folder = try Folder()
+        try folder.save([porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard], as: "cameras 2.json", date: 20)
+        let storage = ICloudCameraStorage(file: folder.file)
+        let search = Search()
+        search.names = [second]
+        storage.observe(search)
+        func dates() throws -> [Date?] {
+            let conflict = try #require(storage.conflict())
+            return [conflict.fileDate] + conflict.versions.map(\.date)
+        }
+        let before = try dates()
+        try folder.save([porch], as: "cameras.json", date: 11)
+        try folder.save([yard], as: "cameras 2.json", date: 21)
+        #expect(try dates() == before.map { $0?.addingTimeInterval(1) })
     }
 
     @Test("iCloud's search also finds the lists it renamed")
