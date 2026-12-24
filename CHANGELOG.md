@@ -16,11 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
 
-### Fixed
-
-- **A camera stops when you let go.** If Reolens had to log in first, the
-  stop could reach the camera before the move, and it kept turning.
-
 ### Removed
 
 - **The HomeKit switch.** It never added a camera to the Home app.
