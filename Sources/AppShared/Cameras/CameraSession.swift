@@ -820,9 +820,10 @@ public final class CameraSession {
     }
 
     /// The address of a recording that the person asked for. Logs in if it must,
-    /// so background work uses `currentToken` instead.
+    /// so background work uses `currentToken` instead. The player asks for more of
+    /// a long recording while it plays, so the login has to last for a while.
     public func recordingURL(source: String) async throws -> URL {
-        let token = try await client.login().name
+        let token = try await client.login(lasting: 30 * 60).name
         return streamURLs.recordingDownload(source: source, token: token)
     }
 

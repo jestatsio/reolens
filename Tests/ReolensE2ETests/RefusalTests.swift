@@ -122,6 +122,30 @@ extension EndToEndTests {
             await expectRequests(["Login"])
         }
 
+        // MARK: - A login that has to last
+
+        /// The camera's lease, its age, and whether half an hour needs a new login.
+        @Test("A login with too little time left is replaced by one that lasts", arguments: [
+            (3600, 0, false), (3600, 1700, false), (3600, 1900, true),
+            (600, 0, false), (600, 200, false), (600, 400, true),
+        ] as [(TimeInterval, TimeInterval, Bool)])
+        func lastingLogin(lease: TimeInterval, age: TimeInterval, isReplaced: Bool) async throws {
+            await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -age), leaseTime: lease))
+            #expect(try await client.login(lasting: 1800).name == (isReplaced ? "tok-1" : "old"))
+            // The old one isn't logged out.
+            await expectRequests(isReplaced ? ["Login"] : [])
+            #expect(await client.currentToken?.name == (isReplaced ? "tok-1" : "old"))
+        }
+
+        @Test("Without a new login, the one that still works has to do")
+        func lastingLoginRefused() async throws {
+            await client.setToken(Token(name: "old", issuedAt: Date(timeIntervalSinceNow: -3000), leaseTime: 3600))
+            await camera.answer("Login", with: .refused("Login", -105, "too many logins"))
+            #expect(try await client.login(lasting: 1800).name == "old")
+            #expect(await client.currentToken?.name == "old")
+            await expectRequests(["Login"])
+        }
+
         // MARK: - A refused password, in the client
 
         @Test("These stop the logins at once", arguments: [

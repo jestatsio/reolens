@@ -15,10 +15,14 @@ struct MiddleOfARecordingTests {
     private nonisolated static let shortClip = DemoFootageTests.folder.appending(path: "demo-front-door.mp4")
 
     /// The 12-second clip 50 times in a row, 59 MB.
-    private static let tenMinutes = Task {
+    private static let tenMinutes = Task { try await tenMinutes(hasSound: true) }
+    private static let tenSilentMinutes = Task { try await tenMinutes(hasSound: false) }
+
+    private static func tenMinutes(hasSound: Bool) async throws -> Data {
         let asset = AVURLAsset(url: shortClip), clips = AVMutableComposition()
         let length = try await asset.load(.duration)
         for _ in 0..<50 { try await clips.insertTimeRange(.init(start: .zero, duration: length), of: asset, at: clips.duration) }
+        if !hasSound { for track in clips.tracks(withMediaType: .audio) { clips.removeTrack(track) } }
         let file = FileManager.default.temporaryDirectory.appending(path: "ten-minutes-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: file) }
         try await #require(AVAssetExportSession(asset: clips, presetName: AVAssetExportPresetPassthrough)).export(to: file, as: .mp4)
@@ -115,9 +119,9 @@ struct MiddleOfARecordingTests {
     }
 
     /// The player itself reports nothing. It waits, and may ask again twice a second.
-    @Test("a recording that stops loading ends in an error, not in endless waiting", arguments: ["login ran out", "camera gone"])
-    func stopsLoading(why: String) async throws {
-        let clip = try await Self.tenMinutes.value, middle = middle(of: clip)
+    @Test("a recording that stops loading ends in an error, not in endless waiting", arguments: ["login ran out", "camera gone"], [true, false])
+    func stopsLoading(why: String, hasSound: Bool) async throws {
+        let clip = try await (hasSound ? Self.tenMinutes : Self.tenSilentMinutes).value, middle = middle(of: clip)
         let (camera, _) = try serve(clip) { middle.contains($0) ? Data(#"[{"cmd":"Download","code":1}]"#.utf8) : nil }
         defer { camera.listener.cancel() }
         let engine = RecordingPlaybackEngine(recording: recording(try #require(await camera.start())))
@@ -133,6 +137,24 @@ struct MiddleOfARecordingTests {
         // One lost piece alone isn't the end, because the player may get it the next time.
         #expect(elapsed > .seconds(1.5))
         while await loader.scratchURL != nil { try await Task.sleep(for: .milliseconds(1)) }
+        engine.stop()
+    }
+
+    @Test("one lost request while it waits paused doesn't keep the recording from playing")
+    func lostRequest() async throws {
+        let clip = try await Self.tenMinutes.value, middle = middle(of: clip), lost = OSAllocatedUnfairLock(initialState: 0)
+        let (camera, _) = try serve(clip) { start in
+            guard middle.contains(start), lost.withLock({ $0 += 1; return $0 }) == 1 else { return nil }
+            return Data(#"[{"cmd":"Download","code":1}]"#.utf8)
+        }
+        defer { camera.listener.cancel() }
+        let engine = RecordingPlaybackEngine(recording: recording(try #require(await camera.start())), startsAt: 300, playsAtOnce: false, keepsClip: false)
+        let player = try start(engine)
+        while engine.status == .loading { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(lost.withLock { $0 } > 1)
+        player.play()
+        while engine.status == .ready, player.currentTime().seconds < 301 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(engine.status == .ready)
         engine.stop()
     }
 
@@ -247,6 +269,20 @@ struct MiddleOfARecordingTests {
         await engine.cancelAll()
         #expect(!FileManager.default.fileExists(atPath: scratch.path))
         #expect(try Data(contentsOf: stored) == clip)
+    }
+
+    @Test("a shorter clip that was stored meanwhile ends the request")
+    func storedShorter() async throws {
+        let clip = LoopbackCamera.clip, id = UUID(), (camera, asked) = try serve(clip)
+        defer { camera.listener.cancel() }
+        let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "a.mp4")])
+        let engine = StreamingEngine(upstreamURL: url, camera: id)
+        let size = try await engine.awaitTotalSize()
+        try clip.prefix(1000).write(to: storedClip(url, camera: id))
+        await engine.useStoredClip()
+        await #expect(throws: MissingPiece.self) { try await engine.bytes(in: 0..<size) }
+        #expect(asked.withLock(\.count) == 1)
+        await engine.cancelAll()
     }
 
     @Test("closing stops the first request, and nothing is loaded or written afterwards")

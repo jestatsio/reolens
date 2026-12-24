@@ -108,6 +108,8 @@ public actor CGIClient {
     }
 
     public var currentToken: Token? { token }
+    /// For tests: a login of any age.
+    func setToken(_ token: Token) { self.token = token }
 
     public func login() async throws -> Token {
         if let token, !token.isExpiring() {
@@ -115,6 +117,25 @@ public actor CGIClient {
         }
         // One that ran out is no login, and `currentToken` must not say so.
         token = nil
+        return try await newLogin()
+    }
+
+    /// A login that lasts at least `duration`, for an address that is used that
+    /// long, such as a recording's. If the camera gives shorter ones, half of
+    /// theirs is enough. The one before stays open on the camera until it runs
+    /// out, because others may still use it. If there is no new one, it has to do.
+    public func login(lasting duration: TimeInterval) async throws -> Token {
+        let current = try await login()
+        guard current.isExpiring(within: min(duration, current.leaseTime / 2)) else { return current }
+        do {
+            return try await newLogin()
+        } catch {
+            try Task.checkCancellation()
+            return current
+        }
+    }
+
+    private func newLogin() async throws -> Token {
         if let loginRefusal { throw loginRefusal }
         if let existing = loginTask {
             return try await existing.value

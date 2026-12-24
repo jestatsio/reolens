@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The HomeKit switch.** It never added a camera to the Home app.
 
+### Fixed
+
+- **Long recordings start after about a second.** Reolens used to load the
+  whole clip first and could give up on a slow connection.
+- **A recording that stops loading says so** instead of waiting forever.
+
 ## [0.10.5] — 2026-12-24
 
 Three fixes for the Mac app. iPhone and iPad work as in 0.10.4.

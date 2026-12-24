@@ -385,7 +385,18 @@ public actor StreamingEngine {
         try await ensureScratch()
         // Again and again, because a camera can send less than was asked for.
         while let missing = missingRanges(within: range).first {
-            _ = try await fetch(range: missing, isProbe: false)
+            // The clip that was stored meanwhile is shorter.
+            if isComplete { throw MissingPiece() }
+            let failedBefore = hasFailed
+            do {
+                _ = try await fetch(range: missing, isProbe: false)
+            } catch {
+                if failedBefore || isClosed { throw error }
+                // One lost request isn't the end: a paused player never asks again.
+                try await Task.sleep(for: .milliseconds(300))
+                if isClosed { throw CancellationError() }
+                if !isComplete { _ = try await fetch(range: missing, isProbe: false) }
+            }
         }
         return try readScratch(range: range)
     }
