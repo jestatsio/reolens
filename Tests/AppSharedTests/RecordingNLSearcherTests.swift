@@ -141,7 +141,9 @@ struct RecordingNLSearcherTests {
         ("anything yesterday", [], nil, "yesterday"),
         ("recordings from this weekend", [], nil, "this weekend"),
         ("what happened last week", [], nil, "last week"),
-        ("carport today", [], nil, "today")
+        ("carport today", [], nil, "today"),
+        ("doorbells yesterday", [.visitor], nil, "yesterday"),
+        ("persons today", [.person], nil, "today")
     ] as [(String, Set<DetectionType>, String?, String)])
     func wholePhrase(phrase: String, types: Set<DetectionType>, camera: String?, dates: String) throws {
         let cameras = ["Driveway", "Front Door", "Backyard"].map {

@@ -55,6 +55,7 @@ public struct RecordingNLSearcher: Sendable {
     private static let tagKeywords: [String: DetectionType] = [
         "people": .person,
         "person": .person,
+        "persons": .person,
         "human": .person,
         "humans": .person,
         "kid": .person,
@@ -64,6 +65,7 @@ public struct RecordingNLSearcher: Sendable {
         "visitors": .visitor,
         "visitor": .visitor,
         "doorbell": .visitor,
+        "doorbells": .visitor,
         "packages": .packageDelivery,
         "package": .packageDelivery,
         "parcels": .packageDelivery,

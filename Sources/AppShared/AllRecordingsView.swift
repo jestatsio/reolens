@@ -820,7 +820,7 @@ public struct AllRecordingsView: View {
         HStack(spacing: 6) {
             Image(systemName: "shield.lefthalf.filled")
                 .foregroundStyle(.secondary)
-            Text("Matches keywords, dates and camera names on this device. Recordings never leave the device.")
+            Text("Matches keywords, dates and camera or hub names on this device. Recordings never leave the device.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
