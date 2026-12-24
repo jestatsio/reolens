@@ -23,12 +23,17 @@ public final class HubHeartbeatWriter {
 
     private let publisher = CloudKitHubStatusPublisher()
     private var timer: Task<Void, Never>?
+    /// This Mac's cameras, whose old alerts it deletes. None until `start`.
+    private var cameras: @MainActor () -> Set<UUID> = { [] }
     private let log = Logger(subsystem: "com.reolens.Reolens", category: "HubStatus")
 
     private init() {}
 
     /// Begin periodic heartbeats: an immediate beat, then every interval.
-    public func start() {
+    /// `cameras` is asked for this Mac's cameras after each one, to delete
+    /// their old alerts (`AlertCleanup`).
+    public func start(cameras: @escaping @MainActor () -> Set<UUID>) {
+        self.cameras = cameras
         beatNow()
         timer?.cancel()
         timer = Task { [weak self] in
@@ -55,7 +60,10 @@ public final class HubHeartbeatWriter {
     /// a Hub that just woke refreshes its timestamp promptly.
     public func beatNow() {
         let status = makeStatus(publisherEnabled: MotionEventRelaySettings.publisherEnabled)
-        Task { await publisher.write(status) }
+        Task {
+            guard let serverTime = await publisher.write(status) else { return }
+            await AlertCleanup.runIfDue(cameras: cameras(), serverTime: serverTime)
+        }
     }
 
     private func makeStatus(publisherEnabled: Bool) -> HubStatus {

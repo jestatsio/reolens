@@ -61,7 +61,7 @@ final class HubController {
         Task { await engine.start() }
         // Begin the CloudKit heartbeat so the user's other devices can
         // tell this Hub is alive (drives the "Hub offline" banner).
-        HubHeartbeatWriter.shared.start()
+        HubHeartbeatWriter.shared.start { [weak store] in Set(store?.cameras.map(\.id) ?? []) }
     }
 
     func stopEngine() {

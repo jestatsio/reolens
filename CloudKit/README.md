@@ -46,6 +46,10 @@ So the committed snapshot lands the first time a maintainer runs
   it to Production before a TestFlight build can write it: Production refuses
   a whole record with a field it doesn't know, so until then an alert with
   a description goes out on a second try, without it.
+- **Index:** `timestamp` → **Queryable** and **Sortable** (alerts are asked
+  for by time).
+- The always-on Mac deletes these records 30 days after the alert (0.11):
+  [`AlertCleanup.swift`](../Sources/AppShared/Alerts/AlertCleanup.swift).
 
 ### `HubStatus` — Hub-offline heartbeat (0.7.0)
 Record name = the Hub's stable `hubDeviceID`. Code:
@@ -128,7 +132,9 @@ the live Dev schema and the committed file.
 
 - CloudKit Console → **Production**: all three types present;
   `CameraCredential.password` shows the encrypted indicator; `HubStatus`
-  and `CameraCredential` each have a Queryable `recordName` index.
+  and `CameraCredential` each have a Queryable `recordName` index;
+  `MotionEvent.timestamp` is Queryable and Sortable, or old alerts are
+  never deleted.
 - On a release-signed build: the "Hub offline" banner resolves (not
   stuck), and the Apple TV streams. A missing Production type shows up as
   a red row in the in-app relay diagnostics (same signal as the

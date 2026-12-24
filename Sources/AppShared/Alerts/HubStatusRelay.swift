@@ -146,19 +146,20 @@ public actor CloudKitHubStatusPublisher {
         self.containerID = containerID
     }
 
-    public func write(_ status: HubStatus) async {
+    /// iCloud's own date of the saved heartbeat, or nil if it wasn't saved.
+    public func write(_ status: HubStatus) async -> Date? {
         guard CloudKitAvailability.canUseCloudKit(containerID: containerID) else {
             log.info("CloudKit unavailable on this binary; skipping hub heartbeat")
-            return
+            return nil
         }
         let enrolledHash: String?
         switch CloudKitAccountIdentityGuard.decide() {
         case .accountChanged:
             log.error("Skipping hub heartbeat: iCloud account identity changed")
-            return
+            return nil
         case .unavailable:
             log.info("Skipping hub heartbeat: no iCloud identity token")
-            return
+            return nil
         case .allow:
             enrolledHash = nil
         case .enrollAndAllow(let hash):
@@ -167,7 +168,7 @@ public actor CloudKitHubStatusPublisher {
 
         let db = CKContainer(identifier: containerID).privateCloudDatabase
         do {
-            try await Self.saveHeartbeat(status) { record in
+            let savedAt = try await Self.saveHeartbeat(status) { record in
                 // `.allKeys` upserts the stable-ID record, overwriting the
                 // previous heartbeat regardless of its change tag.
                 let (saved, _) = try await db.modifyRecords(
@@ -177,32 +178,34 @@ public actor CloudKitHubStatusPublisher {
                     atomically: true
                 )
                 // A refused record is a result here, not a thrown error.
-                _ = try saved[record.recordID]?.get()
+                return try saved[record.recordID]?.get().modificationDate
             } refused: { [log] error in
                 log.warning("Hub heartbeat refused, trying without canDescribe (error \((error as NSError).code))")
             }
             if let enrolledHash { CloudKitAccountIdentityGuard.enroll(hash: enrolledHash) }
             log.debug("Hub heartbeat written (publisherEnabled=\(status.relayPublisherEnabled, privacy: .public))")
+            return savedAt
         } catch {
             log.warning("Hub heartbeat write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            return nil
         }
     }
 
     /// A field iCloud doesn't know must not make this Mac look offline: a
     /// refused heartbeat is saved once more without `canDescribe`. `refused`
-    /// gets the first error before that.
+    /// gets the first error before that. Returns iCloud's date from the save that worked.
     static func saveHeartbeat(
         _ status: HubStatus,
-        save: (CKRecord) async throws -> Void,
+        save: (CKRecord) async throws -> Date?,
         refused: (any Error) -> Void
-    ) async throws {
+    ) async throws -> Date? {
         do {
-            try await save(status.toRecord())
+            return try await save(status.toRecord())
         } catch {
             guard !Task.isCancelled else { throw error }
             refused(error)
             // A new record: this one would list the field as changed even when cleared.
-            try await save(status.toRecord(withCanDescribe: false))
+            return try await save(status.toRecord(withCanDescribe: false))
         }
     }
 }
