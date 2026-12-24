@@ -20,6 +20,10 @@
 set -euo pipefail
 
 MODE="${1:-archive}"
+case "${MODE}" in
+    archive|upload) ;;
+    *) echo "usage: $0 [archive|upload]" >&2; exit 2 ;;
+esac
 SCHEME="ReolensiOS"
 PROJECT_DIR="AppiOS"
 PROJECT="${PROJECT_DIR}/ReolensiOS.xcodeproj"
@@ -118,11 +122,12 @@ fi
 # from Xcode's GUI — same authentication path works on dev laptops and
 # CI runners. The .p8 key file is consumed by:
 #   - `xcodebuild -authenticationKey*` for cert/profile fetch
-#   - `xcrun altool --apiKeyPath` for the upload step
+#   - `xcrun altool` for the upload step
 AC_AUTH_FLAGS=()
 AC_KEY_TMPDIR=""
 if [[ -n "${AC_API_KEY_P8_BASE64:-}" ]]; then
     AC_KEY_TMPDIR=$(mktemp -d)
+    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
     # `export` so the preflight python subprocess inherits it. Same
     # rationale for AC_API_KEY_ID / AC_API_ISSUER_ID below.
     export AC_API_KEY_P8_PATH="${AC_KEY_TMPDIR}/AuthKey_${AC_API_KEY_ID}.p8"
@@ -138,7 +143,6 @@ if [[ -n "${AC_API_KEY_P8_BASE64:-}" ]]; then
     else
         printf '%s' "${AC_API_KEY_P8_BASE64}" | base64 -D > "${AC_API_KEY_P8_PATH}"
     fi
-    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
 fi
 # Propagate to child processes regardless of how AC_API_KEY_P8_PATH was
 # provided (env vs derived from AC_API_KEY_P8_BASE64 above).
@@ -503,22 +507,13 @@ if [[ -z "${AC_API_KEY_ID:-}" || -z "${AC_API_ISSUER_ID:-}" || -z "${AC_API_KEY_
     exit 1
 fi
 
-# `xcrun altool` in current Xcode ignores `--apiKeyPath` and only
-# looks for the .p8 in fixed locations:
-#   ~/work/$REPO/$REPO/private_keys     (CI workdir)
-#   ~/private_keys
-#   ~/.private_keys
-#   ~/.appstoreconnect/private_keys
-# The flag still parses without erroring, but altool errors with -43
-# "could not be found in any of these locations" if the file isn't
-# at one of those exact paths. Stage the key into the canonical
-# ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8 location.
-ALTOOL_KEY_DIR="${HOME}/.appstoreconnect/private_keys"
-mkdir -p "${ALTOOL_KEY_DIR}"
-ALTOOL_KEY_PATH="${ALTOOL_KEY_DIR}/AuthKey_${AC_API_KEY_ID}.p8"
-cp "${AC_API_KEY_P8_PATH}" "${ALTOOL_KEY_PATH}"
-chmod 600 "${ALTOOL_KEY_PATH}"
-trap 'rm -f "${ALTOOL_KEY_PATH}"; rm -rf "${AC_KEY_TMPDIR}"' EXIT
+# `xcrun altool` ignores --apiKeyPath: it loads AuthKey_<id>.p8 by name. Give
+# it a copy in a folder of our own, so the owner's ~/.appstoreconnect is never
+# written to or cleared.
+ALTOOL_KEY_DIR="$(mktemp -d)"
+trap 'rm -rf "${ALTOOL_KEY_DIR}" "${AC_KEY_TMPDIR}"' EXIT
+cp "${AC_API_KEY_P8_PATH}" "${ALTOOL_KEY_DIR}/AuthKey_${AC_API_KEY_ID}.p8"
+export API_PRIVATE_KEYS_DIR="${ALTOOL_KEY_DIR}"
 
 echo "==> Uploading to App Store Connect (TestFlight)"
 set +e

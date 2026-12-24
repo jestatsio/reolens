@@ -28,6 +28,10 @@
 set -euo pipefail
 
 MODE="${1:-archive}"
+case "${MODE}" in
+    archive|upload) ;;
+    *) echo "usage: $0 [archive|upload]" >&2; exit 2 ;;
+esac
 SCHEME="ReolensMac"
 PROJECT_DIR="AppiOS"
 PROJECT="${PROJECT_DIR}/ReolensiOS.xcodeproj"
@@ -55,6 +59,7 @@ AC_AUTH_FLAGS=()
 AC_KEY_TMPDIR=""
 if [[ -z "${AC_API_KEY_P8_PATH:-}" && -n "${AC_API_KEY_P8_BASE64:-}" && -n "${AC_API_KEY_ID:-}" ]]; then
     AC_KEY_TMPDIR=$(mktemp -d)
+    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
     export AC_API_KEY_P8_PATH="${AC_KEY_TMPDIR}/AuthKey_${AC_API_KEY_ID}.p8"
     # Accept either raw PEM (begins with -----BEGIN) or base64; auto-detect.
     if printf '%s' "${AC_API_KEY_P8_BASE64}" | head -n 1 | grep -q '^-----BEGIN'; then
@@ -62,7 +67,6 @@ if [[ -z "${AC_API_KEY_P8_PATH:-}" && -n "${AC_API_KEY_P8_BASE64:-}" && -n "${AC
     else
         printf '%s' "${AC_API_KEY_P8_BASE64}" | base64 -D > "${AC_API_KEY_P8_PATH}"
     fi
-    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
 fi
 [[ -n "${AC_API_KEY_ID:-}" ]] && export AC_API_KEY_ID
 [[ -n "${AC_API_ISSUER_ID:-}" ]] && export AC_API_ISSUER_ID
@@ -299,13 +303,13 @@ if [[ -z "${AC_API_KEY_ID:-}" || -z "${AC_API_ISSUER_ID:-}" || -z "${AC_API_KEY_
     exit 1
 fi
 
-# `xcrun altool` ignores --apiKeyPath; stage the key where it looks.
-ALTOOL_KEY_DIR="${HOME}/.appstoreconnect/private_keys"
-mkdir -p "${ALTOOL_KEY_DIR}"
-ALTOOL_KEY_PATH="${ALTOOL_KEY_DIR}/AuthKey_${AC_API_KEY_ID}.p8"
-cp "${AC_API_KEY_P8_PATH}" "${ALTOOL_KEY_PATH}"
-chmod 600 "${ALTOOL_KEY_PATH}"
-trap 'rm -f "${ALTOOL_KEY_PATH}"; rm -rf "${AC_KEY_TMPDIR}"' EXIT
+# `xcrun altool` ignores --apiKeyPath: it loads AuthKey_<id>.p8 by name. Give
+# it a copy in a folder of our own, so the owner's ~/.appstoreconnect is never
+# written to or cleared.
+ALTOOL_KEY_DIR="$(mktemp -d)"
+trap 'rm -rf "${ALTOOL_KEY_DIR}" "${AC_KEY_TMPDIR}"' EXIT
+cp "${AC_API_KEY_P8_PATH}" "${ALTOOL_KEY_DIR}/AuthKey_${AC_API_KEY_ID}.p8"
+export API_PRIVATE_KEYS_DIR="${ALTOOL_KEY_DIR}"
 
 echo "==> Uploading to App Store Connect (TestFlight)"
 set +e

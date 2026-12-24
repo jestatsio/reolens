@@ -13,7 +13,7 @@ Workaround: drop to manual signing and pre-create the right profile via
 the API. This script does the API dance — idempotent, safe to run on
 every build.
 
-Two flavors covered, selected by env `PLATFORM`:
+Flavors are selected by env `PLATFORM` (see FLAVORS); for example:
 
   PLATFORM=IOS  (default)
     - profile type:    IOS_APP_STORE
@@ -27,7 +27,13 @@ Two flavors covered, selected by env `PLATFORM`:
     - bundle id:       MAC_BUNDLE_ID  (e.g. com.reolens.Reolens)
     - profile name:    PROFILE_NAME   (e.g. "Reolens macOS Developer ID")
 
-Common env (both flavors):
+  PLATFORM=TVOS
+    - profile type:    TVOS_APP_STORE
+    - cert type:       DISTRIBUTION  (Apple Distribution)
+    - bundle id:       TVOS_BUNDLE_ID  (com.reolens.Reolens, shared with iOS)
+    - profile name:    PROFILE_NAME   (e.g. "Reolens tvOS App Store")
+
+Common env (all flavors):
   AC_API_KEY_ID         — ASC API key id (10-char)
   AC_API_ISSUER_ID      — issuer UUID
   AC_API_KEY_P8_PATH    — path to the .p8 private key on disk
@@ -140,6 +146,14 @@ FLAVORS: dict[str, Flavor] = {
         bundle_env_var="MAC_WIDGETS_BUNDLE_ID",
         bundle_platform="MAC_OS",
         default_profile_name="Reolens Mac Widgets App Store",
+    ),
+    "TVOS": Flavor(
+        platform_label="tvOS App Store",
+        profile_type="TVOS_APP_STORE",
+        cert_type="DISTRIBUTION",
+        bundle_env_var="TVOS_BUNDLE_ID",
+        bundle_platform="IOS",
+        default_profile_name="Reolens tvOS App Store",
     ),
 }
 

@@ -17,6 +17,35 @@ once:
 - **iOS / iPadOS:** [`IOS_RELEASE.md`](IOS_RELEASE.md)
 - **macOS:** [`MAC_RELEASE.md`](MAC_RELEASE.md)
 
+**Apple TV** shares the app record, bundle id, API key and Apple Distribution
+cert. Do these once, by hand, before the first tag that uploads it:
+
+1. In App Store Connect > Reolens, add the **tvOS** platform (the API key
+   can't). Missed: the Apple TV upload may fail.
+2. In developer.apple.com > Identifiers > `com.reolens.Reolens`, confirm that
+   iCloud is on with container `iCloud.com.reolens.Reolens`. Missed: the Apple
+   TV archive fails to sign. If you had to change anything there, Apple marks
+   the App ID's profiles invalid, the iPhone and Mac ones too. Delete the old
+   Reolens profiles before the next tag: `Scripts/asc_list_profiles.py` lists
+   them, and `--delete <profile-id>` removes one. It needs the first four lines
+   of the block below.
+
+Then check signing on your Mac. It needs the **Apple Distribution** identity in
+your login keychain, and `pyjwt` and `cryptography` for `python3`. A virtual
+environment, as in the release job, keeps them out of the system's Python:
+
+```sh
+python3 -m venv /tmp/ascvenv && source /tmp/ascvenv/bin/activate
+pip install pyjwt cryptography
+export AC_API_KEY_ID="<key ID>" AC_API_ISSUER_ID="<issuer ID>"
+export AC_API_KEY_P8_PATH="/path/to/AuthKey_<ID>.p8"
+./Scripts/build-tvos.sh archive
+codesign -d --entitlements - build-tvos/ReolensTVOS.xcarchive/Products/Applications/Reolens.app
+```
+
+The first run creates the tvOS profile. In the `codesign` output, look for
+`CloudKit` and the container name.
+
 GitHub secrets the release workflow needs (all already configured):
 
 | Secret / var | Used for |
@@ -84,15 +113,18 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The tag fires [`.github/workflows/release.yml`](../.github/workflows/release.yml),
-four jobs:
+five jobs:
 
 1. **`mac-testflight`** — archives `ReolensMac`, exports a signed `.pkg`,
    uploads via `xcrun altool --type macos`.
 2. **`ios-testflight`** — archives `ReolensiOS`, exports a signed `.ipa`,
    uploads to TestFlight.
-3. **`cli`** (0.10.0) — builds the Apple silicon `reolens-cli` tarball via
+3. **`tvos-testflight`** — the same for `ReolensTVOS` (Apple TV). Nothing
+   waits for it: if it fails, iPhone, Mac and the GitHub Release still ship.
+4. **`cli`** (0.10.0) — builds the Apple silicon `reolens-cli` tarball via
    `Scripts/build-cli.sh` (ad-hoc signed until a Developer ID cert exists).
-4. **`github-release`** — after all three succeed, publishes the GitHub
+5. **`github-release`** — after `mac-testflight`, `ios-testflight` and `cli`
+   succeed, publishes the GitHub
    Release for the tag with the CLI tarball attached (the apps themselves
    live on the App Store).
 
@@ -100,6 +132,14 @@ four jobs:
 
 - [ ] Both builds process on App Store Connect (~10–30 min), then appear in
   **TestFlight** under the one app (iOS + macOS sections).
+- [ ] Check the `tvos-testflight` job too; a GitHub Release doesn't mean it
+  passed. A green job only means the upload worked: the build must also appear
+  under **tvOS** in TestFlight.
+- [ ] Answer the encryption (export compliance) question for each new build,
+  the Apple TV one too: no app sets `ITSAppUsesNonExemptEncryption`.
+- [ ] Check that no TestFlight group with automatic distribution gets the Apple
+  TV build. Don't invite testers to the Apple TV build until iPhone and Mac can
+  share cameras with it: until then it finds none.
 - [ ] Invite testers if needed (internal = instant; external = one-time Beta
   App Review on the first build).
 - [ ] When ready for the public App Store, submit the build for review from the
@@ -126,6 +166,7 @@ There's no DMG/appcast to yank anymore — rollback is App-Store-shaped:
 - Version gate: [`Scripts/check-versions.sh`](../Scripts/check-versions.sh)
 - CI: [`.github/workflows/release.yml`](../.github/workflows/release.yml)
 - Platform setup: [`IOS_RELEASE.md`](IOS_RELEASE.md), [`MAC_RELEASE.md`](MAC_RELEASE.md)
+- Apple TV build and upload: [`Scripts/build-tvos.sh`](../Scripts/build-tvos.sh)
 
 ---
 

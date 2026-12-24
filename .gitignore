@@ -50,9 +50,10 @@ docs/screenshots/raw/
 # projects are usually treated.
 AppiOS/ReolensiOS.xcodeproj/
 
-# iOS build artifacts — archives, exported IPAs, etc. Produced by
-# Scripts/build-ios.sh.
+# iOS and Apple TV build artifacts — archives, exported IPAs, etc. Produced by
+# Scripts/build-ios.sh and Scripts/build-tvos.sh.
 build-ios/
+build-tvos/
 
 # Python bytecode from Scripts/*.py helpers + web-research cache.
 __pycache__/
