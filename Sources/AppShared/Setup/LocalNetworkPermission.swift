@@ -99,7 +99,7 @@ public enum LocalNetworkPermission {
             //     resuming it. This may cause tasks waiting on it to
             //     remain suspended forever.
             //
-            // …and indirectly broke iOS discovery — `scanWithPermissionGate`
+            // …and indirectly broke iOS discovery — the scan
             // awaited the gate and never returned, so the actual scan
             // never started.
             //

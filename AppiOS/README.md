@@ -136,8 +136,8 @@ that stay platform-specific are called out below.
 - ✅ Shortcuts / Siri — `OpenCameraIntent` works from the system
   prompt and inside Shortcuts apps.
 - ✅ Local-network discovery on add-camera (iOS 0.4.1).
-  CameraDiscovery's Bonjour + HTTP /24 sweep is now wired into
-  `AddCameraView` so users don't have to type the IP.
+  `CameraDiscovery` looks through the local /24 and asks each camera for its
+  name (UDP 2000, answered on port 3000), so nobody has to type an address.
 - ✅ TOFU TLS pinning for HTTPS cameras with self-signed certs
   (0.4.1, all platforms).
 - ✅ Notification tap → exact clip routing (0.4.1). Tapping a

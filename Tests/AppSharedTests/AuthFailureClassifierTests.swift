@@ -43,6 +43,7 @@ struct AuthFailureClassifierTests {
     @Test("A login answer without a reason, and network errors, are tried again")
     func otherErrors() {
         #expect(!CameraSession.isAuthFailure(ReolinkClientError.loginFailed(nil)))
+        #expect(ConnectFailureMessage.classify(ReolinkClientError.loginFailed(nil)) == .unreadable)
         #expect(!CameraSession.isAuthFailure(URLError(.timedOut)))
     }
 
