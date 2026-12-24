@@ -155,42 +155,97 @@ struct LiveVideoPlayerTests {
 
         camera.release()
         try await until { player.currentSnapshot() != nil && screen.hasPicture }
-        camera.drop()
-        _ = try await failure(of: player)
+        player.stop()
         #expect(player.currentSnapshot() == nil)
         try await until { !screen.hasPicture }
     }
 
+    /// The camera refuses twice more while it starts. The second address would
+    /// answer, but this camera has shown that it knows the first.
     @Test(
-        "A camera that has played gets time to come back",
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture")
+        "A camera that has played gets time to come back, at the address that worked",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture"),
+        arguments: [["1"], ["1", "2"]]
     )
-    func shortBreak() async throws {
-        let camera = try await FakeCamera.start { $0.isPlaying ? .video : .ok }
-        defer { camera.stop() }
-        // Nothing listens on port 1, so the camera is gone for two addresses.
-        let player = LiveVideoPlayer(
-            urls: [camera.port, 1, 1, camera.port].compactMap { URL(string: "rtsp://127.0.0.1:\($0)/main") },
-            username: "admin", password: "secret"
-        )
-        let breaks = Mutex<[Duration]>([])
-        player.sleep = { duration in
-            // The stall watchdog's.
-            if duration == .seconds(1) { return try await Task.sleep(for: duration) }
-            breaks.withLock { $0.append(duration) }
+    func shortBreak(paths: [String]) async throws {
+        let camera = try await FakeCamera.start { request in
+            [2, 3].contains(request.connection) ? .close : request.isPlaying ? .video : .ok
         }
+        defer { camera.stop() }
+        let player = camera.player(paths)
+        let pauses = skipPauses(of: player)
 
         player.start()
         try await until { player.state == .playing }
         camera.drop()
         try await until {
-            player.state == .playing ? camera.connectionCount == 2 : player.state != .connecting
+            player.state == .playing ? camera.connectionCount == 4 : player.state != .connecting
         }
         #expect(player.state == .playing)
-        // The time that the refused connection took is part of the five seconds.
-        #expect(breaks.withLock { $0.count } == 2)
-        #expect(breaks.withLock { $0.allSatisfy { (.seconds(2) ..< .seconds(5)).contains($0) } })
+        #expect(camera.paths == ["1"])
+        // At once, then after 5 and 10 seconds. The time that a try took is
+        // part of its pause.
+        let waited = pauses.all.withLock { $0 }
+        #expect(waited.count == 2)
+        #expect(zip(waited, [5, 10]).allSatisfy { (.seconds($1 - 3) ..< .seconds($1)).contains($0) })
         player.stop()
+    }
+
+    /// The other address is tried only if the camera is there and lacks a stream.
+    @Test(
+        "A camera that doesn't come back gets five tries",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture"),
+        arguments: [
+            ("OPTIONS", 5, ["1"], noAnswerText),
+            ("PLAY", 6, ["1", "2"], "The connection to the camera broke off.")
+        ]
+    )
+    func longBreak(closesAt method: String, tries: Int, paths: [String], text: String) async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.connection > 1 { return request.method == method ? .close : .ok }
+            return request.isPlaying ? .video : .ok
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2"])
+        let pauses = skipPauses(of: player)
+
+        player.start()
+        try await until { player.state == .playing }
+        camera.drop()
+        #expect(try await failure(of: player) == text)
+        #expect(pauses.all.withLock { $0.count } == 4)
+        #expect(camera.connectionCount == 1 + tries)
+        #expect(camera.paths == paths)
+    }
+
+    /// A full hub can drop each new stream after a moment.
+    @Test(
+        "Only a connection that lasted earns new tries",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture"),
+        arguments: [true, false]
+    )
+    func manyBreaks(lasts: Bool) async throws {
+        let camera = try await FakeCamera.start { $0.isPlaying ? .video : .ok }
+        defer { camera.stop() }
+        let player = camera.player(["1"])
+        _ = skipPauses(of: player)
+        player.goodAfter = lasts ? .zero : .seconds(3600)
+
+        player.start()
+        // The first picture and five tries.
+        for connection in 1...6 {
+            try await until { player.state == .playing && camera.connectionCount == connection }
+            camera.drop()
+            try await until { player.state != .playing }
+        }
+        if lasts {
+            try await until { player.state == .playing }
+            #expect(camera.connectionCount == 7)
+            player.stop()
+        } else {
+            #expect(try await failure(of: player) == "The connection to the camera broke off.")
+            #expect(camera.connectionCount == 6)
+        }
     }
 
     /// The camera accepted the old password a moment ago, so one close or
@@ -215,6 +270,7 @@ struct LiveVideoPlayerTests {
         }
         defer { camera.stop() }
         let player = camera.player(["1", "2", "3", "4", "5", "6"])
+        _ = skipPauses(of: player)
 
         player.start()
         try await until { player.state == .playing }
@@ -231,10 +287,15 @@ struct LiveVideoPlayerTests {
     )
     func reasonAfterPicture() async throws {
         let camera = try await FakeCamera.start { request in
-            request.connection == 1 ? .status("453 Busy") : request.isPlaying ? .video : .ok
+            switch request.connection {
+            case 1: .status("453 Busy")
+            case 2: request.isPlaying ? .video : .ok
+            default: request.method == "PLAY" ? .close : .ok
+            }
         }
         defer { camera.stop() }
         let player = camera.player(["1", "2"])
+        _ = skipPauses(of: player)
 
         player.start()
         try await until { player.state == .playing }
@@ -909,6 +970,17 @@ struct LiveVideoPlayerTests {
         while !condition() { try await Task.sleep(for: .milliseconds(2)) }
     }
 
+    /// Notes the pauses between two tries, and skips them.
+    private func skipPauses(of player: LiveVideoPlayer) -> Pauses {
+        let pauses = Pauses()
+        player.sleep = { duration in
+            // The stall watchdog's.
+            if duration == .seconds(1) { return try await Task.sleep(for: duration) }
+            pauses.all.withLock { $0.append(duration) }
+        }
+        return pauses
+    }
+
     /// Waits for the player to give up, and returns the text it shows.
     private func failure(of player: LiveVideoPlayer) async throws -> String {
         while true {
@@ -916,6 +988,11 @@ struct LiveVideoPlayerTests {
             try await Task.sleep(for: .milliseconds(2))
         }
     }
+}
+
+/// The pauses between two tries.
+private final class Pauses: Sendable {
+    let all = Mutex<[Duration]>([])
 }
 
 // MARK: - Screen
@@ -1059,6 +1136,8 @@ private final class FakeCamera: @unchecked Sendable {
 
     var port: UInt16 { listener.port?.rawValue ?? 0 }
     var connectionCount: Int { queue.sync { connections.count } }
+    /// Every address that was asked for, once each.
+    var paths: [String] { queue.sync { Set(requests.compactMap { URL(string: $0.uri)?.pathComponents.dropFirst().first }).sorted() } }
     /// The method of every request that came with a login.
     var logins: [String] { queue.sync { requests.filter { $0.login != nil }.map(\.method) } }
 

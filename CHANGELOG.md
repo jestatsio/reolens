@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   account after a few wrong ones. Reolens now stops and says what to do.
 - **A camera that doesn't answer shows an error** instead of loading forever,
   also on Apple TV.
+- **Live video comes back after a short break.** A tile in the camera grid
+  used to give up as soon as the camera or hub dropped the connection.
 - **Cameras no longer disappear when two of your devices save the camera list
   at the same time.** Reolens now joins both lists. A camera you removed just
   before may come back once.
