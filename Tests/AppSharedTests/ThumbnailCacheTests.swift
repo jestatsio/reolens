@@ -63,6 +63,63 @@ struct ThumbnailCacheTests {
         #expect(await cache.read(camera: door, channel: 0, clip: "third.mp4") == third)
     }
 
+    @Test("The first write counts the pictures that are already there")
+    func countsWhatIsThere() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = Data("first-----".utf8)
+        let earlier = ThumbnailCache(directory: folder)
+        await earlier.write(first, camera: door, channel: 0, clip: "first.mp4")
+        await earlier.write(Data("second----".utf8), camera: yard, channel: 0, clip: "second.mp4")
+        try setDate(Date(timeIntervalSinceNow: -300), ofPictureHolding: first)
+
+        let cache = ThumbnailCache(directory: folder, capacityBytes: 25)
+        await cache.write(Data("third-----".utf8), camera: door, channel: 0, clip: "third.mp4")
+
+        #expect(await cache.read(camera: door, channel: 0, clip: "first.mp4") == nil)
+        #expect(await cache.read(camera: yard, channel: 0, clip: "second.mp4") != nil)
+    }
+
+    @Test("A picture that can't be removed doesn't count as room made")
+    func removalRefused() async throws {
+        let locked = folder.appending(path: yard.uuidString)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let cache = ThumbnailCache(directory: folder, capacityBytes: 25)
+        let first = Data("first-----".utf8)
+        let second = Data("second----".utf8)
+        await cache.write(first, camera: yard, channel: 0, clip: "first.mp4")
+        await cache.write(second, camera: door, channel: 0, clip: "second.mp4")
+        try setDate(Date(timeIntervalSinceNow: -300), ofPictureHolding: first)
+        try setDate(Date(timeIntervalSinceNow: -200), ofPictureHolding: second)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+
+        await cache.write(Data("third-----".utf8), camera: door, channel: 0, clip: "third.mp4")
+
+        #expect(await cache.read(camera: yard, channel: 0, clip: "first.mp4") == first)
+        #expect(await cache.read(camera: door, channel: 0, clip: "second.mp4") == nil)
+    }
+
+    @Test("Keeping some cameras removes only the folders of other camera IDs")
+    func keepingCameras() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = ThumbnailCache(directory: folder)
+        await cache.write(Data("door".utf8), camera: door, channel: 0, clip: "a.mp4")
+        await cache.write(Data("yard".utf8), camera: yard, channel: 0, clip: "a.mp4")
+        let other = folder.appending(path: "other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let file = folder.appending(path: UUID().uuidString)
+        try Data("file".utf8).write(to: file)
+
+        await cache.purge(keeping: [door])
+
+        #expect(await cache.read(camera: door, channel: 0, clip: "a.mp4") == Data("door".utf8))
+        #expect(await cache.read(camera: yard, channel: 0, clip: "a.mp4") == nil)
+        #expect(FileManager.default.fileExists(atPath: other.path))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test("No file or folder name contains the clip's name")
     func noClipNames() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }

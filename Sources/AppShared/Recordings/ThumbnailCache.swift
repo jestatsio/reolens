@@ -17,6 +17,9 @@ public actor ThumbnailCache {
     private let directory: URL
     private let capacityBytes: UInt64
     private var removedLooseFiles = false
+    /// What the pictures take up. Counted at a write and then kept up to
+    /// date, so that not every write has to list them all. Nil until counted.
+    private var total: UInt64?
 
     /// Tests pass `directory`, so they stay out of the user's caches.
     init(directory: URL? = nil, capacityBytes: UInt64 = 500 * 1024 * 1024) {
@@ -37,6 +40,8 @@ public actor ThumbnailCache {
     func write(_ jpeg: Data, camera: UUID, channel: Int, clip: String) {
         removeLooseFiles()
         let file = pictureFile(camera: camera, channel: channel, clip: clip)
+        // safe: there is usually none to replace.
+        let replaced = UInt64((try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try jpeg.write(to: file, options: .atomic)
@@ -45,12 +50,28 @@ public actor ThumbnailCache {
             log.warning("Picture write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return
         }
+        if let counted = total {
+            total = counted - min(counted, replaced) + UInt64(jpeg.count)
+        } else {
+            total = savedPictures().reduce(UInt64(0)) { $0 + $1.size }
+        }
         evictIfNeeded()
     }
 
     func purge(camera: UUID) {
         // safe: a camera without pictures has no folder.
-        try? FileManager.default.removeItem(at: folder(for: camera))
+        guard (try? FileManager.default.removeItem(at: folder(for: camera))) != nil else { return }
+        total = nil
+    }
+
+    /// Removes the pictures of every camera that isn't in `cameras`. Only
+    /// folders named after a camera ID are touched.
+    func purge(keeping cameras: Set<UUID>) {
+        for item in contents(of: directory)
+        where (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            guard let camera = UUID(uuidString: item.lastPathComponent), !cameras.contains(camera) else { continue }
+            purge(camera: camera)
+        }
     }
 
     private func folder(for camera: UUID) -> URL {
@@ -79,26 +100,33 @@ public actor ThumbnailCache {
         removedLooseFiles = true
         for item in contents(of: directory)
         where (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false {
-            // safe: a file that stays only takes up room until the system clears caches.
+            // safe: one that stays is tried again at the first write after the next launch.
             try? FileManager.default.removeItem(at: item)
         }
     }
 
-    private func evictIfNeeded() {
+    private func savedPictures() -> [(file: URL, size: UInt64, used: Date)] {
         var pictures: [(file: URL, size: UInt64, used: Date)] = []
         for folder in contents(of: directory) {
             for file in contents(of: folder) {
-                // safe: one that can't be read now is counted at a later write.
+                // safe: one that can't be read now is counted at a later listing.
                 guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
                 pictures.append((file, UInt64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast))
             }
         }
-        var total = pictures.reduce(0) { $0 + $1.size }
+        return pictures
+    }
+
+    private func evictIfNeeded() {
+        guard let counted = total, counted > capacityBytes else { return }
+        let pictures = savedPictures()
+        var left = pictures.reduce(UInt64(0)) { $0 + $1.size }
         for picture in pictures.sorted(by: { $0.used < $1.used }) {
-            if total <= capacityBytes { break }
-            // safe: one that can't be removed is tried again at the next write.
-            try? FileManager.default.removeItem(at: picture.file)
-            total -= picture.size
+            if left <= capacityBytes { break }
+            // safe: one that can't be removed still counts, and is tried again later.
+            guard (try? FileManager.default.removeItem(at: picture.file)) != nil else { continue }
+            left -= picture.size
         }
+        total = left
     }
 }
