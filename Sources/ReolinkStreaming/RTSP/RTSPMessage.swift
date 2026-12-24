@@ -41,6 +41,9 @@ public enum RTSPMessageParser {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
             let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            // A camera can offer each kind of login in a header of its own.
+            // The app can do Digest.
+            if key.lowercased() == "www-authenticate", headers[key] != nil, !value.lowercased().hasPrefix("digest") { continue }
             headers[key] = value
         }
 

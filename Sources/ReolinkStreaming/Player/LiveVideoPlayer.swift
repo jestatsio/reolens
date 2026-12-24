@@ -92,6 +92,9 @@ public final class LiveVideoPlayer {
     /// take a snapshot.
     @ObservationIgnored
     public var keepsSnapshots = true
+    /// So a test doesn't have to wait.
+    @ObservationIgnored
+    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     /// The VT session used to populate `latestPixelBuffer`. Created
     /// lazily on the first sample whose format description we see;
@@ -116,9 +119,6 @@ public final class LiveVideoPlayer {
     private let loop: URL?
     private let username: String
     private let password: String
-    /// The camera has taken the password once, so a close at a later login
-    /// has another cause.
-    private var signedIn = false
     private var client: RTSPClient?
     /// Readable so a test can wait for a session to end.
     private(set) var task: Task<Void, Never>?
@@ -250,26 +250,32 @@ public final class LiveVideoPlayer {
 
     private func runSession(urls: [URL], username: String, password: String) async {
         var reason: RTSPError?
+        var signedIn = false
+        var hadPicture = false
         for (index, url) in urls.enumerated() {
             if Task.isCancelled { return }
+            let began = ContinuousClock.now
             // Logged as public, so never the address.
             let pathLabel = url.path.isEmpty ? "(no path)" : url.lastPathComponent
-            // `LogRedaction` drops the credentials. The host that is left is
-            // private too: AGENTS.md §3.
-            log.info("Attempting \(index + 1) of \(urls.count) path=\(pathLabel, privacy: .public) address=\(LogRedaction.redact(url), privacy: .private)")
+            log.info("Attempting \(index + 1) of \(urls.count) path=\(pathLabel, privacy: .public)")
             do {
                 try await playOne(url: url, username: username, password: password)
             } catch {
+                if await client?.loginAccepted == true { signedIn = true }
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
+                if state == .playing { hadPicture = true }
                 removePicture()
                 log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 var error = error as? RTSPError ?? .interrupted(error)
+                // The camera has taken the password, so the close has another cause.
                 if signedIn, case .closedAtLogin = error { error = .interrupted(error) }
                 var isLast = index == urls.count - 1
                 switch (error, reason) {
+                // It worked a moment ago, so it may come back.
+                case (.connectionFailed, _) where hadPicture: reason = error
                 // The other addresses have the same host, port and password.
-                case (.connectionFailed, _), (.authenticationFailed, _), (.closedAtLogin, _):
+                case (.connectionFailed, _), (.authenticationFailed, _), (.closedAtLogin, _), (.unsupportedLogin, _):
                     reason = error
                     isLast = true
                 // Models differ, so an unknown address says the least.
@@ -284,6 +290,8 @@ public final class LiveVideoPlayer {
                 client = nil
                 await c?.teardown()
                 if isLast { return }
+                // A closed port refuses at once. Give the camera some time.
+                if case .connectionFailed = error { try? await sleep(.seconds(5) - (.now - began)) }
             }
         }
     }
@@ -298,7 +306,6 @@ public final class LiveVideoPlayer {
         self.client = client
 
         let sdp = try await client.connect()
-        signedIn = true
         guard let video = sdp.firstVideoTrack else { throw RTSPError.noVideoTrack }
         let codec = video.rtpmap?.codec.uppercased() ?? ""
         let clockRate = Int32(video.rtpmap?.clockRate ?? 90_000)
@@ -331,9 +338,10 @@ public final class LiveVideoPlayer {
                 var lastCount = -1
                 var idleSeconds = 0
                 while !Task.isCancelled {
-                    try await Task.sleep(for: .seconds(1))
-                    // Frames that never become a picture don't count.
-                    let current = await self.state == .playing ? self.enqueuedSampleCount : 0
+                    try await self.sleep(.seconds(1))
+                    let (hasPicture, count) = await (self.state == .playing, self.enqueuedSampleCount)
+                    // Without a picture, only the first frame counts.
+                    let current = hasPicture ? count : min(count, 1)
                     if current != lastCount {
                         idleSeconds = 0
                         lastCount = current
@@ -342,8 +350,7 @@ public final class LiveVideoPlayer {
                     }
                     if idleSeconds >= Int(Self.stallTimeout) {
                         log.error("Stream watchdog: no new samples in \(idleSeconds)s (last count=\(lastCount))")
-                        let framesArrived = await self.enqueuedSampleCount > 0
-                        throw current == 0 && framesArrived ? RTSPError.unsupportedCodec : .stalled
+                        throw !hasPicture && count > 0 ? RTSPError.unsupportedCodec : .stalled
                     }
                 }
             }
@@ -358,9 +365,9 @@ public final class LiveVideoPlayer {
         throw RTSPError.interrupted(POSIXError(.ENOTCONN))
     }
 
-    /// Maximum number of seconds without a first picture, or without any new
-    /// sample after it, before we consider the stream stalled and trigger URL
-    /// fallback.
+    /// Maximum number of seconds without a first frame, then without a picture
+    /// of it, then without any new sample, before we consider the stream
+    /// stalled and trigger URL fallback.
     private nonisolated static let stallTimeout: TimeInterval = 6
 
 

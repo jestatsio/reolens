@@ -4,6 +4,7 @@ import Metal
 import Network
 import QuartzCore
 import ReolinkAPI
+import Synchronization
 import VideoToolbox
 @testable import ReolinkStreaming
 
@@ -41,9 +42,7 @@ struct LiveVideoPlayerTests {
     func closeWithPlayAnswer() async throws {
         let camera = try await FakeCamera.start { $0.method == "PLAY" ? .wait : .ok }
         defer { camera.stop() }
-        let client = RTSPClient(configuration: .init(
-            url: try #require(URL(string: "rtsp://127.0.0.1:\(camera.port)/main")), username: "admin", password: "secret"
-        ))
+        let client = camera.client()
         _ = try await client.connect()
         try await client.setupVideo()
         let play = Task { try await client.play() }
@@ -54,6 +53,46 @@ struct LiveVideoPlayerTests {
 
         let error = await #expect(throws: RTSPError.self) { try await play.value }
         #expect(error?.description == "The connection to the camera broke off.")
+    }
+
+    @Test("A close before the wait for the answer ends that wait, and keeps an answer that came first")
+    func closeBeforeWaiting() async throws {
+        for answer in [nil, "RTSP/1.0 404 Not Found\r\n\r\n"] {
+            let client = RTSPClient(configuration: .init(
+                url: try #require(URL(string: "rtsp://127.0.0.1:1/main")), username: "admin", password: "secret"
+            ))
+            await client.handleReceived(data: answer.map { Data($0.utf8) }, isComplete: true, error: nil)
+            let result = await Task { try await client.awaitResponse() }.result
+
+            switch result {
+            case .success(let response): #expect(answer != nil && response.statusCode == 404)
+            // The code of a close, not the one of a timeout.
+            case .failure(let error): #expect(answer == nil && ConnectErrorDetail.codes(for: error) == "RTSP 1 caused by Network.NWError 54")
+            }
+        }
+    }
+
+    /// Both can arrive before the client waits for the answer.
+    @Test("A picture that arrives along with the PLAY answer is kept", arguments: [false, true])
+    func pictureWithPlayAnswer(early: Bool) async throws {
+        let camera = try await FakeCamera.start { request in
+            request.method == "PLAY" && !early ? .okWithFrame(TestPicture.keyframe) : request.isPlaying ? .wait : .ok
+        }
+        defer { camera.stop() }
+        let client = camera.client()
+        _ = try await client.connect()
+        try await client.setupVideo()
+        if early {
+            let answer = Data("RTSP/1.0 200 OK\r\n\r\n".utf8) + FakeCamera.packet(TestPicture.keyframe, time: 0)
+            await client.handleReceived(data: answer, isComplete: false, error: nil)
+        }
+
+        let stream = try await client.play()
+        await client.close()
+
+        var packets = 0
+        for await case .rtp in stream { packets += 1 }
+        #expect(packets == 1)
     }
 
     @Test("The connection of the last address is closed when it fails")
@@ -86,7 +125,7 @@ struct LiveVideoPlayerTests {
         try #require(player.state == .connecting)
 
         camera.release()
-        try await until { player.state == .playing }
+        try await until { player.enqueuedSampleCount > 0 }
         player.stop()
     }
 
@@ -120,6 +159,38 @@ struct LiveVideoPlayerTests {
         _ = try await failure(of: player)
         #expect(player.currentSnapshot() == nil)
         try await until { !screen.hasPicture }
+    }
+
+    @Test(
+        "A camera that has played gets time to come back",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture")
+    )
+    func shortBreak() async throws {
+        let camera = try await FakeCamera.start { $0.isPlaying ? .video : .ok }
+        defer { camera.stop() }
+        // Nothing listens on port 1, so the camera is gone for two addresses.
+        let player = LiveVideoPlayer(
+            urls: [camera.port, 1, 1, camera.port].compactMap { URL(string: "rtsp://127.0.0.1:\($0)/main") },
+            username: "admin", password: "secret"
+        )
+        let breaks = Mutex<[Duration]>([])
+        player.sleep = { duration in
+            // The stall watchdog's.
+            if duration == .seconds(1) { return try await Task.sleep(for: duration) }
+            breaks.withLock { $0.append(duration) }
+        }
+
+        player.start()
+        try await until { player.state == .playing }
+        camera.drop()
+        try await until {
+            player.state == .playing ? camera.connectionCount == 2 : player.state != .connecting
+        }
+        #expect(player.state == .playing)
+        // The time that the refused connection took is part of the five seconds.
+        #expect(breaks.withLock { $0.count } == 2)
+        #expect(breaks.withLock { $0.allSatisfy { (.seconds(2) ... .seconds(5)).contains($0) } })
+        player.stop()
     }
 
     @Test("A frame the old decoder delivers late is not kept")
@@ -161,7 +232,7 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["main", "sub"])
 
         player.start()
-        try await until { player.state == .playing }
+        try await until { player.enqueuedSampleCount > 0 }
         let session = player.task
         player.stop()
         #expect(player.state == .stopped)
@@ -218,16 +289,17 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["main", "sub"])
 
         player.start()
-        try await until { oldSessionPlayed ? player.state == .playing : camera.saw("TEARDOWN", on: 1) }
+        try await until { oldSessionPlayed ? player.enqueuedSampleCount > 0 : camera.saw("TEARDOWN", on: 1) }
         let oldSession = player.task
         player.stop()
         player.start()
         let newSession = player.task
-        try await until { player.state == .playing && camera.saw("PLAY", on: 2) }
+        try await until { camera.saw("PLAY", on: 2) }
 
         camera.release()
         await oldSession?.value
-        #expect(player.state == .playing)
+        // Without a GPU there is no picture to go from one to the other.
+        #expect([.connecting, .playing].contains(player.state))
         #expect(player.task == newSession)
         #expect(camera.connectionCount == 2)
         #expect(!camera.saw("TEARDOWN", on: 2))
@@ -277,11 +349,70 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["1", "2", "3", "4", "5", "6"])
 
         player.start()
-        #expect(try await failure(of: player) == "Authentication failed because the camera closed the connection.")
+        #expect(try await failure(of: player) == "The camera closed the connection while signing in.")
         #expect(player.state.isPasswordRefused)
         await player.task?.value
         #expect(camera.logins == ["DESCRIBE"])
         #expect(camera.connectionCount == 1)
+    }
+
+    /// Takes the client's eight seconds.
+    @Test("A camera that is silent when it gets the login isn't asked again")
+    func silentAtLogin() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS" { return .ok }
+            return request.login == nil ? .status(FakeCamera.challenge()) : .wait
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2", "3", "4", "5", "6"])
+
+        player.start()
+        #expect(try await failure(of: player) == Self.noAnswerText)
+        #expect(!player.state.isPasswordRefused)
+        await player.task?.value
+        #expect(camera.logins == ["DESCRIBE"])
+        #expect(!camera.saw("TEARDOWN", on: 1))
+        #expect(camera.connectionCount == 1)
+    }
+
+    @Test("A 403 after the camera has accepted the password is about this stream")
+    func forbiddenStream() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS" { return .ok }
+            if request.login == nil { return .status(FakeCamera.challenge()) }
+            return request.method == "SETUP" ? .status("403 Forbidden") : .ok
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2"])
+
+        player.start()
+        #expect(try await failure(of: player) == "The camera reported a problem (error 403).")
+        #expect(!player.state.isPasswordRefused)
+        #expect(camera.connectionCount == 2)
+    }
+
+    /// Closes at every login after the first connection. That one needs no
+    /// login and lacks the stream, or accepts the login and drops the stream.
+    @Test("Only this start's accepted login makes a later close an ordinary drop", arguments: [true, false])
+    func closeAtLaterLogin(startsAgain: Bool) async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS", !request.isPlaying { return .ok }
+            if request.connection == 1, !startsAgain { return request.method == "SETUP" ? .status("404 Not Found") : .ok }
+            if request.login == nil { return .status(FakeCamera.challenge()) }
+            return request.connection == 1 && !request.isPlaying ? .ok : .close
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2", "3"])
+
+        player.start()
+        if startsAgain {
+            #expect(try await failure(of: player) == "The connection to the camera broke off.")
+            #expect(camera.connectionCount == 3)
+            player.stop()
+            player.start()
+        }
+        #expect(try await failure(of: player) == "The camera closed the connection while signing in.")
+        #expect(camera.connectionCount == (startsAgain ? 4 : 2))
     }
 
     @Test("Once the camera has accepted the password, a close is an ordinary drop")
@@ -318,8 +449,8 @@ struct LiveVideoPlayerTests {
     }
 
     @Test("A network that breaks during the login says nothing about the password", arguments: [
-        (nil, "Authentication failed because the camera closed the connection."),
-        (.posix(.ECONNRESET), "Authentication failed because the camera closed the connection."),
+        (nil, "The camera closed the connection while signing in."),
+        (.posix(.ECONNRESET), "The camera closed the connection while signing in."),
         (.posix(.ENETDOWN), "The connection to the camera broke off."),
         (.posix(.ECONNABORTED), "The connection to the camera broke off.")
     ] as [(NWError?, String)])
@@ -329,9 +460,7 @@ struct LiveVideoPlayerTests {
             return request.login == nil ? .status(FakeCamera.challenge()) : .wait
         }
         defer { camera.stop() }
-        let client = RTSPClient(configuration: .init(
-            url: try #require(URL(string: "rtsp://127.0.0.1:\(camera.port)/main")), username: "admin", password: "secret"
-        ))
+        let client = camera.client()
         let connect = Task { try await client.connect() }
         try await until { camera.logins == ["DESCRIBE"] }
 
@@ -339,6 +468,35 @@ struct LiveVideoPlayerTests {
 
         let thrown = await #expect(throws: RTSPError.self) { try await connect.value }
         #expect(thrown?.description == text)
+    }
+
+    @Test("A close before the login was sent isn't one at the login")
+    func closeBeforeLogin() async throws {
+        let camera = try await FakeCamera.start { $0.method == "DESCRIBE" ? .wait : .ok }
+        defer { camera.stop() }
+        let client = camera.client()
+        let connect = Task { try await client.connect() }
+        try await until { camera.saw("DESCRIBE", on: 1) }
+
+        let answer = "RTSP/1.0 \(FakeCamera.challenge())\r\n\r\n"
+        await client.handleReceived(data: Data(answer.utf8), isComplete: true, error: nil)
+
+        let thrown = await #expect(throws: RTSPError.self) { try await connect.value }
+        #expect(thrown?.description == "The connection to the camera broke off.")
+        #expect(camera.logins.isEmpty)
+    }
+
+    @Test("Of the kinds of login a camera offers, the app takes the one it can do", arguments: [
+        FakeCamera.challenge() + FakeCamera.basic, "401 Unauthorized" + FakeCamera.basic + FakeCamera.digest
+    ])
+    func twoKindsOfLogin(offer: String) async throws {
+        let camera = try await FakeCamera.start { $0.login == nil ? .status(offer) : .ok }
+        defer { camera.stop() }
+        let client = camera.client()
+
+        _ = try await client.connect()
+        #expect(camera.logins == ["OPTIONS", "DESCRIBE"])
+        await client.close()
     }
 
     @Test("A right password is accepted at the first try")
@@ -351,7 +509,7 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["main", "sub"])
 
         player.start()
-        try await until { player.state == .playing }
+        try await until { camera.logins.last == "OPTIONS" }
         #expect(!player.state.isPasswordRefused)
         player.stop()
         try await until { camera.saw("TEARDOWN", on: 1) }
@@ -378,7 +536,7 @@ struct LiveVideoPlayerTests {
         let player = camera.player(["main", "sub"])
 
         player.start()
-        try await until { player.state == .playing }
+        try await until { camera.logins.last == "OPTIONS" }
         player.stop()
         try await until { camera.saw("TEARDOWN", on: 1) }
         #expect(camera.logins == logins + ["PLAY", "OPTIONS", "TEARDOWN"])
@@ -395,9 +553,7 @@ struct LiveVideoPlayerTests {
             return login.contains("nc=00000001") ? .ok : .status("400 Bad Request")
         }
         defer { camera.stop() }
-        let client = RTSPClient(configuration: .init(
-            url: try #require(URL(string: "rtsp://127.0.0.1:\(camera.port)/main")), username: "admin", password: "secret"
-        ))
+        let client = camera.client()
 
         _ = try await client.connect()
         #expect(camera.logins == ["DESCRIBE", "DESCRIBE"])
@@ -410,9 +566,7 @@ struct LiveVideoPlayerTests {
             request.login == nil || request.isPlaying ? .status(FakeCamera.challenge()) : .ok
         }
         defer { camera.stop() }
-        let client = RTSPClient(configuration: .init(
-            url: try #require(URL(string: "rtsp://127.0.0.1:\(camera.port)/main")), username: "admin", password: "secret"
-        ))
+        let client = camera.client()
         _ = try await client.connect()
         try await client.setupVideo()
         _ = try await client.play()
@@ -423,8 +577,9 @@ struct LiveVideoPlayerTests {
         #expect(camera.logins == ["OPTIONS", "DESCRIBE", "SETUP", "PLAY", "OPTIONS"])
     }
 
-    @Test("Only a refused login ends the search, and a 401 the app can't answer", arguments: [
-        ("401 Unauthorized", 1, "Authentication failed"),
+    @Test("A 401 the app can't answer ends the search, and doesn't blame the password", arguments: [
+        ("401 Unauthorized", 1, "The camera asks for a kind of sign-in that this app doesn't support."),
+        ("401 Unauthorized" + FakeCamera.basic, 1, "The camera asks for a kind of sign-in that this app doesn't support."),
         ("403 Forbidden", 2, "The camera reported a problem (error 403).")
     ])
     func refusedWithoutLogin(status: String, connections: Int, text: String) async throws {
@@ -434,6 +589,7 @@ struct LiveVideoPlayerTests {
 
         player.start()
         #expect(try await failure(of: player) == text)
+        #expect(!player.state.isPasswordRefused)
         #expect(camera.connectionCount == connections)
         #expect(camera.logins.isEmpty)
     }
@@ -460,19 +616,33 @@ struct LiveVideoPlayerTests {
         )
         player.start()
         #expect(try await failure(of: player) == Self.noAnswerText)
+
+        // The code of a refused connection, not the one of a timeout.
+        let client = RTSPClient(configuration: .init(
+            url: try #require(URL(string: "rtsp://127.0.0.1:1/main")), username: "admin", password: "secret"
+        ))
+        let error = await #expect(throws: RTSPError.self) { try await client.connect() }
+        #expect(error.map(ConnectErrorDetail.codes) == "RTSP 1 caused by Network.NWError 61")
     }
 
     private static let noAnswerText = "The camera didn't answer. It may be off, or RTSP may be off in its port settings."
 
-    /// Both take the six seconds that a stream may go without a picture.
+    /// The first check starts the count, then six more may pass. A first frame
+    /// before the sixth one starts it again.
     @Test("A stream without a picture never plays, and ends with a message", arguments: [
-        (FakeCamera.Reply.ok, "No video is arriving from the camera."),
-        (.frames(TestPicture.broken), "This device can't show the camera's video format.")
+        (FakeCamera.Reply.ok, 7, "No video is arriving from the camera."),
+        (.framesOnRelease(TestPicture.broken), 12, "This device can't show the camera's video format.")
     ])
-    fileprivate func noPicture(reply: FakeCamera.Reply, text: String) async throws {
+    fileprivate func noPicture(reply: FakeCamera.Reply, limit: Int, text: String) async throws {
         let camera = try await FakeCamera.start { $0.isPlaying ? reply : .ok }
         defer { camera.stop() }
         let player = camera.player(["main"])
+        let seconds = Mutex(0)
+        player.sleep = { [weak player] _ in
+            guard seconds.withLock({ $0 += 1; return $0 }) == 6, case .framesOnRelease = reply else { return }
+            camera.release()
+            while await player?.enqueuedSampleCount == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        }
 
         player.start()
         var states: [LivePlayerState] = []
@@ -481,7 +651,7 @@ struct LiveVideoPlayerTests {
             return states.count == 2
         }
         #expect(states == [.connecting, .failed(text)])
-        #expect(camera.saw("PLAY", on: 1))
+        #expect(seconds.withLock { $0 } == limit)
     }
 
     @Test("Every start begins at the first address")
@@ -495,7 +665,7 @@ struct LiveVideoPlayerTests {
 
         for start in 1...2 {
             player.start()
-            try await until { player.state == .playing }
+            try await until { camera.saw("PLAY", on: 2 * start) }
             player.stop()
             #expect(camera.connectionCount == 2 * start)
         }
@@ -627,6 +797,10 @@ private final class FakeCamera: @unchecked Sendable {
         /// `ok`, then the same frame until the connection closes.
         case frames(Data)
         static let video = Reply.frames(TestPicture.keyframe)
+        /// `ok`, and the frames only once the test calls `release()`.
+        case framesOnRelease(Data)
+        /// Both in one write.
+        case okWithFrame(Data)
         /// `ok`, but only once the test calls `release()`.
         case wait
         case close
@@ -635,6 +809,9 @@ private final class FakeCamera: @unchecked Sendable {
     static func challenge(realm: String = "camera", nonce: String = "1", stale: Bool = false) -> String {
         "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"\(realm)\", nonce=\"\(nonce)\"" + (stale ? ", stale=true" : "")
     }
+
+    static let digest = "\r\nWWW-Authenticate: Digest realm=\"camera\", nonce=\"1\""
+    static let basic = "\r\nWWW-Authenticate: Basic realm=\"camera\""
 
     private static let description = """
         v=0\r
@@ -693,6 +870,12 @@ private final class FakeCamera: @unchecked Sendable {
         return LiveVideoPlayer(urls: urls, username: "admin", password: "secret")
     }
 
+    func client() -> RTSPClient {
+        RTSPClient(configuration: .init(
+            url: URL(string: "rtsp://127.0.0.1:\(port)/main")!, username: "admin", password: "secret"
+        ))
+    }
+
     func saw(_ method: String, on connection: Int) -> Bool {
         queue.sync { requests.contains { $0.method == method && $0.connection == connection } }
     }
@@ -744,9 +927,11 @@ private final class FakeCamera: @unchecked Sendable {
         )
         requests.append(request)
 
+        let reply = { (status: String, body: String) in
+            Data("RTSP/1.0 \(status)\r\n\(sequence)\r\nSession: 1\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+        }
         let send = { (status: String, body: String) in
-            let reply = "RTSP/1.0 \(status)\r\n\(sequence)\r\nSession: 1\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
-            connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in })
+            connection.send(content: reply(status, body), completion: .contentProcessed { _ in })
         }
         let ok = { send("200 OK", method == "DESCRIBE" ? Self.description : "") }
         switch script(request) {
@@ -756,16 +941,25 @@ private final class FakeCamera: @unchecked Sendable {
         case .frames(let frame):
             ok()
             stream(frame, on: connection, time: 0)
+        case .framesOnRelease(let frame):
+            ok()
+            let start = { self.stream(frame, on: connection, time: 0) }
+            if released { start() } else { waiting.append(start) }
+        case .okWithFrame(let frame):
+            connection.send(content: reply("200 OK", "") + Self.packet(frame, time: 0), completion: .contentProcessed { _ in })
         case .wait: if released { ok() } else { waiting.append(ok) }
         case .close: connection.cancel()
         }
     }
 
-    private func stream(_ picture: Data, on connection: NWConnection, time: UInt32) {
+    static func packet(_ picture: Data, time: UInt32) -> Data {
         let clock = withUnsafeBytes(of: time.bigEndian) { Data($0) }
         let packet = Data([0x80, 96, 0, 0]) + clock + Data(count: 4) + picture
-        let frame = Data([0x24, 0, 0, UInt8(packet.count)]) + packet
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+        return Data([0x24, 0, 0, UInt8(packet.count)]) + packet
+    }
+
+    private func stream(_ picture: Data, on connection: NWConnection, time: UInt32) {
+        connection.send(content: Self.packet(picture, time: time), completion: .contentProcessed { [weak self] error in
             guard let self, error == nil else { return }
             queue.asyncAfter(deadline: .now() + .milliseconds(5)) {
                 self.stream(picture, on: connection, time: time + 450)

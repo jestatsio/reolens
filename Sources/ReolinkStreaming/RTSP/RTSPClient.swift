@@ -13,11 +13,12 @@ public enum RTSPError: Error, CustomStringConvertible, CustomNSError {
     case connectionFailed(any Error)
     /// The connection ended, or fell silent, after the camera had answered.
     case interrupted(any Error)
-    /// The camera refused the login, or wants one of a kind the app can't do.
     case authenticationFailed
     /// The camera closed the connection when it got the login. That can be its
-    /// way to refuse a password.
+    /// way to refuse a password, but a full hub does it too.
     case closedAtLogin
+    /// The camera wants a login, but offers no kind that the app can do.
+    case unsupportedLogin
     case status(Int)
     case noVideoTrack
     case unsupportedCodec
@@ -31,7 +32,8 @@ public enum RTSPError: Error, CustomStringConvertible, CustomNSError {
         case .connectionFailed: "The camera didn't answer. It may be off, or RTSP may be off in its port settings."
         case .interrupted: "The connection to the camera broke off."
         case .authenticationFailed: "Authentication failed"
-        case .closedAtLogin: "Authentication failed because the camera closed the connection."
+        case .closedAtLogin: "The camera closed the connection while signing in."
+        case .unsupportedLogin: "The camera asks for a kind of sign-in that this app doesn't support."
         case .status(404): "The camera doesn't offer this video stream."
         case .status(let code): "The camera reported a problem (error \(code))."
         case .noVideoTrack: "The camera's stream has no video in it."
@@ -57,6 +59,7 @@ public enum RTSPError: Error, CustomStringConvertible, CustomNSError {
         case .stalled: 6
         case .cancelled: 7
         case .closedAtLogin: 8
+        case .unsupportedLogin: 9
         }
     }
 
@@ -135,7 +138,8 @@ public actor RTSPClient {
     /// headers per request (since HA2 = MD5(method:uri) varies).
     private var authChallenge: DigestChallenge?
     private var ncCounter: Int = 0
-    private var loginAccepted = false
+    private(set) var loginAccepted = false
+    /// Or not answered.
     private var loginRefused = false
     private let sessionCnonce: String = DigestAuth.makeCnonce()
 
@@ -194,8 +198,8 @@ public actor RTSPClient {
             self.contentBase = cbStr
         } else {
             self.contentBase = nil
-            if let cb = describeResp.header("Content-Base") {
-                log.debug("Ignoring Content-Base \(cb, privacy: .private) — host mismatch with \(self.config.url.host ?? "?", privacy: .private)")
+            if describeResp.header("Content-Base") != nil {
+                log.debug("Ignoring Content-Base, its host is another one")
             }
         }
 
@@ -214,7 +218,7 @@ public actor RTSPClient {
         guard let video = sdp?.firstVideoTrack else { throw RTSPError.noVideoTrack }
         self.rtcpInterleavedChannel = interleavedChannels.rtcp
         let uri = trackURI(control: video.control)
-        log.debug("SETUP uri=\(uri, privacy: .private)")
+        log.debug("SETUP path=\(URL(string: uri)?.path ?? "?", privacy: .private)")
         let resp = try await sendRequest(
             method: "SETUP",
             uri: uri,
@@ -240,7 +244,15 @@ public actor RTSPClient {
 
     public func play() async throws -> AsyncStream<RTPChannelMessage> {
         let uri = aggregateURI
-        log.debug("PLAY uri=\(uri, privacy: .private)")
+        log.debug("PLAY path=\(URL(string: uri)?.path ?? "?", privacy: .private)")
+
+        // Unbounded buffer: dropping RTP fragments under load corrupts H.265
+        // FU reassembly and makes the decoder lock up. Better to grow memory
+        // briefly than to lose fragments.
+        let (stream, continuation) = AsyncStream<RTPChannelMessage>.makeStream(bufferingPolicy: .unbounded)
+        // Before PLAY, because the first picture can arrive along with the
+        // answer, and the next one takes seconds.
+        self.dataStream = continuation
         let resp = try await sendRequest(
             method: "PLAY",
             uri: uri,
@@ -248,15 +260,9 @@ public actor RTSPClient {
         )
         log.debug("PLAY response status=\(resp.statusCode)")
         guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
-        // The camera can close along with its answer. Nothing would end a
-        // stream opened after that.
+        // The camera can close along with its answer.
         guard connection != nil else { throw closeReason }
 
-        // Unbounded buffer: dropping RTP fragments under load corrupts H.265
-        // FU reassembly and makes the decoder lock up. Better to grow memory
-        // briefly than to lose fragments.
-        let (stream, continuation) = AsyncStream<RTPChannelMessage>.makeStream(bufferingPolicy: .unbounded)
-        self.dataStream = continuation
         // Fire an immediate keepalive so the server sees activity right away,
         // then begin the periodic schedule.
         Task { [weak self] in await self?.sendKeepalive() }
@@ -454,8 +460,8 @@ public actor RTSPClient {
                     return
                 }
                 guard !Task.isCancelled else { return }
-                connectionRef.cancel()
                 box.resumeFailure(RTSPError.connectionFailed(POSIXError(.ETIMEDOUT)))
+                connectionRef.cancel()
             }
             connectionRef.stateUpdateHandler = { state in
                 switch state {
@@ -502,13 +508,9 @@ public actor RTSPClient {
         var hasNewTry = true
         while true {
             cseq += 1
-            let response: RTSPResponse
-            do {
-                response = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: login, extraHeaders: extraHeaders)
-            } catch RTSPError.interrupted(NWError.posix(.ECONNRESET)) where login != nil && !loginAccepted {
-                throw RTSPError.closedAtLogin
-            }
-            guard response.statusCode == 401 || (response.statusCode == 403 && login != nil) else {
+            let response = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: login, extraHeaders: extraHeaders)
+            // Once the camera has accepted the login, a 403 is about this stream.
+            guard response.statusCode == 401 || (response.statusCode == 403 && login != nil && !loginAccepted) else {
                 if login != nil { loginAccepted = true }
                 return response
             }
@@ -517,7 +519,7 @@ public actor RTSPClient {
             guard let challenge, login == nil || (hasNewTry && deservesNewTry(challenge)) else {
                 log.warning("RTSP \(method, privacy: .public) login refused status=\(response.statusCode)")
                 loginRefused = true
-                throw RTSPError.authenticationFailed
+                throw login == nil ? RTSPError.unsupportedLogin : .authenticationFailed
             }
             log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .private); retrying")
             if login != nil { hasNewTry = false }
@@ -590,7 +592,20 @@ public actor RTSPClient {
 
         let request = lines.joined(separator: "\r\n")
         try await sendData(Data(request.utf8))
-        return try await awaitResponse()
+        do {
+            return try await awaitResponse()
+        } catch RTSPError.interrupted(let cause) where authorization != nil && !loginAccepted {
+            switch cause {
+            case NWError.posix(.ECONNRESET):
+                throw RTSPError.closedAtLogin
+            case POSIXError.ETIMEDOUT:
+                // The camera may have counted the login.
+                loginRefused = true
+                throw RTSPError.connectionFailed(cause)
+            default:
+                throw RTSPError.interrupted(cause)
+            }
+        }
     }
 
     private func sendData(_ data: Data) async throws {
@@ -608,7 +623,7 @@ public actor RTSPClient {
         }
     }
 
-    private func awaitResponse(timeout: TimeInterval = 8) async throws -> RTSPResponse {
+    func awaitResponse(timeout: TimeInterval = 8) async throws -> RTSPResponse {
         // Schedule a timeout that resumes the continuation with an error if the
         // server is unresponsive. The actor serializes resume/clear so we won't
         // double-resume.
@@ -625,6 +640,8 @@ public actor RTSPClient {
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<RTSPResponse, any Error>) in
             self.pendingResponse = cont
             tryDeliverPendingResponse()
+            // Nothing else ends the wait if the connection closed before it.
+            if connection == nil { close(because: closeReason) }
         }
     }
 
@@ -644,6 +661,8 @@ public actor RTSPClient {
             hasAnswered = true
             pendingResponse = nil
             cont.resume(returning: resp)
+            // Video can follow in the same read.
+            consumeBuffer()
         }
     }
 

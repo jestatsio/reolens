@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import ReolinkAPI
+import ReolinkStreaming
 @testable import AppShared
 
 @Suite("Live tile rules")
@@ -41,6 +42,10 @@ struct LiveTileRulesTests {
         ("RTSP 401", ConnectionStage.connected, "Check password"),
         ("Stream ended", .failed(reason: "Wrong password"), "Check password"),
         ("Stream ended", .connected, "Live unavailable"),
+        (RTSPError.authenticationFailed.description, .connected, "Check password"),
+        // A full hub does this too.
+        (RTSPError.closedAtLogin.description, .connected, "Live unavailable"),
+        (RTSPError.unsupportedLogin.description, .connected, "Live unavailable"),
     ])
     func failureTitle(message: String, stage: ConnectionStage, expected: String) {
         #expect(LiveTileRules.failureTitle(message, stage: stage) == expected)
