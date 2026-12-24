@@ -3,21 +3,15 @@ import Foundation
 import ReolinkAPI
 @testable import AppShared
 
-/// A `UserDefaults` suite removed when its test ends. Its name is a path in the
-/// temporary folder: a plain name leaves a file in `~/Library/Preferences`,
-/// even after the suite is removed.
+/// Settings that are gone when the test ends.
 final class ThrowawayDefaults {
-    private let name: String
-    let defaults: UserDefaults
+    let defaults: UserDefaults = MemoryDefaults()
 
-    init(_ prefix: String) {
-        name = Self.path(prefix)
-        defaults = UserDefaults(suiteName: name)!
-    }
+    init(_ prefix: String) {}
 
-    deinit { Self.remove(name) }
-
-    /// A suite name for a test that makes its own `UserDefaults`.
+    /// A suite name for a test that needs the real `UserDefaults`. A path in the
+    /// temporary folder, because a plain name leaves a file in
+    /// `~/Library/Preferences`, even after the suite is removed.
     static func path(_ prefix: String) -> String {
         FileManager.default.temporaryDirectory.appending(path: "\(prefix)-\(UUID().uuidString)").path
     }

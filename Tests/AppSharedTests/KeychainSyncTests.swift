@@ -29,12 +29,9 @@ struct KeychainSyncTests {
     static let earlier = Date(timeIntervalSince1970: 1_000)
     static let later = Date(timeIntervalSince1970: 2_000)
 
-    /// Runs `body` with a throwaway place for the flag, then removes it.
+    /// Runs `body` with a throwaway place for the flag.
     private func withDefaults(_ body: (UserDefaults) -> Void) {
-        let suite = ThrowawayDefaults.path("keychain")
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { ThrowawayDefaults.remove(suite) }
-        body(defaults)
+        body(MemoryDefaults())
     }
 
     @Test("Turning sharing off keeps the iCloud copy and saves one here")

@@ -75,9 +75,11 @@ struct MiddleOfARecordingTests {
     @Test("waits on the picture it was asked for, not on all that comes before it", arguments: [300, 299.5])
     func middle(startsAt: TimeInterval) async throws {
         let clip = try await Self.tenMinutes.value, before = clip.count / 5..<clip.count * 2 / 5
-        // Slow enough that not all of it is there, even on a busy Mac that loads a lot before the jump.
+        // Each answer takes a second longer than the last, so that not all of it is there,
+        // even on a busy Mac that loads a lot before the jump.
+        let slowAnswers = OSAllocatedUnfairLock(initialState: 0.0)
         let (camera, asked) = try serve(clip) { start in
-            if before.contains(start) { Thread.sleep(forTimeInterval: 1) }
+            if before.contains(start) { Thread.sleep(forTimeInterval: slowAnswers.withLock { $0 += 1; return $0 }) }
             return nil
         }
         defer { camera.listener.cancel() }
@@ -148,7 +150,7 @@ struct MiddleOfARecordingTests {
 
     @Test("one lost request while it waits paused doesn't keep the recording from playing")
     func lostRequest() async throws {
-        let clip = try await Self.tenMinutes.value, middle = middle(of: clip), lost = OSAllocatedUnfairLock(initialState: 0)
+        let clip = try await Self.tenMinutes.value, middle = middle(of: clip), lost = OSAllocatedUnfairLock(initialState: 0.0)
         let (camera, _) = try serve(clip) { start in
             guard middle.contains(start), lost.withLock({ $0 += 1; return $0 }) == 1 else { return nil }
             return Data(#"[{"cmd":"Download","code":1}]"#.utf8)
