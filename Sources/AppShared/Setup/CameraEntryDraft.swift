@@ -104,11 +104,10 @@ public struct CameraEntryDraft: Sendable {
         // Duplicate check only when the address fields are otherwise valid.
         if errors[.host] == nil, errors[.username] == nil, let portValue {
             let isDuplicate = existing.contains { entry in
-                // Older Mac versions saved HTTPS cameras from a scan as port 80.
-                let entryPort = entry.controlTransport == .https ? 443 : entry.port
-                return entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
+                entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
                     .caseInsensitiveCompare(trimmedHost) == .orderedSame
-                    && entryPort == portValue
+                    // Older Mac versions saved HTTPS cameras from a scan as port 80.
+                    && (entry.port == portValue || (entry.controlTransport == .https && portValue == 443))
                     && entry.username.caseInsensitiveCompare(trimmedUser) == .orderedSame
             }
             if isDuplicate {

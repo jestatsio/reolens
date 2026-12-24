@@ -174,6 +174,9 @@ struct CameraEntryDraftTests {
         var form = draft(host: "")
         form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
         #expect(errors(form.validate(existing: existing))?[.host] != nil)
+        // The port it was saved with still counts.
+        let typed = draft(host: "10.0.0.5", port: "80").validate(existing: existing)
+        #expect(errors(typed)?[.host] != nil)
     }
 
     @Test("ports 80 and 443 are different cameras without a saved HTTPS type")
