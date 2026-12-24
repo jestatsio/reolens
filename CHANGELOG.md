@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.5] — 2026-12-24
+
+Three fixes for the Mac app. iPhone and iPad work as in 0.10.4.
+
+### Fixed
+
+- **The Mac app can save snapshots to your Pictures folder.** It had no
+  permission for that folder, so Save Snapshot failed.
+- **A malformed request to the Local API no longer crashes Reolens.** Any
+  program that could reach the API was able to do this, even without a token.
+- **A program that leaves many Local API connections open no longer cuts
+  Reolens off from its cameras.** At most 64 stay open at once, and a request
+  has to arrive within ten seconds.
+
 ## [0.10.4] — 2026-12-24
 
 The last 0.10 release. It stops password sharing and search from losing
@@ -2436,6 +2450,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.5]: https://github.com/jestatsio/reolens/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2
