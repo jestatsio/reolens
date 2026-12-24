@@ -32,7 +32,8 @@ public struct WeeklyScheduleEditor: View {
         self.readOnlyReason = readOnlyReason
     }
 
-    @State private var dragOrigin: WeeklySchedule.CellCoord?
+    /// Where the last drag began.
+    @State private var dragStart: CGPoint?
     @State private var dragSetValue: Bool = true
     @State private var gridWidth: CGFloat = 0
 
@@ -123,22 +124,22 @@ public struct WeeklyScheduleEditor: View {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
                 guard readOnlyReason == nil else { return }
-                if dragOrigin == nil {
+                // A drag that scrolling takes over doesn't end, so look for a
+                // new start.
+                if dragStart != value.startLocation {
+                    dragStart = value.startLocation
                     let origin = Self.cell(at: value.startLocation, gridWidth: gridWidth)
-                    dragOrigin = origin
                     dragSetValue = !schedule.isEnabled(at: origin)
                     schedule.set(origin, to: dragSetValue)
                 }
                 schedule.set(Self.cell(at: value.location, gridWidth: gridWidth), to: dragSetValue)
             }
-            .onEnded { _ in
-                dragOrigin = nil
-            }
+            .onEnded { _ in dragStart = nil }
     }
 
     /// The cell under a point of `grid`, or the nearest one. Follows the sizes
     /// above: 16 points of header, rows of 20, and 1 point between two hours.
-    static func cell(at point: CGPoint, gridWidth: CGFloat) -> WeeklySchedule.CellCoord {
+    nonisolated static func cell(at point: CGPoint, gridWidth: CGFloat) -> WeeklySchedule.CellCoord {
         let hour = max(0, min(23, Int(point.x / max(1, (gridWidth + 1) / 24))))
         let day = max(0, min(6, Int((point.y - 16) / 20)))
         return WeeklySchedule.CellCoord(weekday: day, hour: hour)
