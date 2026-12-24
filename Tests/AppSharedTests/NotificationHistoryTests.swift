@@ -164,6 +164,14 @@ struct NotificationHistoryTests {
         #expect(await Self.changes(of: history) { await history.clear() } == 1)
     }
 
+    @Test("Clear all says so for a file that can't be read, or its message would stay")
+    func clearingAnUnreadableFile() async throws {
+        let url = Self.makeFreshURL()
+        try Data("{".utf8).write(to: url)
+        let history = NotificationHistory(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
+        #expect(await Self.changes(of: history) { await history.clear() } == 1)
+    }
+
     @Test("Nothing changed, nothing said")
     func quietWhenNothingChanges() async {
         let history = NotificationHistory(storeURL: Self.makeFreshURL())
