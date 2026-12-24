@@ -58,8 +58,8 @@ struct TVCameraGridView: View {
             )
         case .restricted:
             problem(
-                "Can't reach iCloud", icon: "icloud.slash",
-                "iCloud is restricted on this Apple TV. Check Settings > Profiles and Accounts."
+                "iCloud is restricted", icon: "icloud.slash",
+                "Check Settings > Profiles and Accounts on this Apple TV."
             )
         case .nothingShared:
             problem(
@@ -192,7 +192,10 @@ struct TVLiveFullscreenView: View {
             Color.black.ignoresSafeArea()
             if credential == nil {
                 if store.state == .ready || store.state == .nothingShared {
-                    ContentUnavailableView("This camera was removed", systemImage: "video.slash")
+                    ContentUnavailableView(
+                        "This camera was removed", systemImage: "video.slash",
+                        description: Text("Press Back to see your other cameras.")
+                    )
                 } else {
                     // The list itself is missing, and the grid says why.
                     TVCameraGridView(store: store)
