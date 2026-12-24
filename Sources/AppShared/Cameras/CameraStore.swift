@@ -658,6 +658,8 @@ public final class CameraStore {
     /// are logged.
     @discardableResult
     public func migrateKeychainSync(toSync syncOn: Bool) -> (migrated: Int, skipped: Int, failed: Int) {
+        // The switch would change without moving a single password.
+        guard !camerasAreMissing else { return (0, 0, 0) }
         let ids = cameras.map(\.id)
         let before = ids.map { keychainStore.password(for: $0) }
         let result = keychainStore.migrate(accounts: ids, toSync: syncOn)

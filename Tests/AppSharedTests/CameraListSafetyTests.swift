@@ -185,6 +185,18 @@ struct CameraListSafetyTests {
         #expect(await errors.snapshot().count == 3)
     }
 
+    @Test("Sharing passwords is off limits while the cameras are missing")
+    func passwordSharing() throws {
+        // The switch is a real preference, so put it back.
+        let original = UserDefaults.standard.object(forKey: Keychain.syncDefaultsKey)
+        defer { UserDefaults.standard.set(original, forKey: Keychain.syncDefaultsKey) }
+        try storage.replace(with: [porch])
+        storage.readError = CocoaError(.fileReadNoPermission)
+        let store = launch()
+        store.migrateKeychainSync(toSync: true)
+        #expect(!store.iCloudKeychainSyncEnabled)
+    }
+
     @Test("A write that fails is undone and told; what the app notes by itself stays, quietly")
     func failedWrite() throws {
         try storage.replace(with: [porch])
