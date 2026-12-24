@@ -28,6 +28,14 @@ package final class ICloudCameraStorage {
     /// False until iCloud has listed the files it knows. A list that is
     /// missing before that may still exist.
     package private(set) var iCloudHasAnswered = false
+    private var searchStarted: ContinuousClock.Instant?
+
+    /// Whether to save a new list when there is none. iCloud normally answers
+    /// at once; if it doesn't, a new user can still add a camera after ten seconds.
+    /// A list that shows up even later is joined with theirs.
+    package func mayStartList(at now: ContinuousClock.Instant = .now) -> Bool {
+        iCloudHasAnswered || searchStarted.map { $0.duration(to: now) >= .seconds(10) } ?? false
+    }
 
     private static let fileName = "cameras.json"
     private var metadataQuery: NSMetadataQuery?
@@ -49,16 +57,22 @@ package final class ICloudCameraStorage {
     }
 
     /// For tests: a plain file, outside iCloud.
-    package init(file: URL) {
+    package init(file: URL, iCloudHasAnswered: Bool = true) {
         currentURL = file
-        iCloudHasAnswered = true
+        self.iCloudHasAnswered = iCloudHasAnswered
     }
 
     /// One-shot coordinated read. Nil when there is no list yet. Throws when
     /// there is one that can't be read; whoever gets an error must not save
-    /// over it. Blocks while iCloud downloads the file or another device's
-    /// change is being put in place, so we never see a partial file.
+    /// over it. Blocks while another device's change is being put in place, so
+    /// we never see a partial file, but doesn't wait for a file that isn't here:
+    /// it asks for the download, and iCloud's report starts the next try.
     package func read() throws -> Data? {
+        let status = try? currentURL.promisedItemResourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        if status?.ubiquitousItemDownloadingStatus == .notDownloaded {
+            try FileManager.default.startDownloadingUbiquitousItem(at: currentURL)
+            throw CocoaError(.ubiquitousFileUnavailable)
+        }
         let data = try Data.saved(at: currentURL) { file in
             var coordError: NSError?
             var result: Result<Data, any Error> = .failure(CocoaError(.fileReadUnknown))
@@ -104,29 +118,23 @@ package final class ICloudCameraStorage {
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
         query.predicate = NSPredicate(format: "%K == %@", NSMetadataItemFSNameKey, Self.fileName)
-        let center = NotificationCenter.default
-        let gatherObs = center.addObserver(
-            forName: .NSMetadataQueryDidFinishGathering,
-            object: query,
-            queue: .main
-        ) { _ in
-            MainActor.assumeIsolated {
-                Self.shared.iCloudHasAnswered = true
-                Self.shared.remoteChangeHandler?()
-            }
-        }
-        let updateObs = center.addObserver(
-            forName: .NSMetadataQueryDidUpdate,
-            object: query,
-            queue: .main
-        ) { _ in
-            MainActor.assumeIsolated {
-                Self.shared.remoteChangeHandler?()
-            }
-        }
-        observers = [gatherObs, updateObs]
+        observe(query)
         query.start()
+    }
+
+    /// Takes iCloud's answers from this search. Separate from
+    /// `observeRemoteChanges`, so that tests can answer in iCloud's place.
+    package func observe(_ query: NSMetadataQuery) {
         metadataQuery = query
+        searchStarted = .now
+        for name in [Notification.Name.NSMetadataQueryDidFinishGathering, .NSMetadataQueryDidUpdate] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: query, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if name == .NSMetadataQueryDidFinishGathering { self?.iCloudHasAnswered = true }
+                    self?.remoteChangeHandler?()
+                }
+            })
+        }
     }
 
     /// The list this device kept before it used iCloud. It stays where it

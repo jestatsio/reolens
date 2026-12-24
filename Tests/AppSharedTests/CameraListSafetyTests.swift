@@ -248,6 +248,47 @@ struct CameraListSafetyTests {
         try setMode(0o700, folder)
         #expect(try storage.read() == Data("a".utf8))
     }
+
+    @Test("iCloud's search: its answer, the ten seconds, and a list it names that isn't here")
+    func iCloudSearch() throws {
+        /// An answer from iCloud, without iCloud.
+        final class Search: NSMetadataQuery {
+            nonisolated(unsafe) var names: [URL] = []
+            override var results: [Any] { names.map(Item.init(file:)) }
+        }
+        final class Item: NSMetadataItem {
+            private let file: URL
+            init(file: URL) {
+                self.file = file
+                super.init(url: FileManager.default.temporaryDirectory)!
+            }
+            override func value(forAttribute key: String) -> Any? { key == NSMetadataItemURLKey ? file : nil }
+        }
+        let folder = URL(filePath: "/nowhere/\(UUID().uuidString)")
+        let storage = ICloudCameraStorage(file: folder.appending(path: "Documents/cameras.json"), iCloudHasAnswered: false)
+        var changes = 0
+        storage.observeRemoteChanges { changes += 1 }
+        #expect(!storage.mayStartList(at: .now + .seconds(60)))  // not searching yet
+
+        let search = Search()
+        storage.observe(search)
+        #expect(!storage.mayStartList(at: .now + .seconds(9)))
+        #expect(storage.mayStartList(at: .now + .seconds(11)))
+        #expect(!storage.iCloudHasAnswered)
+        #expect(try storage.read() == nil)
+
+        NotificationCenter.default.post(name: .NSMetadataQueryDidFinishGathering, object: search)
+        #expect(storage.iCloudHasAnswered)
+        #expect(storage.mayStartList())
+        #expect(changes == 1)
+
+        search.names = [folder.appending(path: "Documents/Copies/cameras.json")]
+        #expect(try storage.read() == nil)
+        search.names.append(folder.appending(path: "Documents/cameras.json"))
+        #expect(throws: CocoaError.self) { try storage.read() }
+        NotificationCenter.default.post(name: .NSMetadataQueryDidUpdate, object: search)
+        #expect(changes == 2)
+    }
 }
 
 /// Passwords in memory, never in the real Keychain.
