@@ -553,6 +553,65 @@ struct CameraListSafetyTests {
         #expect(try storage.read() == Data("a".utf8))
     }
 
+    @Test("The file: nobody else gets in between reading and saving, and a plain one has no conflict")
+    func fileInOneStep() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "list-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "cameras.json")
+        let storage = ICloudCameraStorage(file: file)
+        try storage.write(Data("a".utf8))
+        #expect(storage.conflict() == nil)
+
+        let otherIsDone = DispatchSemaphore(value: 0)
+        try storage.inOneStep {
+            DispatchQueue.global().async {
+                NSFileCoordinator().coordinate(writingItemAt: file, error: nil) { try? Data("other".utf8).write(to: $0) }
+                otherIsDone.signal()
+            }
+            #expect(try storage.read() == Data("a".utf8))
+            #expect(Self.wait(for: otherIsDone, seconds: 0.2) == .timedOut)
+            try storage.write(Data("b".utf8))
+            #expect(try storage.read() == Data("b".utf8))
+        }
+        #expect(Self.wait(for: otherIsDone, seconds: 60) == .success)
+        #expect(try storage.read() == Data("other".utf8))
+
+        struct Failure: Error {}
+        #expect(throws: Failure.self) { try storage.inOneStep { throw Failure() } }
+        try storage.write(Data("c".utf8))  // the step is over, also after an error
+        #expect(try storage.read() == Data("c".utf8))
+    }
+
+    /// The coordinator hands out the new name of a file that was renamed while we waited.
+    @Test("iCloud renames the file while we wait for it: the renamed one isn't taken for the list")
+    func fileRenamedMeanwhile() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "list-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "cameras.json"), renamed = folder.appending(path: "cameras 2.json")
+        let storage = ICloudCameraStorage(file: file)
+        try storage.write(Data("ours".utf8))
+
+        let isMoving = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            let iCloud = NSFileCoordinator()
+            iCloud.coordinate(writingItemAt: file, options: .forMoving, writingItemAt: renamed, options: .forReplacing, error: nil) { file, renamed in
+                isMoving.signal()
+                Thread.sleep(forTimeInterval: 0.3)  // so that the save below is already waiting
+                try? FileManager.default.moveItem(at: file, to: renamed)
+                iCloud.item(at: file, didMoveTo: renamed)
+            }
+        }
+        #expect(Self.wait(for: isMoving, seconds: 60) == .success)
+        try? storage.write(Data("new".utf8))
+        #expect(try Data(contentsOf: renamed) == Data("ours".utf8))
+    }
+
+    private static func wait(for semaphore: DispatchSemaphore, seconds: Double) -> DispatchTimeoutResult {
+        semaphore.wait(timeout: .now() + seconds)
+    }
+
     @Test("iCloud's search: its answer, the ten seconds, and a list it names that isn't here")
     func iCloudSearch() throws {
         /// An answer from iCloud, without iCloud.
@@ -609,7 +668,7 @@ struct CameraListSafetyTests {
     /// One device with the app, and "elsewhere": devices that always see the current list.
     /// Leaves out the case in `comesBackOnce`, and a late list that takes our
     /// file's place while the app isn't running or couldn't read its own list:
-    /// only iCloud's conflict version has our cameras then, and the app doesn't use those yet.
+    /// only iCloud's conflict version has our cameras then (`CameraListConflictTests`).
     private func runSequence(seed: UInt64, reports: Bool) throws {
         var random = SeededRandom(state: seed)
         var names: [UUID: String] = [:]  // what the list has to hold
@@ -732,7 +791,7 @@ struct CameraListSafetyTests {
 }
 
 /// The same numbers for the same seed (SplitMix64).
-private struct SeededRandom: RandomNumberGenerator {
+struct SeededRandom: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {
         state &+= 0x9E37_79B9_7F4A_7C15
@@ -744,7 +803,7 @@ private struct SeededRandom: RandomNumberGenerator {
 }
 
 /// Passwords in memory, never in the real Keychain.
-private final class FakeKeychain: KeychainItems {
+final class FakeKeychain: KeychainItems {
     var stored: [String: String] = [:]
     func read(account: String, synced: Bool) -> String? { synced ? nil : stored[account] }
     func write(_ password: String, account: String, synced: Bool) -> Bool {

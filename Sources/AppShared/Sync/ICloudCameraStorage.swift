@@ -38,6 +38,8 @@ package final class ICloudCameraStorage {
     }
 
     private static let fileName = "cameras.json"
+    /// Where the file is while `inOneStep` holds it. A second coordinator would wait for the first forever.
+    private var heldURL: URL?
     private var metadataQuery: NSMetadataQuery?
     private var remoteChangeHandler: (@MainActor () -> Void)?
     private var observers: [any NSObjectProtocol] = []
@@ -68,23 +70,36 @@ package final class ICloudCameraStorage {
     /// we never see a partial file, but doesn't wait for a file that isn't here:
     /// it asks for the download, and iCloud's report starts the next try.
     package func read() throws -> Data? {
-        let status = try? currentURL.promisedItemResourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-        if status?.ubiquitousItemDownloadingStatus == .notDownloaded {
-            try FileManager.default.startDownloadingUbiquitousItem(at: currentURL)
-            throw CocoaError(.ubiquitousFileUnavailable)
-        }
-        let data = try Data.saved(at: currentURL) { file in
-            var coordError: NSError?
-            var result: Result<Data, any Error> = .failure(CocoaError(.fileReadUnknown))
-            NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: file, options: [], error: &coordError) { url in
-                result = Result { try Data(contentsOf: url) }
+        try requireDownloaded()
+        let data = if let heldURL {
+            try Data.saved(at: heldURL) { try Data(contentsOf: $0) }
+        } else {
+            try Data.saved(at: currentURL) { file in
+                var coordError: NSError?
+                var result: Result<Data, any Error> = .failure(CocoaError(.fileReadUnknown))
+                NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: file, options: [], error: &coordError) { url in
+                    result = Result { try Data(contentsOf: url) }
+                }
+                if let coordError { throw coordError }
+                return try result.get()
             }
-            if let coordError { throw coordError }
-            return try result.get()
         }
         // iCloud can name a file before anything of it is on this device.
         if data == nil, iCloudNamesTheList { throw CocoaError(.ubiquitousFileUnavailable) }
         return data
+    }
+
+    private func requireDownloaded() throws {
+        guard downloadStatus == .notDownloaded else { return }
+        try FileManager.default.startDownloadingUbiquitousItem(at: currentURL)
+        throw CocoaError(.ubiquitousFileUnavailable)
+    }
+
+    /// Nil outside iCloud.
+    private var downloadStatus: URLUbiquitousItemDownloadingStatus? {
+        var file = currentURL
+        file.removeAllCachedResourceValues()
+        return try? file.promisedItemResourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
     }
 
     /// Goes by the folder's name, so a copy that someone put in a subfolder doesn't count.
@@ -95,16 +110,49 @@ package final class ICloudCameraStorage {
         }
     }
 
-    /// One-shot coordinated atomic-replace write. Other devices observing
-    /// the file will see a single complete update, never a torn write.
-    package func write(_ data: Data) throws {
+    /// Runs `body` while nobody else, iCloud included, can change the file.
+    /// `read()` and `write(_:)` work inside.
+    package func inOneStep(_ body: () throws -> Void) throws {
+        try requireDownloaded()  // the coordinator would wait for the download
         var coordError: NSError?
         var result: Result<Void, any Error> = .failure(CocoaError(.fileWriteUnknown))
-        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: currentURL, options: .forReplacing, error: &coordError) { url in
-            result = Result { try data.write(to: url, options: .atomic) }
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: currentURL, options: .forMerging, error: &coordError) { url in
+            // Renamed while we waited: this isn't the list any more.
+            guard url.lastPathComponent == currentURL.lastPathComponent else { return }
+            heldURL = url
+            defer { heldURL = nil }
+            result = Result { try body() }
         }
         if let coordError { throw coordError }
         try result.get()
+    }
+
+    /// Atomic write. Other devices observing the file will see a single
+    /// complete update, never a torn write.
+    package func write(_ data: Data) throws {
+        guard let heldURL else { return try inOneStep { try write(data) } }
+        try data.write(to: heldURL, options: .atomic)
+    }
+
+    /// The versions that iCloud kept because two devices saved at the same
+    /// time. Nil when there are none, as always outside iCloud.
+    package func conflict() -> CameraListPersistence.Conflict? {
+        let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: currentURL) ?? []
+        guard !versions.isEmpty else { return nil }
+        return .init(
+            fileDate: NSFileVersion.currentVersionOfItem(at: currentURL)?.modificationDate,
+            isSettled: downloadStatus.map { $0 == .current } ?? true,
+            versions: versions.map { version in
+                .init(date: version.modificationDate) {
+                    // Reading one that isn't here would wait for the download.
+                    guard version.hasLocalContents else { throw CocoaError(.ubiquitousFileUnavailable) }
+                    return try Data(contentsOf: version.url)
+                } markResolved: {
+                    version.isResolved = true
+                    // Otherwise it stays in iCloud and uses the person's storage.
+                    try? version.remove()
+                }
+            })
     }
 
     /// Subscribe to remote-change notifications. Handler fires on the

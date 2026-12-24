@@ -42,9 +42,32 @@ public final class CameraListPersistence {
         @MainActor var mayStartList: Bool { get }
         /// The list from before iCloud. Default: none.
         @MainActor func legacyList() throws -> Data?
+        /// The lists that iCloud kept beside the saved one. Nil when there are none, the default.
+        @MainActor func conflict() -> Conflict?
+        /// Runs `body` so that no other device's list comes between what it
+        /// reads and what it writes. Default: just runs it.
+        @MainActor func inOneStep(_ body: () throws -> Void) throws
         /// Call `handler` when another device changes the list, and once when
         /// iCloud has answered. Default: never.
         @MainActor func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void)
+    }
+
+    /// Two devices saved the list at the same time. iCloud can't join them: it
+    /// picks one as the file and keeps the others.
+    public struct Conflict {
+        /// When the file was saved.
+        let fileDate: Date?
+        /// False while iCloud knows a newer file that isn't here yet. The one
+        /// that is here can then be one of `versions`, about to be replaced.
+        let isSettled: Bool
+        let versions: [Version]
+
+        public struct Version {
+            let date: Date?
+            let read: @MainActor () throws -> Data
+            /// Tells iCloud that the file has everything this version has.
+            let markResolved: @MainActor () -> Void
+        }
     }
 
     /// Shared production instance — uses the iCloud backend.
@@ -65,17 +88,48 @@ public final class CameraListPersistence {
         backend.observeRemoteChanges(handler)
     }
 
+    /// The list as it was found.
+    private struct Saved {
+        /// What the file holds, nil when there is none.
+        var file: [CameraEntry]?
+        /// The same, joined with the versions iCloud kept. Without a file, the old local list.
+        var list: [CameraEntry]?
+        /// The versions that `list` has everything of.
+        var joined: [Conflict.Version] = []
+        var isSettled = true
+    }
+
     /// The saved list. Nil when there is none yet (first launch). Throws when
     /// there is one that can't be read or decoded, e.g. because iCloud hasn't
     /// brought it or a newer version wrote it.
     ///
-    /// With `adoptingLegacy`, a missing list is replaced by the one from
+    /// When iCloud kept other versions of it, all are joined, and the result
+    /// is saved. With `adoptingLegacy`, a missing list is replaced by the one from
     /// before iCloud, but only once iCloud has said that it has none.
     public func load(adoptingLegacy: Bool = false) throws -> [CameraEntry]? {
+        let saved = try read(adoptingLegacy: adoptingLegacy)
+        guard saved.isSettled, saved.list != saved.file || !saved.joined.isEmpty else { return saved.list }
         do {
-            let entries = try backend.read().map(decode) ?? (adoptingLegacy ? adoptLegacyList() : nil)
+            return try save(adoptingLegacy: adoptingLegacy, isChange: false) { $0.isSettled ? $0.list : nil } ?? saved.list
+        } catch where saved.file != nil {
+            // The versions are still there, so the next try joins them again.
+            return saved.list
+        }
+    }
+
+    private func read(adoptingLegacy: Bool) throws -> Saved {
+        do {
+            var saved = Saved()
+            if let data = try backend.read() {
+                let file = try decode(data)
+                saved.file = file
+                saved.list = file
+                if let conflict = backend.conflict() { join(conflict, to: file, data, in: &saved) }
+            } else if adoptingLegacy {
+                saved.list = try legacyList()
+            }
             readFailed = false
-            return entries
+            return saved
         } catch {
             log.error("Couldn't read the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             if !readFailed {
@@ -86,19 +140,41 @@ public final class CameraListPersistence {
         }
     }
 
-    private func adoptLegacyList() throws -> [CameraEntry]? {
+    /// Adds every camera that is in a version but not in the file. Of two
+    /// states of one camera, the one from the list that was saved last wins.
+    private func join(_ conflict: Conflict, to file: [CameraEntry], _ fileData: Data, in saved: inout Saved) {
+        var lists: [(date: Date, data: Data, cameras: [CameraEntry])] = []
+        for version in conflict.versions {
+            do {
+                let data = try version.read()
+                lists.append((version.date ?? .distantPast, data, try decode(data)))
+                saved.joined.append(version)
+            } catch {
+                // It stays with iCloud, for a later try or a newer version of the app.
+                log.error("Couldn't read a kept camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            }
+        }
+        // Where the dates don't decide, the content does, so that every device gets the same order.
+        lists.sort { $0.date == $1.date ? $0.data.lexicographicallyPrecedes($1.data) : $0.date > $1.date }
+        let newer = lists.prefix { $0.date > conflict.fileDate ?? .distantFuture }
+        let newestFirst = newer.flatMap(\.cameras) + file + lists.dropFirst(newer.count).flatMap(\.cameras)
+        var known = Set(file.map(\.id))
+        let missing = newestFirst.filter { known.insert($0.id).inserted }
+        saved.list = (file + missing).map { camera in newestFirst.first { $0.id == camera.id } ?? camera }
+        // The same bytes are the same save: ours lost, and the list that won isn't here yet.
+        saved.isSettled = conflict.isSettled && !lists.contains { $0.data == fileData }
+    }
+
+    private func legacyList() throws -> [CameraEntry]? {
         guard let old = try backend.legacyList() else { return nil }
         guard backend.iCloudHasAnswered else { throw CocoaError(.ubiquitousFileUnavailable) }
-        let entries: [CameraEntry]
         do {
-            entries = try decode(old)
+            return try decode(old)
         } catch {
             // Nothing will repair it, so it must not keep the person from starting anew.
             log.error("Ignoring the old local list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return nil
         }
-        try backend.write(old)
-        return entries
     }
 
     private func decode(_ data: Data) throws -> [CameraEntry] {
@@ -110,15 +186,37 @@ public final class CameraListPersistence {
     /// way, or can't be written. `change` runs only when it could be read.
     @discardableResult
     func update(adoptingLegacy: Bool = false, _ change: ([CameraEntry]?) -> [CameraEntry]) throws -> [CameraEntry] {
-        let stored = try load(adoptingLegacy: adoptingLegacy)
+        try save(adoptingLegacy: adoptingLegacy, isChange: true) { saved in
+            let entries = change(saved.list)
+            guard saved.list != nil || backend.mayStartList else { throw CocoaError(.ubiquitousFileUnavailable) }
+            return entries
+        } ?? []
+    }
+
+    /// Reads the list and saves what `change` makes of it, in one step.
+    /// If that is nil, everything stays as it is.
+    private func save(
+        adoptingLegacy: Bool, isChange: Bool, _ change: (Saved) throws -> [CameraEntry]?
+    ) throws -> [CameraEntry]? {
+        var entries: [CameraEntry]?
         do {
-            let entries = change(stored)
-            guard stored != nil || backend.mayStartList else { throw CocoaError(.ubiquitousFileUnavailable) }
-            try backend.write(JSONEncoder().encode(entries))
+            try backend.inOneStep {
+                let saved = try read(adoptingLegacy: adoptingLegacy)
+                entries = try change(saved)
+                guard let entries else { return }
+                if isChange || entries != saved.file {
+                    try backend.write(JSONEncoder().encode(entries))
+                }
+                guard !saved.joined.isEmpty else { return }
+                for version in saved.joined { version.markResolved() }
+                log.info("Joined \(saved.joined.count, privacy: .public) kept camera lists with the current one")
+            }
             return entries
         } catch {
-            log.error("Couldn't save the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-            Task { await errors.record(.persistence(.write(path: "cameras.json")), context: "cameraList.save") }
+            if !readFailed {
+                log.error("Couldn't save the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+                Task { await errors.record(.persistence(.write(path: "cameras.json")), context: "cameraList.save") }
+            }
             throw error
         }
     }
@@ -128,6 +226,8 @@ public extension CameraListPersistence.Backend {
     var iCloudHasAnswered: Bool { true }
     @MainActor var mayStartList: Bool { iCloudHasAnswered }
     func legacyList() -> Data? { nil }
+    func conflict() -> CameraListPersistence.Conflict? { nil }
+    @MainActor func inOneStep(_ body: () throws -> Void) throws { try body() }
     func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {}
 }
 
@@ -141,6 +241,8 @@ public struct ICloudCameraStorageBackend: CameraListPersistence.Backend {
     public static let shared = ICloudCameraStorageBackend()
     public func read() throws -> Data? { try ICloudCameraStorage.shared.read() }
     public func write(_ data: Data) throws { try ICloudCameraStorage.shared.write(data) }
+    public func conflict() -> CameraListPersistence.Conflict? { ICloudCameraStorage.shared.conflict() }
+    public func inOneStep(_ body: () throws -> Void) throws { try ICloudCameraStorage.shared.inOneStep(body) }
     public var iCloudHasAnswered: Bool { ICloudCameraStorage.shared.iCloudHasAnswered }
     public var mayStartList: Bool { ICloudCameraStorage.shared.mayStartList() }
     public func legacyList() throws -> Data? { try ICloudCameraStorage.shared.legacyList() }
