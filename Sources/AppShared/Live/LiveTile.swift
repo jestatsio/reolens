@@ -124,12 +124,7 @@ public struct LiveTile: View {
         .onAppear {
             isVisible = true
         }
-        .task(id: channel.channel) {
-            guard LiveTileRules.startsOnItsOwn(
-                showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
-            ) else { return }
-            startPlayer(mayWake: onTap == nil)
-        }
+        .task(id: channel.channel) { resume() }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
         }
@@ -189,17 +184,18 @@ public struct LiveTile: View {
         player = nil
     }
 
-    /// After a pause, or a switch from stills to live. Unlike opening the
-    /// camera, this never wakes one.
+    /// When the tile appears, after a pause, and after a switch from stills to
+    /// live. An open camera is woken, also when it comes back from fullscreen.
+    /// One in a grid never is.
     private func resume() {
-        guard !needsWake, LiveTileRules.startsOnItsOwn(
-            showsStill: preferPreview, paused: paused, needsWake: false, opensOnTap: onTap != nil
+        guard LiveTileRules.startsOnItsOwn(
+            showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
         ) else { return }
-        startPlayer(mayWake: false)
+        startPlayer(mayWake: onTap == nil)
     }
 
-    /// - Parameter mayWake: False in a grid and after a pause. A tile can
-    ///   learn that its camera runs on a battery while it waits its turn.
+    /// - Parameter mayWake: False in a grid. A tile can learn that its camera
+    ///   runs on a battery while it waits its turn.
     private func startPlayer(mayWake: Bool) {
         // A tile that shows a still or is off screen must not open a stream.
         if preferPreview || !isVisible { return }
@@ -362,7 +358,7 @@ public struct LiveTile: View {
     private var nameBadge: some View {
         HStack(spacing: 6) {
             Image(systemName: channel.isAsleep ? "moon.zzz" : "video.fill")
-            Text(channel.name ?? "Channel \(channel.channel + 1)")
+            Text(channel.title)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
             Spacer()
@@ -451,6 +447,14 @@ private struct SnapshotMessage: Equatable {
             text = "Save failed: \(message)"
             tint = .red
         }
+    }
+}
+
+extension ChannelStatus {
+    /// The camera's name, or its place on the hub when it has none.
+    var title: String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "Channel \(channel + 1)" : name
     }
 }
 

@@ -93,6 +93,9 @@ struct CameraDetailView: View {
 
 struct MultiChannelGridView: View {
     let session: CameraSession
+    /// Whether this is the grid in the fullscreen window.
+    var inFullscreen = false
+    @State private var isFullscreen = false
     @Environment(CameraStore.self) private var store
     @State private var richViewerChannel: ChannelStatus?
     /// Channel ID currently being dragged. Drives the dim-while-dragging
@@ -122,7 +125,7 @@ struct MultiChannelGridView: View {
         // has a small per-device concurrent-session cap; running 20+ sub-stream
         // sessions while a main-stream session is also open exhausts it and
         // the hub starts dropping streams after a few seconds.
-        let richViewerOpen = richViewerChannel != nil
+        let richViewerOpen = richViewerChannel != nil || isFullscreen
         let preset = store.gridPreset(for: session.entry.id)
         VStack(spacing: 0) {
             gridControlBar
@@ -132,6 +135,9 @@ struct MultiChannelGridView: View {
         .sheet(item: $richViewerChannel) { channel in
             RichViewerSheet(session: session, channel: channel)
                 .cameraListSaveAlert(for: store)
+        }
+        .fullscreenVideo(isPresented: $isFullscreen) {
+            MultiChannelGridView(session: session, inFullscreen: true)
         }
         // 0.5.1 — All Recordings sheet, reachable from the grid
         // control bar so users with multi-channel hubs can browse
@@ -262,13 +268,13 @@ struct MultiChannelGridView: View {
                 Label("All Recordings", systemImage: "clock.arrow.circlepath")
             }
             .help("Browse recordings across every camera on this hub. New in 0.5.1.")
-            Button {
-                FullscreenViewer.shared.presentGrid(session: session, store: store)
-            } label: {
-                Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+            if !inFullscreen {
+                Button { isFullscreen = true } label: {
+                    Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .help("Show the whole grid in a fullscreen window — press Esc to exit")
+                .keyboardShortcut("f", modifiers: [.command, .control])
             }
-            .help("Show the whole grid in a fullscreen window — press Esc to exit")
-            .keyboardShortcut("f", modifiers: [.command, .control])
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

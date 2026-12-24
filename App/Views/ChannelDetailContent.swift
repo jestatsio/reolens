@@ -13,6 +13,7 @@ struct ChannelDetailContent: View {
     let channel: ChannelStatus
     @Environment(CameraStore.self) private var store
     @State private var tab: Tab = .live
+    @State private var isFullscreen = false
 
     enum Tab: String, Hashable, CaseIterable, Identifiable {
         case live, recordings, settings
@@ -61,6 +62,9 @@ struct ChannelDetailContent: View {
             cameraName: session.entry.displayName,
             channelID: channel.channel
         )
+        .fullscreenVideo(isPresented: $isFullscreen) {
+            FullscreenLiveView(session: session, channel: channel)
+        }
         .onAppear { consumeRecordingScrollIfAny() }
         // ChannelDetailContent is re-used across channel changes (the
         // sidebar selection swaps which channel we render). Pick up
@@ -133,7 +137,7 @@ struct ChannelDetailContent: View {
         return VStack(spacing: 0) {
             ZStack {
                 Color.black
-                LiveTile(session: session, channel: channel, stream: .main)
+                LiveTile(session: session, channel: channel, stream: .main, paused: isFullscreen)
                     .aspectRatio(isDual ? 32.0 / 9.0 : 16.0 / 9.0, contentMode: .fit)
                     // Force SwiftUI to rebuild the tile when the user
                     // switches channels. Without an explicit identity,
@@ -176,22 +180,8 @@ struct ChannelDetailContent: View {
         }
     }
 
-    /// Open a dedicated borderless fullscreen window. The previous
-    /// approach (toggle native fullscreen on the host window + hide
-    /// chrome) was unreliable — the host window's `toggleFullScreen`
-    /// didn't always fire, and even when it did, only part of the
-    /// chrome would collapse. A separate top-level `NSWindow` with
-    /// just the video and an X to dismiss is what every consumer
-    /// video app does, and it works regardless of how this view is
-    /// hosted (inline detail pane, rich-viewer sheet, etc.).
     private var fullscreenToggle: some View {
-        Button {
-            FullscreenViewer.shared.presentSingle(
-                session: session,
-                channel: channel,
-                store: store
-            )
-        } label: {
+        Button { isFullscreen = true } label: {
             Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
         }
         .help("Show this camera feed full-screen — press Esc to exit")
