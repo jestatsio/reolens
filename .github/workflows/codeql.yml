@@ -1,0 +1,69 @@
+name: CodeQL
+
+# Replaces GitHub's default code scanning setup, whose Macs have Swift 6.3.
+# The package needs Swift 6.4, so the Swift scan runs where CI builds.
+# GitHub rejects these results while the default setup is still on.
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    branches: [main, 'release/**']
+  schedule:
+    - cron: '23 9 * * 1'
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            runner: ubuntu-latest
+            build-mode: none
+          - language: python
+            runner: ubuntu-latest
+            build-mode: none
+          - language: swift
+            runner: xcode-27
+            build-mode: manual
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select latest Xcode 27
+        if: matrix.language == 'swift'
+        run: |
+          XCODE_PATH=$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -n 1)
+          if [ -z "$XCODE_PATH" ]; then
+            echo "No released Xcode 27.x found." >&2
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+          echo "$XCODE_PATH/Contents/Developer/usr/bin" >> "$GITHUB_PATH"
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build
+        if: matrix.language == 'swift'
+        run: xcrun swift build
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
