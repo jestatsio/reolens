@@ -104,3 +104,21 @@ struct StreamingEngineHeaderTests {
         #expect(StreamingEngine.parseContentRangeTotal(header: "completely wrong") == nil)
     }
 }
+
+@MainActor
+@Suite("Saving a clip that isn't on this device yet")
+struct FullDownloadTests {
+    /// A missing local file goes through the same download code as a camera, with no network.
+    @Test("a failed download ends with an error instead of waiting forever", .timeLimit(.minutes(1)))
+    func failureEnds() async {
+        let recording = PlayableRecording(
+            id: "missing", displayName: "missing", cameraID: UUID(), cameraName: "Test", channel: 0,
+            startDate: nil, endDate: nil,
+            highQuality: .init(url: URL(filePath: "/nonexistent/reolens-missing.mp4"), file: nil),
+            lowQuality: nil, initialQuality: .high
+        )
+        await #expect(throws: (any Error).self) {
+            try await RecordingPlaybackEngine(recording: recording).prepareFullDownload(quality: .high)
+        }
+    }
+}
