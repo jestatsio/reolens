@@ -364,9 +364,9 @@ public actor StreamingEngine {
     /// covered, and returns the concatenated bytes.
     func bytes(in range: Range<Int64>) async throws -> Data {
         try await ensureScratch()
-        let missing = missingRanges(within: range)
-        for sub in missing {
-            _ = try await fetch(range: sub, isProbe: false)
+        // Again and again, because a camera can send less than was asked for.
+        while let missing = missingRanges(within: range).first {
+            _ = try await fetch(range: missing, isProbe: false)
         }
         return try readScratch(range: range)
     }
@@ -429,6 +429,9 @@ public actor StreamingEngine {
         // Any later piece comes with 206. With 200 it's an error text.
         if http.statusCode >= 400 || (!isProbe && http.statusCode != 206) {
             throw URLError(.badServerResponse, userInfo: ["status": http.statusCode])
+        }
+        if http.statusCode == 206, data.isEmpty || data.count > range.count {
+            throw URLError(.badServerResponse)
         }
 
         try await ensureScratch()

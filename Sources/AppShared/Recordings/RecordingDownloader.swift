@@ -181,12 +181,14 @@ public final class RecordingDownloader {
 
     nonisolated static let notAVideo = "The camera didn't return a video for that clip"
 
-    /// Whether the file starts the way every MP4 does, with an `ftyp` box.
-    /// Cameras can report an error with HTTP 200, so the status can't tell.
+    /// Whether the file starts with a box that an MP4 may start with, nearly
+    /// always `ftyp`. Cameras can report an error with HTTP 200, so the status
+    /// can't tell.
     nonisolated static func isMP4(_ file: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
         defer { try? handle.close() }
-        return (try? handle.read(upToCount: 8))?.dropFirst(4) == Data("ftyp".utf8)
+        let name = (try? handle.read(upToCount: 8))?.dropFirst(4)
+        return ["ftyp", "styp", "free", "skip", "wide", "moov", "mdat"].contains { name == Data($0.utf8) }
     }
 
     // MARK: - Logging helpers
@@ -298,17 +300,24 @@ public final class RecordingDownloader {
                 await finishWithFailure("Server returned non-HTTP response")
                 return
             }
-            if http.statusCode == 206,
-               let total = parseContentRangeTotal(http: http),
-               total >= Self.minSizeForParallel {
+            let total = parseContentRangeTotal(http: http)
+            if http.statusCode == 206, Int64(data.count) != total.map({ min(Self.chunkSize, $0) }) {
+                // Cut short, or of unknown total: the pieces wouldn't add up to the clip.
+                // `cancel()` can't stop the fallback if it hasn't started yet.
+                if Task.isCancelled { return }
+                log.info("Optimistic first chunk got 206 but not the piece asked for (\(data.count) bytes); falling back to single-stream")
+                await downloadSingleStream(url: url)
+                return
+            }
+            if http.statusCode == 206, let total, total >= Self.minSizeForParallel {
                 log.info("Optimistic first chunk got 206 (\(data.count) bytes); total=\(total) — parallel download (\(Self.concurrency) chunks of \(Self.chunkSize / 1024 / 1024) MB)")
                 await downloadParallel(url: url, total: total, firstChunk: data)
                 return
             }
             if http.statusCode == 206 {
-                // 206 but total too small (or unparseable Content-Range):
-                // we already have the file — write it out and finish.
-                log.info("Optimistic first chunk got 206 but file is small/unparseable; saving directly (\(data.count) bytes)")
+                // 206 but total too small to split: we already have the
+                // file — write it out and finish.
+                log.info("Optimistic first chunk got 206 but file is small; saving directly (\(data.count) bytes)")
                 await finishWithSingleData(data, downloadURL: url)
                 return
             }
@@ -480,6 +489,7 @@ public final class RecordingDownloader {
                             offset: range.start,
                             bytes: asyncBytes
                         )
+                        guard written == range.end - range.start + 1 else { throw URLError(.badServerResponse) }
                         let elapsed = Date().timeIntervalSince(started)
                         log.info("chunk[\(idx)] done bytes=\(range.start)-\(range.end) status=\(http?.statusCode ?? -1) received=\(written) bytes in \(elapsed, format: .fixed(precision: 2))s (\(Double(written) / 1024 / max(elapsed, 0.001), format: .fixed(precision: 0)) KB/s)")
                         return written

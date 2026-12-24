@@ -125,7 +125,7 @@ struct FullDownloadTests {
 
     @Test("a finished download hands over the whole clip", .timeLimit(.minutes(1)))
     func finishes() async throws {
-        let camera = try LoopbackCamera(clip: "\0\0\0 ftyp whole clip")
+        let camera = try LoopbackCamera { _ in ("200 OK", Data("\0\0\0 ftyp whole clip".utf8)) }
         defer { camera.listener.cancel() }
         let file = try await PlayableRecordingTransferable.fullDownload(from: try #require(await camera.start()), camera: UUID())
         defer { try? FileManager.default.removeItem(at: file) }
@@ -135,7 +135,7 @@ struct FullDownloadTests {
     @Test("two cameras with a clip of the same name each get their own", .timeLimit(.minutes(1)))
     func sameNameTwoCameras() async throws {
         func save(_ clip: String, from cameraID: UUID) async throws -> String {
-            let camera = try LoopbackCamera(clip: clip)
+            let camera = try LoopbackCamera { _ in ("200 OK", Data(clip.utf8)) }
             defer { camera.listener.cancel() }
             let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "Mp4Record/RecM01.mp4")])
             let recording = PlayableRecording(
@@ -153,22 +153,63 @@ struct FullDownloadTests {
     }
 
     /// The camera answers with an error text and HTTP 200: at once, or when asked for a later piece of the clip.
-    @Test("an error text is never stored as a clip", .timeLimit(.minutes(1)), arguments: [nil, 600_000])
-    func errorTextIsNoClip(clipSize: Int?) async throws {
-        let camera = try LoopbackCamera(clip: clipSize == nil ? LoopbackCamera.errorText : "\0\0\0 ftyp", size: clipSize)
+    @Test("an error text is never stored as a clip", .timeLimit(.minutes(1)), arguments: [false, true])
+    func errorTextIsNoClip(later: Bool) async throws {
+        let camera = try LoopbackCamera { range in
+            later && range?.lowerBound == 0 ? LoopbackCamera.part(range) : ("200 OK", Data(#"[{"cmd":"Download","code":1}]"#.utf8))
+        }
         defer { camera.listener.cancel() }
         let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "RecM01.mp4")])
         let id = UUID()
 
         let error = await #expect(throws: URLError.self) { try await PlayableRecordingTransferable.fullDownload(from: url, camera: id) }
-        if clipSize == nil { #expect(error?.localizedDescription == RecordingDownloader.notAVideo) }
+        if !later { #expect(error?.localizedDescription == RecordingDownloader.notAVideo) }
         #expect(RecordingDownloader.cachedFile(for: url, camera: id) == nil)
 
         let engine = StreamingEngine(upstreamURL: url, camera: id)
         let size = try await engine.awaitTotalSize()
-        if clipSize != nil { await #expect(throws: URLError.self) { try await engine.bytes(in: 300_000..<size) } }
+        if later { await #expect(throws: URLError.self) { try await engine.bytes(in: 0..<size) } }
         #expect(await !engine.isComplete)
         #expect(RecordingDownloader.cachedFile(for: url, camera: id) == nil)
+        await engine.cancelAll()
+    }
+
+    /// How a camera can answer other than with exactly the piece it was asked for.
+    enum Habit: CaseIterable { case ignoresRange, shortPieces, shortLaterPieces, hidesSize }
+
+    @Test("a stored clip is the whole clip, or there is none", .timeLimit(.minutes(1)), arguments: Habit.allCases)
+    func wholeClipOrNone(habit: Habit) async throws {
+        let camera = try LoopbackCamera { range in
+            switch habit {
+            case .ignoresRange: LoopbackCamera.part(nil)
+            case .shortPieces: LoopbackCamera.part(range, limit: 1 << 20)
+            case .shortLaterPieces: LoopbackCamera.part(range, limit: range?.lowerBound == 0 ? nil : 1 << 19)
+            case .hidesSize: LoopbackCamera.part(range, namesSize: false)
+            }
+        }
+        defer { camera.listener.cancel() }
+        let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "RecM01.mp4")])
+
+        let downloaded = UUID()
+        if habit == .shortLaterPieces {
+            await #expect(throws: URLError.self) { try await PlayableRecordingTransferable.fullDownload(from: url, camera: downloaded) }
+            #expect(RecordingDownloader.cachedFile(for: url, camera: downloaded) == nil)
+        } else {
+            let file = try await PlayableRecordingTransferable.fullDownload(from: url, camera: downloaded)
+            #expect(try Data(contentsOf: file) == LoopbackCamera.clip)
+        }
+
+        let streamed = UUID()
+        let engine = StreamingEngine(upstreamURL: url, camera: streamed)
+        if habit == .hidesSize {
+            await #expect(throws: URLError.self) { try await engine.awaitTotalSize() }
+            #expect(RecordingDownloader.cachedFile(for: url, camera: streamed) == nil)
+        } else {
+            let size = try await engine.awaitTotalSize()
+            #expect(try await engine.bytes(in: 0..<size) == LoopbackCamera.clip)
+            let file = try #require(RecordingDownloader.cachedFile(for: url, camera: streamed))
+            #expect(try Data(contentsOf: file) == LoopbackCamera.clip)
+        }
         await engine.cancelAll()
     }
 
@@ -203,38 +244,44 @@ struct FullDownloadTests {
     }
 }
 
-/// Takes one request on this Mac's loopback address. Without a clip it never answers.
+/// Answers requests on this Mac's loopback address. Without an answer it never does.
 private struct LoopbackCamera {
+    /// Gets the range that was asked for. A status can bring a header line along.
+    typealias Answer = @Sendable (_ range: ClosedRange<Int>?) -> (status: String, body: Data)
+
     let listener: NWListener
     let requested = AsyncStream.makeStream(of: Void.self)
     let hungUp = AsyncStream.makeStream(of: Void.self)
-    static let errorText = #"[{"cmd":"Download","code":1,"error":{"rspCode":-6}}]"#
-    private let clip: String?
-    private let size: Int?
+    private let answer: Answer?
 
-    /// With a `size`, `clip` is only the first piece, and an error text follows.
-    init(clip: String? = nil, size: Int? = nil) throws {
-        self.clip = clip
-        self.size = size
+    /// Longer than the first piece of a download (4 MiB), and different in every MiB.
+    static let clip = (1...5).reduce(Data("\0\0\0 ftyp".utf8)) { $0 + Data(repeating: $1, count: 1 << 20) }
+
+    /// The part of `clip` that was asked for, at most `limit` bytes of it.
+    static func part(_ range: ClosedRange<Int>?, limit: Int? = nil, namesSize: Bool = true) -> (status: String, body: Data) {
+        guard let range else { return ("200 OK", clip) }
+        let body = clip[range.clamped(to: 0...clip.count - 1)].prefix(limit ?? clip.count)
+        let size = namesSize ? "\(clip.count)" : "*"
+        return ("206 Partial Content\r\nContent-Range: bytes \(body.startIndex)-\(body.endIndex - 1)/\(size)", body)
+    }
+
+    init(answer: Answer? = nil) throws {
+        self.answer = answer
         let local = NWParameters.tcp
         local.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: local)
     }
 
     func start() async -> URL? {
-        listener.newConnectionHandler = { [clip, size, requested, hungUp] connection in
+        listener.newConnectionHandler = { [answer, requested, hungUp] connection in
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { request, _, _, _ in
                 requested.continuation.yield()
-                if let clip {
-                    var (status, body) = ("200 OK", clip)
-                    if let size {
-                        let isFirst = String(decoding: request ?? Data(), as: UTF8.self).contains("bytes=0-")
-                        (status, body) = isFirst
-                            ? ("206 Partial Content\r\nContent-Range: bytes 0-\(clip.utf8.count - 1)/\(size)", clip) : (status, Self.errorText)
-                    }
-                    let reply = "HTTP/1.1 \(status)\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
-                    connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in })
+                if let answer {
+                    let asked = String(decoding: request ?? Data(), as: UTF8.self).firstMatch(of: /bytes=(\d+)-(\d+)/)
+                    let (status, body) = answer(asked.flatMap { match in Int(match.1).flatMap { from in Int(match.2).map { from...$0 } } })
+                    let head = "HTTP/1.1 \(status)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in })
                 }
                 // The request is in, so the next thing to arrive is the caller hanging up.
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in

@@ -215,7 +215,8 @@ struct LiveCameraAPIHelperTests {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         #expect(!RecordingDownloader.isMP4(file))
-        for (bytes, expected) in [(Data([0, 0, 0, 32]) + Data("ftypisom".utf8), true), (Data(#"[{"cmd":"Download","code":1}]"#.utf8), false), (Data(), false)] {
+        let starts = ["ftyp", "styp", "free", "skip", "wide", "moov", "mdat"].map { (Data([0, 0, 0, 32]) + Data($0.utf8), true) }
+        for (bytes, expected) in starts + [(Data(#"[{"cmd":"Download","code":1}]"#.utf8), false), (Data(), false)] {
             try bytes.write(to: file)
             #expect(RecordingDownloader.isMP4(file) == expected)
         }
