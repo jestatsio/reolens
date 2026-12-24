@@ -392,6 +392,8 @@ public struct RecordingPlayerSheet: View {
                 )
                 try Task.checkCancellation()
                 let result = await ClipPhotosSaver.save(videoFileURL: url)
+                // The overlay may already belong to a newer save.
+                guard !Task.isCancelled else { return }
                 switch result {
                 case .saved:
                     exportState = .succeeded("Saved to Photos.")
