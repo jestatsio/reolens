@@ -53,6 +53,7 @@ public enum MCPTools {
     private static let typesProp: JSONValue = [
         "type": "array", "items": ["type": "string"], "description": .string("Detection categories: \(detectionKinds)."),
     ]
+    private static let textProp: JSONValue = ["type": "string", "description": "Words to find in the description or trigger names."]
     private static let recordingProp: JSONValue = [
         "type": "string", "description": "Recording id from recordings_search or camera_recordings, for this same camera.",
     ]
@@ -105,14 +106,14 @@ public enum MCPTools {
              description: "Search one camera's stored recordings in a time window of up to 31 days, newest first. Follow nextCursor to page. For several cameras, use recordings_search.",
              inputSchema: schema([
                 "camera": cameraProp, "channel": channelProp,
-                "from": windowStart, "to": windowEnd, "types": typesProp,
+                "from": windowStart, "to": windowEnd, "types": typesProp, "text": textProp,
                 "cursor": ["type": "string", "description": "Opaque cursor from a previous page."],
                 "limit": ["type": "integer", "description": "Maximum items in this page."],
              ], required: ["camera", "from", "to"])),
         Tool(name: "recordings_search",
-             description: "Search the stored recordings of every camera at once in a time window of up to 31 days, newest first. Returns times, triggers and sizes, never pictures. notSearched lists cameras that could not be reached. To open a result, pass its camera and recording id, plus its channel if the name is not unique.",
+             description: "Search the stored recordings of every camera at once in a time window of up to 31 days, newest first. Returns times, triggers, sizes and any saved description, never pictures. Descriptions are written by AI and can be wrong. notSearched lists cameras that could not be reached. more means older matches may exist: page through each camera with camera_recordings. To open a result, pass its camera and recording id, plus its channel if the name is not unique.",
              inputSchema: schema([
-                "from": windowStart, "to": windowEnd, "types": typesProp,
+                "from": windowStart, "to": windowEnd, "types": typesProp, "text": textProp,
                 "limit": ["type": "integer", "description": "Maximum recordings to return, 1 to 500. Defaults to 100."],
              ], required: ["from", "to"])),
         Tool(name: "camera_recording_frames",

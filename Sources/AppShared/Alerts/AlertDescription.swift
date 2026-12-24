@@ -34,6 +34,7 @@ public struct AlertDescription: Sendable {
         writtenHere: Bool,
         describer: EventDescriber = .shared,
         saved: EventDescriptions = .shared,
+        events: MotionEventStream = .shared,
         limit: Duration = limit,
         clock: some Clock<Duration> = ContinuousClock()
     ) async -> AlertDescription {
@@ -46,13 +47,22 @@ public struct AlertDescription: Sendable {
             var text = description.text
             if text == nil { text = await description.late?.value }
             guard let text else { return }
-            // Drops it if descriptions were turned off meanwhile.
-            await saved.add([EventDescription(
+            await save(EventDescription(
                 cameraID: cameraID, channel: Int(event.channelID), cameraName: cameraName,
                 detection: detection, time: receivedAt, text: text
-            )])
+            ), tag: tag, in: saved, events: events)
         }
         return description
+    }
+
+    /// Keeps a text on this device, then sends it to the API's event stream.
+    /// Neither happens if descriptions were turned off meanwhile.
+    static func save(_ description: EventDescription, tag: String, in saved: EventDescriptions, events: MotionEventStream) async {
+        guard await saved.add([description]) else { return }
+        await events.publish(.init(
+            cameraID: description.cameraID, channel: description.channel,
+            kind: .described(tag: tag, text: description.text), timestamp: description.time
+        ))
     }
 
     /// Never takes longer than `limit`. The work goes on after that, in `late`.

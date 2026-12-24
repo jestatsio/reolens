@@ -16,10 +16,12 @@ private let log = Logger(subsystem: "com.reolens.app", category: "api")
 /// these types. Per-camera operations connect the session on demand.
 public struct LiveCameraAPI: CameraAPI {
     private let store: CameraStore
+    private let descriptions: EventDescriptions
     private let listed = ListedRecordings()
 
-    public init(store: CameraStore) {
+    public init(store: CameraStore, descriptions: EventDescriptions = .shared) {
         self.store = store
+        self.descriptions = descriptions
     }
 
     // MARK: Devices & channels
@@ -91,7 +93,9 @@ public struct LiveCameraAPI: CameraAPI {
 
     public func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage {
         let session = try await connectedSession(id)
-        return try await searchRecordings(session, channel: channel, query: query)
+        let clips = try await searchRecordings(session, channel: channel, query: query)
+        // Off the main actor: a month of clips and descriptions takes a while to match.
+        return Self.page(of: clips, from: await descriptions.all(), cameraID: await session.entry.id, channel: channel, query: query)
     }
 
     public func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
@@ -303,8 +307,7 @@ public struct LiveCameraAPI: CameraAPI {
     }
 
     @MainActor
-    private func searchRecordings(_ session: CameraSession, channel: Int, query: RecordingQuery) async throws -> RecordingPage {
-        let types = Set(query.types ?? [])
+    private func searchRecordings(_ session: CameraSession, channel: Int, query: RecordingQuery) async throws -> [RecordingResource] {
         let uid = session.liveChannels.first { $0.channel == channel }?.uid
         var askDevice = true
         var found: [RecordingID: RecordingResource] = [:]   // a clip can span midnight
@@ -316,7 +319,7 @@ public struct LiveCameraAPI: CameraAPI {
                 )
                 let clips = try await Self.labeled(
                     envelope.SearchResult.File ?? [], day: day, channel: channel, uid: uid,
-                    source: session, needed: !types.isEmpty, askDevice: &askDevice
+                    source: session, needed: Self.needsTriggers(query), askDevice: &askDevice
                 )
                 for clip in clips where found[clip.id]?.triggers.isEmpty != false { found[clip.id] = clip }
             } catch {
@@ -324,14 +327,47 @@ public struct LiveCameraAPI: CameraAPI {
             }
         }
         await listed.add(found.keys, camera: session.entry.id.uuidString, channel: channel)
-        var items = found.values.sorted { ($0.start, $0.id) > ($1.start, $1.id) }   // newest first
+        return Array(found.values)
+    }
+
+    /// One page of the clips that match, newest first.
+    static func page(
+        of clips: [RecordingResource], from saved: [EventDescription], cameraID: UUID, channel: Int, query: RecordingQuery
+    ) -> RecordingPage {
+        var items = clips.sorted { ($0.start, $0.id) > ($1.start, $1.id) }
+        let types = Set(query.types ?? [])
         if !types.isEmpty { items = items.filter { !types.isDisjoint(with: $0.triggers) } }
+        func described(_ clips: [RecordingResource]) -> [RecordingResource] {
+            Self.described(clips, from: saved, cameraID: cameraID, channel: channel, query: query)
+        }
+        if query.text != nil { items = described(items) }
         let offset = Self.decodeCursor(query.cursor)
         let limit = min(max(query.limit ?? 200, 1), 1000)
         let pageItems = Array(items.dropFirst(offset).prefix(limit))
         let nextOffset = offset + pageItems.count
         let nextCursor = nextOffset < items.count ? Self.encodeCursor(nextOffset) : nil
-        return RecordingPage(items: pageItems, nextCursor: nextCursor)
+        return RecordingPage(items: query.text == nil ? described(pageItems) : pageItems, nextCursor: nextCursor)
+    }
+
+    /// Adds the saved text of an alert inside each clip, the first that matches
+    /// `text` if there are several, then keeps the clips that match. The model
+    /// never runs for an API request.
+    static func described(
+        _ clips: [RecordingResource], from saved: [EventDescription], cameraID: UUID, channel: Int, query: RecordingQuery
+    ) -> [RecordingResource] {
+        clips.compactMap { clip in
+            var clip = clip
+            let texts = saved.texts(cameraID: cameraID, channel: channel, from: clip.start, to: clip.end)
+            clip.description = texts.first { query.matches(description: $0, triggers: clip.triggers) }
+            return query.matches(description: clip.description, triggers: clip.triggers) ? clip : nil
+        }
+    }
+
+    /// Whether a clip without triggers could be left out by mistake: a type is
+    /// asked for, or `text` has the name of one.
+    static func needsTriggers(_ query: RecordingQuery) -> Bool {
+        query.types?.isEmpty == false
+            || !SearchWords.set(query.text ?? "").isDisjoint(with: DetectionKind.allCases.map(\.rawValue))
     }
 
     /// One day's clips with what triggered them. Many hubs leave that out of
@@ -355,7 +391,7 @@ public struct LiveCameraAPI: CameraAPI {
             } catch {
                 log.info("No alarm clips for channel \(channel): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 if needed {
-                    throw APIError.upstreamUnreachable("The camera didn't say what triggered its recordings. Try again, or search without a type.")
+                    throw APIError.upstreamUnreachable("The camera didn't say what triggered its recordings. Try again, or search without a type such as person.")
                 }
                 askDevice = false   // or every further day waits for the same timeout
             }
@@ -431,6 +467,7 @@ public struct LiveCameraAPI: CameraAPI {
     static func eventResource(_ event: MotionEventStream.Event) -> EventResource {
         let kind: EventKind
         let detection: DetectionKind?
+        var description: String?
         switch event.kind {
         case .motionStart:
             kind = .motionStart
@@ -441,6 +478,10 @@ public struct LiveCameraAPI: CameraAPI {
         case .ai(let tag):
             kind = .ai
             detection = ResourceMapping.detection(fromReolinkTag: tag)
+        case .described(let tag, let text):
+            kind = .described
+            detection = ResourceMapping.detection(fromReolinkTag: tag)
+            description = text
         }
         return EventResource(
             id: UUID().uuidString,
@@ -448,7 +489,8 @@ public struct LiveCameraAPI: CameraAPI {
             channel: event.channel,
             kind: kind,
             detection: detection,
-            timestamp: event.timestamp
+            timestamp: event.timestamp,
+            description: description
         )
     }
 

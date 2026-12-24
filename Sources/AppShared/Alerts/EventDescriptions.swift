@@ -63,17 +63,22 @@ public actor EventDescriptions {
         return (load(now: now) ?? []).filter { now.timeIntervalSince($0.time) <= Self.kept }
     }
 
-    public func add(_ new: [EventDescription], now: Date = Date()) {
+    /// False if a text wasn't kept: descriptions are off, it is older than 30
+    /// days, or the file can't be read or written.
+    @discardableResult
+    public func add(_ new: [EventDescription], now: Date = Date()) -> Bool {
         // An unreadable file drops the new text rather than overwriting the old.
-        guard isOn(), !new.isEmpty, let old = load(now: now) else { return }
+        guard isOn(), !new.isEmpty, let old = load(now: now) else { return false }
         var byIdentity: [EventDescription.Identity: EventDescription] = [:]
         for item in old + new { byIdentity[item.identity] = item }
         let items = byIdentity.values
             .filter { now.timeIntervalSince($0.time) <= Self.kept }
             .sorted { $0.time > $1.time }
+        // Stays in memory if the write fails, so the next one tries again.
         cache = items
-        save(items)
+        let isSaved = save(items)
         NotificationCenter.default.post(name: Self.didChange, object: nil)
+        return isSaved && new.allSatisfy(items.contains)
     }
 
     public func deleteAll() {
@@ -113,13 +118,16 @@ public actor EventDescriptions {
         return fresh
     }
 
-    private func save(_ items: [EventDescription]) {
-        guard let file else { return }
+    @discardableResult
+    private func save(_ items: [EventDescription]) -> Bool {
+        guard let file else { return true }
         do {
             // shortcut: rewrites the whole file on each save, move to SQLite if a setup passes about 10,000 descriptions a month
             try JSONEncoder().encode(items).write(to: file, options: .atomic)
+            return true
         } catch {
             log.error("Failed to save descriptions: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }
@@ -143,8 +151,13 @@ extension [EventDescription] {
 
     /// The earliest one inside a clip's time range.
     public func text(cameraID: UUID, channel: Int, from start: Date, to end: Date) -> String? {
+        texts(cameraID: cameraID, channel: channel, from: start, to: end).first
+    }
+
+    /// All inside a clip's time range, earliest first.
+    public func texts(cameraID: UUID, channel: Int, from start: Date, to end: Date) -> [String] {
         filter { $0.cameraID == cameraID && $0.channel == channel && $0.time >= start && $0.time <= end }
-            .min { $0.time < $1.time }?.text
+            .sorted { $0.time < $1.time }.map(\.text)
     }
 
     public func onDay(_ day: Date, calendar: Calendar) -> [EventDescription] {

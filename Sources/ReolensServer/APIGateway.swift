@@ -193,6 +193,10 @@ public struct APIGateway: Sendable {
             guard let query = Self.recordingQuery(from: request.query) else {
                 return .response(.failure(.badRequest("from and to (ISO-8601) are required")))
             }
+            // Counted as OpenAPI's maxLength does. A single `Character` can hold any number of accents.
+            guard (query.text?.unicodeScalars.count ?? 0) <= 200 else {
+                return .response(.failure(.badRequest("text can have at most 200 characters")))
+            }
             return await run {
                 let page = try await api.recordings(id, channel: channel, query)
                 return .envelope(page.items, meta: APIMeta(count: page.items.count, nextCursor: page.nextCursor))
@@ -286,7 +290,7 @@ public struct APIGateway: Sendable {
             .split(separator: ",")
             .compactMap { DetectionKind(rawValue: String($0)) }
         let limit = query["limit"].flatMap(Int.init)
-        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit)
+        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit, text: query["text"])
     }
 
     static func eventFilter(from query: [String: String]) -> EventFilter {

@@ -45,6 +45,7 @@ public enum CLIHelp {
       recordings list           Search recordings (requires --camera)
                                   --since 24h | --from ISO --to ISO
                                   [--types person,vehicle] [--limit N]
+                                  [--text "red truck"]
       recordings download <id>  Save an MP4 in ~/Downloads/Reolens
                                   (requires --camera; list first)
       settings get              Read channel settings (requires --camera)

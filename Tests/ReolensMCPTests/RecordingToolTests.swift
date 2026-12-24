@@ -47,6 +47,44 @@ struct RecordingToolTests {
         #expect(result["notSearched"]?.arrayValue?.isEmpty == true)
     }
 
+    @Test("search by text finds a description and returns it")
+    func searchText() async throws {
+        var api = Self.api
+        api.clips["HUB-1/4"]?[0].description = "Person standing by a door"
+        let window: JSONValue = ["from": "1970-01-01T00:00:00Z", "to": "1970-01-01T01:00:00Z", "text": "door"]
+        let (content, _) = try await call(api, "recordings_search", window)
+        let result = try #require(content.first?["text"]?.stringValue.flatMap { JSONValue.parse($0) })
+        #expect(names(result) == ["Porch p2"])
+        #expect(result["recordings"]?.arrayValue?.first?["recording"]?["description"]?.stringValue == "Person standing by a door")
+    }
+
+    @Test("text still counts on the next page")
+    func textWithCursor() async throws {
+        let window: JSONValue = ["camera": "Porch", "from": "1970-01-01T00:00:00Z", "to": "1970-01-01T01:00:00Z", "cursor": "next", "text": "door"]
+        let (content, isError) = try await call(Self.api, "camera_recordings", window)
+        #expect(!isError)
+        let page = try #require(content.first?["text"]?.stringValue.flatMap { JSONValue.parse($0) })
+        #expect(page["items"]?.arrayValue?.isEmpty == true)
+    }
+
+    @Test("a text that isn't a string is an error, not a search for everything", arguments: ["camera_recordings", "recordings_search"])
+    func textOfAnotherType(tool: String) async throws {
+        for (text, isRefused) in [(["vehicle"], true), (42, true), (.null, false)] as [(JSONValue, Bool)] {
+            let window: JSONValue = ["camera": "Porch", "from": "1970-01-01T00:00:00Z", "to": "1970-01-01T01:00:00Z", "text": text]
+            #expect(try await call(Self.api, tool, window).isError == isRefused)
+        }
+    }
+
+    @Test("both recording tools offer text, and the search says who wrote the descriptions")
+    func textInCatalog() throws {
+        for name in ["camera_recordings", "recordings_search"] {
+            let text = try #require(MCPTools.tool(named: name)?.inputSchema["properties"]?["text"])
+            #expect(text["description"]?.stringValue == "Words to find in the description or trigger names.")
+        }
+        #expect(MCPTools.tool(named: "recordings_search")?.description.contains("Descriptions are written by AI and can be wrong.") == true)
+        #expect(MCPTools.tool(named: "recordings_search")?.description.contains("more means older matches may exist: page through each camera with camera_recordings.") == true)
+    }
+
     @Test("search says when it left something out", arguments: [1, 3])
     func searchLimit(limit: Int) async throws {
         let (result, _) = try await search(Self.api, limit: limit)

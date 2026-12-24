@@ -64,6 +64,7 @@ struct AlertDescriptionTests {
 struct DescribedAlertTests {
     let porch = UUID(), receivedAt = Date()
     let saved = EventDescriptions(file: nil, isOn: { true })
+    let events = MotionEventStream()
 
     func describe(
         _ reader: FakeReader, kind: BaichuanEvent.Kind = .ai("people"),
@@ -72,7 +73,7 @@ struct DescribedAlertTests {
         await AlertDescription.of(
             BaichuanEvent(channelID: 2, kind: kind, raw: ""), jpeg: jpeg, cameraID: porch, cameraName: "Porch",
             receivedAt: receivedAt, isOn: isOn, writtenHere: writtenHere,
-            describer: EventDescriber(reader: reader, isOn: { true }), saved: saved, limit: limit
+            describer: EventDescriber(reader: reader, isOn: { true }), saved: saved, events: events, limit: limit
         )
     }
 
@@ -126,6 +127,33 @@ struct DescribedAlertTests {
         await slow.open()
         await waitUntil { await !saved.all().isEmpty }
         #expect(await saved.all() == [expected])
+    }
+
+    let marker = MotionEventStream.Event(cameraID: UUID(), channel: 9, kind: .motionStop, timestamp: .distantPast)
+
+    @Test("the API's event stream gets each saved text once, in time or late, with the alert's camera, channel, tag and time", arguments: [false, true])
+    func event(isLate: Bool) async {
+        var received = await events.subscribe().makeAsyncIterator()
+        let reader = FakeReader(open: !isLate)
+        _ = await describe(reader, limit: isLate ? .zero : .seconds(60))
+        await reader.open()
+        #expect(await received.next() == .init(
+            cameraID: porch, channel: 2, kind: .described(tag: "people", text: "Person standing by a door"), timestamp: receivedAt
+        ))
+        #expect(await saved.all() == [expected])
+        await events.publish(marker)
+        #expect(await received.next() == marker)
+    }
+
+    @Test("no event for a text that wasn't saved: turned off meanwhile, or the file can't be read", arguments: [false, true])
+    func noEvent(isOn: Bool) async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "descriptions-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        if isOn { try Data("not JSON".utf8).write(to: file) }
+        var received = await events.subscribe().makeAsyncIterator()
+        await AlertDescription.save(expected, tag: "people", in: EventDescriptions(file: file, isOn: { isOn }), events: events)
+        await events.publish(marker)
+        #expect(await received.next() == marker)
     }
 
     @Test("turned off after the text was ready, the alert goes without it")
