@@ -37,6 +37,9 @@ public struct HubStatus: Sendable, Equatable, Identifiable {
     /// receiver distinguish a Hub that was turned off gracefully (neutral
     /// "role off") from one that crashed or lost power (red "offline").
     public let relayPublisherEnabled: Bool
+    /// Whether this Mac's on-device model works, whatever the AI
+    /// Descriptions switch says. False from a version before 0.11.
+    public let canDescribe: Bool
     /// Server-assigned modification time, populated on decode from
     /// CloudKit. The staleness math uses this (skew-proof); nil when the
     /// value was built locally for writing.
@@ -50,6 +53,7 @@ public struct HubStatus: Sendable, Equatable, Identifiable {
         lastSeen: Date,
         appVersion: String?,
         relayPublisherEnabled: Bool,
+        canDescribe: Bool = false,
         serverModifiedAt: Date? = nil
     ) {
         self.hubDeviceID = hubDeviceID
@@ -57,6 +61,7 @@ public struct HubStatus: Sendable, Equatable, Identifiable {
         self.lastSeen = lastSeen
         self.appVersion = appVersion
         self.relayPublisherEnabled = relayPublisherEnabled
+        self.canDescribe = canDescribe
         self.serverModifiedAt = serverModifiedAt
     }
 
@@ -68,11 +73,12 @@ public struct HubStatus: Sendable, Equatable, Identifiable {
         public static let lastSeen = "lastSeen"
         public static let appVersion = "appVersion"
         public static let relayPublisherEnabled = "relayPublisherEnabled"
+        public static let canDescribe = "canDescribe"
     }
 
     /// Build the replace-in-place `CKRecord`. Record name is the stable
     /// `hubDeviceID` so each heartbeat overwrites the prior one.
-    public func toRecord(in zone: CKRecordZone.ID = .default) -> CKRecord {
+    public func toRecord(in zone: CKRecordZone.ID = .default, withCanDescribe: Bool = true) -> CKRecord {
         let recordID = CKRecord.ID(recordName: hubDeviceID, zoneID: zone)
         let record = CKRecord(recordType: Self.recordType, recordID: recordID)
         record[RecordKey.hubDeviceID] = hubDeviceID as NSString
@@ -82,6 +88,7 @@ public struct HubStatus: Sendable, Equatable, Identifiable {
             record[RecordKey.appVersion] = appVersion as NSString
         }
         record[RecordKey.relayPublisherEnabled] = (relayPublisherEnabled ? 1 : 0) as NSNumber
+        if withCanDescribe { record[RecordKey.canDescribe] = (canDescribe ? 1 : 0) as NSNumber }
         return record
     }
 
@@ -102,8 +109,14 @@ public struct HubStatus: Sendable, Equatable, Identifiable {
             lastSeen: lastSeen,
             appVersion: version,
             relayPublisherEnabled: relayOn,
+            canDescribe: ((record[RecordKey.canDescribe] as? Int) ?? 0) != 0,
             serverModifiedAt: record.modificationDate
         )
+    }
+
+    /// How long ago iCloud heard from this Mac.
+    func age(at now: Date) -> TimeInterval {
+        now.timeIntervalSince(serverModifiedAt ?? lastSeen)
     }
 }
 
@@ -154,18 +167,42 @@ public actor CloudKitHubStatusPublisher {
 
         let db = CKContainer(identifier: containerID).privateCloudDatabase
         do {
-            // `.allKeys` upserts the stable-ID record, overwriting the
-            // previous heartbeat regardless of its change tag.
-            _ = try await db.modifyRecords(
-                saving: [status.toRecord()],
-                deleting: [],
-                savePolicy: .allKeys,
-                atomically: true
-            )
+            try await Self.saveHeartbeat(status) { record in
+                // `.allKeys` upserts the stable-ID record, overwriting the
+                // previous heartbeat regardless of its change tag.
+                let (saved, _) = try await db.modifyRecords(
+                    saving: [record],
+                    deleting: [],
+                    savePolicy: .allKeys,
+                    atomically: true
+                )
+                // A refused record is a result here, not a thrown error.
+                _ = try saved[record.recordID]?.get()
+            } refused: { [log] error in
+                log.warning("Hub heartbeat refused, trying without canDescribe (error \((error as NSError).code))")
+            }
             if let enrolledHash { CloudKitAccountIdentityGuard.enroll(hash: enrolledHash) }
             log.debug("Hub heartbeat written (publisherEnabled=\(status.relayPublisherEnabled, privacy: .public))")
         } catch {
             log.warning("Hub heartbeat write failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// A field iCloud doesn't know must not make this Mac look offline: a
+    /// refused heartbeat is saved once more without `canDescribe`. `refused`
+    /// gets the first error before that.
+    static func saveHeartbeat(
+        _ status: HubStatus,
+        save: (CKRecord) async throws -> Void,
+        refused: (any Error) -> Void
+    ) async throws {
+        do {
+            try await save(status.toRecord())
+        } catch {
+            guard !Task.isCancelled else { throw error }
+            refused(error)
+            // A new record: this one would list the field as changed even when cleared.
+            try await save(status.toRecord(withCanDescribe: false))
         }
     }
 }

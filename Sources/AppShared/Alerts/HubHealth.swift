@@ -20,6 +20,14 @@ public final class HubHealth {
 
     public private(set) var state: HubAvailability = .unknown
 
+    /// The heartbeats from the last `refresh()`.
+    var statuses: [HubStatus] = []
+
+    /// The Mac that writes the AI descriptions, so this device doesn't have
+    /// to. Nil also when that isn't known, or no longer: a device can stay
+    /// open for days without a `refresh()`.
+    public var describingMac: String? { describingMac(at: Date()) }
+
     /// 3× the 5-minute heartbeat cadence — absorbs a missed beat or
     /// CloudKit propagation lag without a false alarm.
     public static let stalenessThreshold: TimeInterval = 15 * 60
@@ -35,8 +43,18 @@ public final class HubHealth {
     /// foreground transitions (and optionally a short visible-screen
     /// timer). Cheap and deterministic — no push budget.
     public func refresh(now: Date = Date()) async {
-        let statuses = await reader.fetchAll()
+        statuses = await reader.fetchAll()
         state = Self.evaluate(statuses: statuses, now: now, threshold: Self.stalenessThreshold)
+    }
+
+    func describingMac(at now: Date) -> String? {
+        Self.describingMac(statuses: statuses, now: now, threshold: Self.stalenessThreshold)
+    }
+
+    /// The most recently seen Mac that sends alerts and can describe them.
+    nonisolated static func describingMac(statuses: [HubStatus], now: Date, threshold: TimeInterval) -> String? {
+        statuses.filter { $0.relayPublisherEnabled && $0.canDescribe && $0.age(at: now) <= threshold }
+            .min { $0.age(at: now) < $1.age(at: now) }?.hubDeviceName
     }
 
     /// Pure staleness decision. Uses each record's CloudKit server
@@ -51,17 +69,13 @@ public final class HubHealth {
     ) -> HubAvailability {
         guard !statuses.isEmpty else { return .noHubEverConfigured }
 
-        func age(_ status: HubStatus) -> TimeInterval {
-            now.timeIntervalSince(status.serverModifiedAt ?? status.lastSeen)
-        }
-
         // The most-recently-seen hub overall (smallest age) decides
         // online vs offline — a single live Hub is enough.
-        guard let mostRecent = statuses.min(by: { age($0) < age($1) }) else {
+        guard let mostRecent = statuses.min(by: { $0.age(at: now) < $1.age(at: now) }) else {
             return .noHubEverConfigured
         }
 
-        if age(mostRecent) <= threshold {
+        if mostRecent.age(at: now) <= threshold {
             return .online(name: mostRecent.hubDeviceName)
         }
 

@@ -57,7 +57,7 @@ Record name = the Hub's stable `hubDeviceID`. Code:
 | `lastSeen` | Date/Time | display only; staleness uses the server mod-time |
 | `appVersion` | String | optional |
 | `relayPublisherEnabled` | Int64 | 0/1 |
-| `canDescribe` | Int64 | 0/1, optional (0.11): whether this Mac can write AI descriptions. Not encrypted |
+| `canDescribe` | Int64 | 0/1, optional (0.11): whether this Mac can write AI descriptions. Not encrypted. Until Production has it, the heartbeat goes out on a second try, without it |
 
 - **Index:** `recordName` → **Queryable** (the receiver fetches all
   records via a true-predicate query).
