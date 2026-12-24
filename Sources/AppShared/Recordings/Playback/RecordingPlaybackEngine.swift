@@ -246,16 +246,16 @@ public final class RecordingPlaybackEngine {
         }
     }
 
-    /// Whether the player should be playing, or waits on its first picture, but has
+    /// Whether the player should be playing, or waits paused on a picture, but has
     /// nothing to show.
     private var waitsForVideo: Bool {
         if status == .loading { return true }
         guard let player, let item = player.currentItem else { return false }
         switch player.timeControlStatus {
-        case .paused: return false
         case .waitingToPlayAtSpecifiedRate: return true
-        // Without sound, its clock can run on through a part that isn't loaded.
-        case .playing: return !item.loadedTimeRanges.contains { $0.timeRangeValue.containsTime(item.currentTime()) }
+        // A jump can end without its picture. And without sound, the clock can run on
+        // through a part that isn't loaded.
+        case .paused, .playing: return !item.loadedTimeRanges.contains { $0.timeRangeValue.containsTime(item.currentTime()) }
         @unknown default: return false
         }
     }
