@@ -1,30 +1,10 @@
 import Foundation
-import OSLog
 import ReolinkAPI
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
-private let log = Logger(subsystem: "com.reolens.app", category: "recording-nl-search")
-
-/// 0.6.0 — Natural-language query translator. Turns prompts like
-/// "packages this week" into a structured `RecordingIndex.Query` that
-/// the index can answer.
-///
-/// Two paths:
-/// 1. **Deterministic** (default, always available): a keyword + date-
-///    phrase parser. Handles the documented prompt forms — single tag
-///    name, "this week" / "yesterday" / "last weekend" / "today" /
-///    "last N days", and a small camera-name hint that matches against
-///    the supplied camera roster.
-/// 2. **FoundationModels** (iOS 26+ / macOS 26+ on Apple Intelligence
-///    hardware): a `@Generable`-driven plan. Falls through to the
-///    deterministic parser when the model is unavailable, the device
-///    is in low-power mode, or the model returns garbage.
-///
-/// Privacy: the prompt itself is the only thing handed to the model —
-/// no recording data crosses the boundary. The model just emits a
-/// structured filter; the actor applies it to local data.
+/// 0.6.0 — Turns prompts like "packages this week" into a structured
+/// `RecordingIndex.Query` with plain word rules: detection types, a date
+/// phrase and camera names. There is no language model, because its
+/// guesses added filters that hid recordings.
 public struct RecordingNLSearcher: Sendable {
 
     /// Cameras the user has in their roster. Used to resolve camera-
@@ -68,91 +48,51 @@ public struct RecordingNLSearcher: Sendable {
         )
     }
 
-    /// 0.6.0 — On-device-model variant. When FoundationModels is
-    /// available on the host (iOS 26+ / macOS 26+ with Apple
-    /// Intelligence eligibility), runs the prompt through a small
-    /// `@Generable` query plan and merges the result into the
-    /// deterministic parser's output (see `merge`). Falls back to the
-    /// deterministic-only path on any failure (model unavailable,
-    /// session error, malformed response). The user prompt is the
-    /// only thing handed to the model — no recording data crosses
-    /// the boundary.
-    public func planWithModel(
-        prompt: String,
-        availableCameras: [CameraHint] = [],
-        now: Date = Date()
-    ) async -> RecordingIndex.Query {
-        let baseline = plan(prompt: prompt, availableCameras: availableCameras, now: now)
-        #if canImport(FoundationModels)
-        if let modelPlan = await foundationModelsPlan(prompt: prompt, now: now) {
-            return Self.merge(deterministic: baseline, model: modelPlan)
-        }
-        #endif
-        return baseline
-    }
-
-    /// Merge two queries — model + deterministic. A filter the user
-    /// didn't ask for hides recordings, so the model only fills gaps:
-    ///
-    /// - **Tags**: the model's are used only when the parser found
-    ///   neither a tag nor a camera ("who rang" → visitor).
-    /// - **Camera IDs**: the parser's only. The model picks a camera
-    ///   even when the prompt names none.
-    /// - **Date range**: prefer the deterministic parser's value (its
-    ///   "last weekend" / "this week" math is stable and locale-
-    ///   neutral). The model contributes only a date *phrase* in our
-    ///   wire format; the phrase is fed back through the
-    ///   deterministic parser so the actual `ClosedRange<Date>` is
-    ///   computed in one place.
-    static func merge(
-        deterministic: RecordingIndex.Query,
-        model: RecordingIndex.Query
-    ) -> RecordingIndex.Query {
-        var merged = deterministic
-        if merged.tagFilter.isEmpty && merged.cameraIDs.isEmpty {
-            merged.tagFilter = model.tagFilter
-        }
-        if merged.dateRange == nil { merged.dateRange = model.dateRange }
-        return merged
-    }
-
     // MARK: - Tag parsing
 
-    /// Tag keyword table. Includes Reolink's wire vocabulary so the
-    /// parser tolerates "packages" / "package" / "delivery" etc.
-    private static let tagKeywords: [(pattern: String, tag: DetectionType)] = [
-        ("people", .person),
-        ("person", .person),
-        ("human", .person),
-        ("visitors", .visitor),
-        ("visitor", .visitor),
-        ("doorbell", .visitor),
-        ("packages", .packageDelivery),
-        ("package", .packageDelivery),
-        ("delivery", .packageDelivery),
-        ("vehicles", .vehicle),
-        ("vehicle", .vehicle),
-        ("cars", .vehicle),
-        ("car", .vehicle),
-        ("animals", .pet),
-        ("animal", .pet),
-        ("pets", .pet),
-        ("pet", .pet),
-        ("dogs", .pet),
-        ("dog", .pet),
-        ("cats", .pet),
-        ("cat", .pet),
-        ("faces", .face),
-        ("face", .face),
-        ("motion", .motion)
+    /// Tag keyword table. Matched against whole words, so every
+    /// accepted form is listed.
+    private static let tagKeywords: [String: DetectionType] = [
+        "people": .person,
+        "person": .person,
+        "human": .person,
+        "humans": .person,
+        "kid": .person,
+        "kids": .person,
+        "child": .person,
+        "children": .person,
+        "visitors": .visitor,
+        "visitor": .visitor,
+        "doorbell": .visitor,
+        "packages": .packageDelivery,
+        "package": .packageDelivery,
+        "parcels": .packageDelivery,
+        "parcel": .packageDelivery,
+        "deliveries": .packageDelivery,
+        "delivery": .packageDelivery,
+        "vehicles": .vehicle,
+        "vehicle": .vehicle,
+        "cars": .vehicle,
+        "car": .vehicle,
+        "trucks": .vehicle,
+        "truck": .vehicle,
+        "vans": .vehicle,
+        "van": .vehicle,
+        "animals": .pet,
+        "animal": .pet,
+        "pets": .pet,
+        "pet": .pet,
+        "dogs": .pet,
+        "dog": .pet,
+        "cats": .pet,
+        "cat": .pet,
+        "faces": .face,
+        "face": .face,
+        "motion": .motion
     ]
 
     static func parseTags(_ prompt: String) -> Set<DetectionType> {
-        var tags = Set<DetectionType>()
-        for (pattern, tag) in tagKeywords where prompt.contains(pattern) {
-            tags.insert(tag)
-        }
-        return tags
+        Set(words(prompt).compactMap { tagKeywords[$0] })
     }
 
     // MARK: - Date parsing
@@ -249,101 +189,16 @@ public struct RecordingNLSearcher: Sendable {
         return Set(hints.filter { !promptWords.isDisjoint(with: words($0.name)) }.map(\.cameraID))
     }
 
-    private static func words(_ text: String) -> [String] {
-        text.lowercased()
-            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init)
-    }
-
     private static let stopwords: Set<String> = [
         "camera", "cameras", "channel", "channels", "the", "and", "any",
         "hub", "home"
     ]
 
-    // MARK: - FoundationModels integration
+    // MARK: - Words
 
-    #if canImport(FoundationModels)
-
-    /// Structured output for the prompt → query translation. Fields
-    /// are normalized strings (rather than enums or sets) so the
-    /// generation contract stays inside what `@Generable` can express
-    /// natively. Conversion to `RecordingIndex.Query` happens in
-    /// `convert(plan:now:)` so the model's role is
-    /// purely "interpret the user's words", with our deterministic
-    /// code owning the type math.
-    @available(iOS 26.0, macOS 26.0, *)
-    @Generable
-    struct FMNLQueryPlan {
-        @Guide(description: "Lowercase detection tags the user wants results for. Pick zero or more from this exact list: people, vehicle, pet, package, face, motion, visitor. Map synonyms (\"dogs\" → pet, \"deliveries\" → package, \"doorbell\" → visitor). Use an empty list when the prompt doesn't mention any tags.")
-        let tags: [String]
-
-        @Guide(description: "A date phrase that exactly matches one of: today, yesterday, this week, last week, this weekend, last weekend, or \"last N days\" where N is a positive integer. Use an empty string when the prompt doesn't specify a date.")
-        let dateRangePhrase: String
+    private static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
     }
-
-    @available(iOS 26.0, macOS 26.0, *)
-    func foundationModelsPlan(
-        prompt: String,
-        now: Date
-    ) async -> RecordingIndex.Query? {
-        let model = SystemLanguageModel.default
-        guard case .available = model.availability else {
-            log.debug("FoundationModels NL search unavailable; deterministic only.")
-            return nil
-        }
-        let modelPrompt = Self.buildModelPrompt(userPrompt: prompt)
-        do {
-            let session = LanguageModelSession(model: model)
-            let response = try await session.respond(
-                to: modelPrompt,
-                generating: FMNLQueryPlan.self
-            )
-            return Self.convert(plan: response.content, now: now)
-        } catch {
-            log.warning("FoundationModels NL search failed: \(String(describing: error), privacy: .public)")
-            return nil
-        }
-    }
-
-    private static func buildModelPrompt(userPrompt: String) -> String {
-        """
-        You translate natural-language search prompts about home security camera recordings into a structured filter.
-
-        User prompt: \(userPrompt)
-        """
-    }
-
-    @available(iOS 26.0, macOS 26.0, *)
-    private static func convert(
-        plan: FMNLQueryPlan,
-        now: Date
-    ) -> RecordingIndex.Query {
-        // Tags — model emits raw vocabulary strings; resolve via the
-        // same Reolink-string mapping the rest of the app uses, so
-        // synonym handling stays consistent.
-        var tags: Set<DetectionType> = []
-        for raw in plan.tags {
-            if let dt = DetectionType.fromReolinkString(raw) {
-                tags.insert(dt)
-            }
-        }
-
-        // Date range — feed the phrase back through the
-        // deterministic parser so the actual `ClosedRange<Date>`
-        // calculation is in one place.
-        let dateRange: ClosedRange<Date>?
-        if plan.dateRangePhrase.isEmpty {
-            dateRange = nil
-        } else {
-            dateRange = parseDateRange(plan.dateRangePhrase.lowercased(), now: now)
-        }
-
-        return RecordingIndex.Query(
-            tagFilter: tags,
-            dateRange: dateRange,
-            limit: nil
-        )
-    }
-
-    #endif
 }

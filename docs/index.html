@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Reolens — A modern client for Reolink cameras on Mac, iPad, and iPhone</title>
-  <meta name="description" content="Reolens is a native client for Reolink cameras, NVRs, and Home Hubs — on macOS, iPadOS, and iPhone. Live multi-camera viewing, PTZ, cross-day AI search, rich notifications, iCloud sync — plus a command-line tool and MCP server for scripts and AI agents.">
+  <meta name="description" content="Reolens is a native client for Reolink cameras, NVRs, and Home Hubs — on macOS, iPadOS, and iPhone. Live multi-camera viewing, PTZ, cross-day search, rich notifications, iCloud sync — plus a command-line tool and MCP server for scripts and AI agents.">
 
   <link rel="icon" type="image/png" href="assets/icon-128.png">
   <link rel="apple-touch-icon" href="assets/icon-512.png">
@@ -12,7 +12,7 @@
 
   <!-- Social cards -->
   <meta property="og:title" content="Reolens">
-  <meta property="og:description" content="Native client for Reolink cameras on Mac, iPad, and iPhone. Multi-camera grids, PTZ, cross-day AI search, schedule editors, alarm notifications, iCloud sync.">
+  <meta property="og:description" content="Native client for Reolink cameras on Mac, iPad, and iPhone. Multi-camera grids, PTZ, cross-day search, schedule editors, alarm notifications, iCloud sync.">
   <meta property="og:image" content="https://reolens.io/assets/og.png">
   <meta property="og:url" content="https://reolens.io/">
   <meta property="og:type" content="website">
@@ -43,7 +43,7 @@
     <h1>One Reolink app for Mac, iPad, and iPhone.</h1>
     <p class="hero-sub">
       Native on every platform. Live multi-camera grids, PTZ control,
-      cross-day AI search, rich motion notifications, and your camera
+      cross-day search, rich motion notifications, and your camera
       list synced via iCloud — passwords stay per-device in Keychain.
       Scripts and AI agents can use the same cameras, and new in
       0.10.2, their recordings too.
@@ -125,7 +125,7 @@
     <article class="feature">
       <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
       <h3>Cross-day natural-language search</h3>
-      <p>"Packages this week", "vehicles yesterday at the driveway." On-device FoundationModels handles synonyms and camera-name fuzziness; deterministic fallback everywhere else.</p>
+      <p>"Packages this week", "vehicles yesterday at the driveway." Plain keyword rules read the detection type, date and camera name, all on your device.</p>
     </article>
     <article class="feature">
       <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></div>
@@ -274,7 +274,7 @@ Driveway
   </ul>
   <p class="section-sub" style="margin-top: 1rem;">
     Users on macOS 14 / iOS 18 should stay on the 0.4.x security-backport track.
-    FoundationModels-driven features (Today digest, NL search) fall back to deterministic implementations on devices without Apple Intelligence.
+    The FoundationModels-driven Today digest falls back to a deterministic summary on devices without Apple Intelligence.
   </p>
 </section>
 

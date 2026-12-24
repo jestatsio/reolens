@@ -29,10 +29,8 @@ The full feature surface of Reolens. For a quick overview see the
 - **All Recordings** view that fans across every channel — and across
   hubs — into one chronological feed. Filter by AI tag or by camera.
 - **Cross-day natural-language search** ("packages this week",
-  "vehicles yesterday at the driveway"). Runs through Apple's on-device
-  `FoundationModels` when available (no recording data crosses the
-  model boundary — just the prompt); otherwise a deterministic regex
-  parser.
+  "vehicles yesterday at the driveway"). Plain keyword rules read the
+  detection type, date and camera name on your device.
 - **Bookmarks** — long-press / right-click / swipe to bookmark without
   playing. The clip downloads in the background so it's available
   offline; Wi-Fi by default, cellular toggle in Settings.

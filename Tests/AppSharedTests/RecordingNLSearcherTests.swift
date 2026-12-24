@@ -4,10 +4,7 @@ import Foundation
 import ReolinkAPI
 
 /// 0.6.0 — `RecordingNLSearcher` is the deterministic prompt → query
-/// translator. The FoundationModels path is hardware-gated and checked
-/// by `OnDeviceModelTests`. These tests
-/// pin the deterministic parser's behaviour against the documented
-/// prompt forms.
+/// translator. These tests pin it against the documented prompt forms.
 @Suite("RecordingNLSearcher (deterministic)")
 struct RecordingNLSearcherTests {
 
@@ -130,6 +127,35 @@ struct RecordingNLSearcherTests {
         #expect(searcher.plan(prompt: "front door", availableCameras: [door]).cameraIDs == [door.cameraID])
     }
 
+    // MARK: - Whole phrases
+
+    @Test("A phrase filters only by what its words say", arguments: [
+        ("people in the driveway today", [.person], "Driveway", "today"),
+        ("any deliveries yesterday", [.packageDelivery], nil, "yesterday"),
+        ("dogs in the backyard this week", [.pet], "Backyard", "this week"),
+        ("who rang the doorbell last weekend", [.visitor], nil, "last weekend"),
+        ("cars last 3 days", [.vehicle], nil, "last 3 days"),
+        ("front door", [], "Front Door", ""),
+        ("trucks last week", [.vehicle], nil, "last week"),
+        ("kids in the back yard today", [.person], nil, "today"),
+        ("anything yesterday", [], nil, "yesterday"),
+        ("recordings from this weekend", [], nil, "this weekend"),
+        ("what happened last week", [], nil, "last week"),
+        ("carport today", [], nil, "today")
+    ] as [(String, Set<DetectionType>, String?, String)])
+    func wholePhrase(phrase: String, types: Set<DetectionType>, camera: String?, dates: String) throws {
+        let cameras = ["Driveway", "Front Door", "Backyard"].map {
+            RecordingNLSearcher.CameraHint(cameraID: UUID(), name: $0)
+        }
+        let now = try #require(Calendar.current.date(
+            from: DateComponents(year: 2026, month: 12, day: 16, hour: 14)
+        ))
+        let query = RecordingNLSearcher().plan(prompt: phrase, availableCameras: cameras, now: now)
+        #expect(query.tagFilter == types)
+        #expect(query.cameraIDs == Set(cameras.filter { $0.name == camera }.map(\.cameraID)))
+        #expect(query.dateRange == RecordingNLSearcher.parseDateRange(dates, now: now))
+    }
+
     // MARK: - Helpers
 
     /// Construct a Date anchored to a known hour of today so the
@@ -137,69 +163,5 @@ struct RecordingNLSearcherTests {
     private func anchorDate(hour: Int) -> Date {
         let cal = Calendar.current
         return cal.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
-    }
-}
-
-/// 0.6.0 — `RecordingNLSearcher.merge(deterministic:model:)` is the
-/// merge policy between the two interpreters. The merge logic needs no
-/// model, so we pin it here; `OnDeviceModelTests` runs the real model
-/// on request.
-@Suite("RecordingNLSearcher.merge")
-struct RecordingNLSearcherMergeTests {
-
-    @Test("The model never chooses a camera")
-    func modelCannotPickCamera() {
-        let merged = RecordingNLSearcher.merge(deterministic: .init(), model: .init(cameraIDs: [UUID()]))
-        #expect(merged.cameraIDs.isEmpty)
-    }
-
-    @Test("The model adds a type only when the words gave no type and no camera")
-    func modelFillsTypeGap() {
-        let model = RecordingIndex.Query(tagFilter: [.visitor])
-        #expect(RecordingNLSearcher.merge(deterministic: .init(), model: model).tagFilter == [.visitor])
-        #expect(RecordingNLSearcher.merge(deterministic: .init(tagFilter: [.person]), model: model).tagFilter == [.person])
-        #expect(RecordingNLSearcher.merge(deterministic: .init(cameraIDs: [UUID()]), model: model).tagFilter.isEmpty)
-    }
-
-    @Test("Deterministic dateRange wins when set")
-    func dateRangePrefersDeterministic() {
-        let now = Date()
-        let day: ClosedRange<Date> = now...(now.addingTimeInterval(3600))
-        let detRange: ClosedRange<Date> = now...(now.addingTimeInterval(60))
-        let det = RecordingIndex.Query(dateRange: detRange)
-        let model = RecordingIndex.Query(dateRange: day)
-        let merged = RecordingNLSearcher.merge(deterministic: det, model: model)
-        #expect(merged.dateRange == detRange)
-    }
-
-    @Test("Model dateRange fills the gap when deterministic has none")
-    func dateRangeFallsBackToModel() {
-        let now = Date()
-        let modelRange: ClosedRange<Date> = now...(now.addingTimeInterval(60))
-        let det = RecordingIndex.Query()
-        let model = RecordingIndex.Query(dateRange: modelRange)
-        let merged = RecordingNLSearcher.merge(deterministic: det, model: model)
-        #expect(merged.dateRange == modelRange)
-    }
-
-    @Test("planWithModel returns the deterministic baseline when the model is absent")
-    func planWithModelMatchesBaselineWhenUnavailable() async {
-        // On CI / test machines FoundationModels typically returns
-        // `.unavailable`; the `planWithModel` path then resolves to
-        // exactly the deterministic plan. This is the contract we
-        // need to verify — the model path NEVER produces a *worse*
-        // result than the deterministic one alone.
-        let searcher = RecordingNLSearcher()
-        let baseline = searcher.plan(prompt: "people today")
-        let modelAware = await searcher.planWithModel(prompt: "people today")
-        // On most test hosts the model path will fall through to
-        // the deterministic baseline. When the model IS available,
-        // words that name a type keep it, and the model never adds a
-        // camera.
-        #expect(modelAware.tagFilter == baseline.tagFilter)
-        #expect(modelAware.cameraIDs == baseline.cameraIDs)
-        // Date range stays exactly equal — deterministic wins per the
-        // merge policy.
-        #expect(modelAware.dateRange == baseline.dateRange)
     }
 }

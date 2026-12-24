@@ -134,8 +134,8 @@ personal use, ~10 minutes to set up, and no open ports or WAN-IP exposure.
   (port 9000) since 0.9.0
 
 On macOS 14 / iOS 18? Stay on the 0.4.x security-backport track — see
-[SECURITY.md](SECURITY.md). FoundationModels features (Today digest, NL search)
-fall back to deterministic implementations without Apple Intelligence.
+[SECURITY.md](SECURITY.md). The FoundationModels Today digest falls
+back to a deterministic summary without Apple Intelligence.
 
 ## Screenshots
 
