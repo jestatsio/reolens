@@ -118,6 +118,8 @@ public struct ActivityView: View {
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
         .padding(8)
+        // It appears by itself, away from where VoiceOver is.
+        .onAppear { AccessibilityNotification.Announcement("New alerts are waiting.").post() }
     }
 
     private func header(for day: Date) -> String {

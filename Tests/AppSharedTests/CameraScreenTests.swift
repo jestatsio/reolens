@@ -6,26 +6,44 @@ import Foundation
 struct CameraScreenTests {
     @Test("routes to the camera, the grid or the chosen channel")
     func routes() {
-        #expect(CameraScreen.resolve(status: .connecting, stage: .loggingIn(attempt: 1), channels: [], focused: nil) == .connecting)
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0], focused: nil) == .channel(0))
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: nil) == .grid)
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: 1) == .channel(1))
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: 9) == .grid)
+        #expect(CameraScreen.resolve(status: .connecting, stage: .loggingIn(attempt: 1), slots: [], cameras: [], focused: nil) == .connecting)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [0], cameras: [0], focused: nil) == .channel(0))
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [0, 1], cameras: [0, 1], focused: nil) == .grid)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [0, 1], cameras: [0, 1], focused: 1) == .channel(1))
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [0, 1], cameras: [0, 1], focused: 9) == .grid)
     }
 
     @Test("a camera that is gone from its hub opens the hub's grid, never the only camera left", arguments: [0, 1])
     func goneFromHub(asked: Int) {
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3], focused: asked) == .grid)
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3, 4], focused: asked) == .grid)
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3], focused: 3) == .channel(3))
-        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3], focused: nil) == .channel(3))
-        #expect(CameraScreen.resolve(status: .connecting, stage: .loggingIn(attempt: 1), channels: [], focused: asked) == .connecting)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [3], cameras: [3], focused: asked) == .grid)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [3, 4], cameras: [3, 4], focused: asked) == .grid)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [3], cameras: [3], focused: 3) == .channel(3))
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [3], cameras: [3], focused: nil) == .channel(3))
+        #expect(CameraScreen.resolve(status: .connecting, stage: .loggingIn(attempt: 1), slots: [], cameras: [], focused: asked) == .connecting)
+    }
+
+    @Test("a hub's empty slots: an alert of a removed camera opens the grid, and one camera is still a hub")
+    func emptySlots() {
+        func screen(_ cameras: [Int], _ focused: Int?) -> CameraScreen {
+            .resolve(status: .connected, stage: .connected, slots: [0, 1, 2, 3], cameras: cameras, focused: focused)
+        }
+        #expect(screen([0, 2], 1) == .grid)
+        #expect(screen([2], 1) == .grid)
+        #expect(screen([2], 2) == .channel(2))
+        #expect(screen([2], nil) == .grid)
+        #expect(screen([], nil) == .grid)
+        #expect(screen([], 1) == .grid)
+    }
+
+    @Test("a camera without a hub, a name or a model still opens", arguments: [nil, 0])
+    func namelessCamera(asked: Int?) {
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, slots: [0], cameras: [], focused: asked) == .channel(0))
     }
 
     @Test("a failed connection always shows its reason, even with channels already loaded")
     func failure() {
-        #expect(CameraScreen.resolve(status: .error("short"), stage: .failed(reason: "Wrong password"), channels: [0], focused: 0) == .failed("Wrong password"))
-        #expect(CameraScreen.resolve(status: .error("short"), stage: .idle, channels: [], focused: nil) == .failed("short"))
+        #expect(CameraScreen.resolve(status: .error("short"), stage: .failed(reason: "Wrong password"), slots: [0], cameras: [0], focused: 0) == .failed("Wrong password"))
+        #expect(CameraScreen.resolve(status: .error("short"), stage: .idle, slots: [], cameras: [], focused: nil) == .failed("short"))
     }
 }
 
