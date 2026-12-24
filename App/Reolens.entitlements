@@ -73,17 +73,5 @@
          silently no-op. -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>
     <string>5M9UT7VQ8Q.com.reolens.Reolens</string>
-    <!-- 0.6.0 Slice B2: HomeKit bridge entitlement.
-         Uncomment when signing under a Team ID with HomeKit capability
-         enabled and the project has the HomeKit capability checked in
-         Xcode → Signing & Capabilities. Without this, `HomeKitBridge`
-         surfaces `.entitlementMissing` and the Settings → Privacy
-         section explains the gap. Full HomeKit Secure Video recording
-         tier also requires Apple's Made-for-HomeKit (MFi) certification
-         — see HomeKitBridge.swift comments. -->
-    <!--
-    <key>com.apple.developer.homekit</key>
-    <true/>
-    -->
 </dict>
 </plist>

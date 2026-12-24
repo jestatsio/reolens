@@ -77,12 +77,7 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
     /// it on. Added in 0.4.1; forward-compatible decode-and-ignore.
     public var hiddenAppBadgeChannels: Set<Int> = []
 
-    /// 0.6.0 Slice B2 — per-camera opt-in to HomeKit exposure.
-    /// Stored on the entry so the choice round-trips through
-    /// `cameras.json` to other Apple devices. Default OFF so the
-    /// `HomeKitBridge` only attempts to register accessories the
-    /// user explicitly chose. Forward-compatible decode-and-ignore
-    /// when older Reolens builds read a newer cameras.json.
+    /// Unused since 0.11. Kept because devices on 0.10 share this file.
     public var homeKitEnabled: Bool = false
 
     /// Reolink camera UID, captured on a successful Baichuan login.
@@ -145,7 +140,7 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
              channelOrder,
              tlsFingerprint,           // 0.4.1: TOFU TLS pinning
              hiddenAppBadgeChannels,   // 0.4.1: per-channel "hide app badges"
-             homeKitEnabled,           // 0.6.0 Slice B2: HomeKit exposure opt-in
+             homeKitEnabled,           // unused since 0.11, kept for 0.10 devices
              uid,                      // 0.7.0 Phase 4b: Reolink camera UID
              controlTransport          // 0.9.0 A4: persisted control plane (skip web-API re-probe)
     }
@@ -569,18 +564,6 @@ public final class CameraStore {
     /// `package`-scoped `Keychain` enum — can read the preference
     /// through this public surface. `migrateKeychainSync` sets it.
     public var iCloudKeychainSyncEnabled: Bool { keychainStore.iCloudSyncEnabled }
-
-    /// 0.6.0 Slice B2 — update a camera's HomeKit-exposure flag.
-    /// Mirrors the existing per-entry write helpers (e.g.
-    /// `setRotation`) — locates the entry, flips the field, persists
-    /// via `save()` so the change rides the iCloud sync to other
-    /// Apple devices.
-    public func setHomeKitEnabled(_ enabled: Bool, for id: CameraEntry.ID) {
-        guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }
-        guard cameras[i].homeKitEnabled != enabled else { return }
-        cameras[i].homeKitEnabled = enabled
-        save()
-    }
 
     /// Turn iCloud Keychain sync on or off: move every known camera
     /// password to the requested side, then set

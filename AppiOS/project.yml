@@ -81,15 +81,6 @@ targets:
         # (PHPhotoLibrary.requestAuthorization(for: .addOnly)) so Reolens
         # only ever inserts photos — never reads the user's library.
         NSPhotoLibraryAddUsageDescription: "Reolens saves snapshots of your camera feeds to Photos when you tap Save Snapshot."
-        # 0.6.0 Slice B2 — HomeKit usage description. iOS enforces TCC
-        # privacy checks at HMHomeManager init time regardless of
-        # whether the `com.apple.developer.homekit` entitlement is
-        # present, so this key is required for any build that
-        # constructs HomeKitBridge. With the key present + entitlement
-        # absent, HomeKitBridge surfaces `.entitlementMissing` and
-        # never actually touches HMHomeManager. With both present,
-        # the user sees the system permission prompt on first launch.
-        NSHomeKitUsageDescription: "Reolens can expose your Reolink cameras as HomeKit cameras so they appear alongside other HomeKit accessories in the Home app."
         UIBackgroundModes:
           - audio
           # remote-notification (0.4.1) — required so CloudKit silent

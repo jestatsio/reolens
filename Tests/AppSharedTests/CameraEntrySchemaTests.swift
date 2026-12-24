@@ -231,4 +231,85 @@ struct CameraEntrySchemaTests {
         let entry = try JSONDecoder().decode(CameraEntry.self, from: json)
         #expect(entry.controlTransport == nil)
     }
+
+    // MARK: - Codable round-trip on CameraEntry
+
+    @Test("CameraEntry.homeKitEnabled round-trips through JSON")
+    func entryCodableRoundTripWithFlag() throws {
+        let entry = CameraEntry(
+            id: UUID(),
+            displayName: "Driveway",
+            host: "10.0.0.1",
+            username: "admin",
+            homeKitEnabled: true
+        )
+        let data = try JSONEncoder().encode(entry)
+        let decoded = try JSONDecoder().decode(CameraEntry.self, from: data)
+        #expect(decoded.homeKitEnabled)
+        #expect(decoded.id == entry.id)
+    }
+
+    @Test("Older cameras.json without homeKitEnabled decodes to false")
+    func entryCodableForwardCompat() throws {
+        // Hand-rolled JSON missing the new field — simulates a
+        // cameras.json written by a pre-0.6.0 build.
+        let json = """
+        {
+          "id": "\(UUID().uuidString)",
+          "displayName": "Legacy",
+          "host": "10.0.0.1",
+          "port": 80,
+          "username": "admin",
+          "useHTTPS": false,
+          "preferredCodec": "h264",
+          "channelStreamRotations": {},
+          "dualLensOverrides": [],
+          "gridPreset": "adaptive",
+          "channelOrder": [],
+          "hiddenAppBadgeChannels": []
+        }
+        """
+        let decoded = try JSONDecoder().decode(CameraEntry.self, from: Data(json.utf8))
+        #expect(!decoded.homeKitEnabled, "Default must be OFF for forward-compat reads")
+    }
+
+    @Test("encode omits homeKitEnabled when false to keep cameras.json clean")
+    func encodeOmitsDefaultFlag() throws {
+        let entry = CameraEntry(
+            id: UUID(),
+            displayName: "Plain",
+            host: "10.0.0.1",
+            username: "admin"
+        )
+        let data = try JSONEncoder().encode(entry)
+        let json = String(data: data, encoding: .utf8) ?? ""
+        #expect(!json.contains("homeKitEnabled"), "JSON should omit the field when false")
+    }
+
+    @Test("encode emits homeKitEnabled when true")
+    func encodeEmitsTrueFlag() throws {
+        let entry = CameraEntry(
+            id: UUID(),
+            displayName: "Exposed",
+            host: "10.0.0.1",
+            username: "admin",
+            homeKitEnabled: true
+        )
+        let data = try JSONEncoder().encode(entry)
+        let json = String(data: data, encoding: .utf8) ?? ""
+        #expect(json.contains("homeKitEnabled"))
+        #expect(json.contains("true"))
+    }
+
+    @Test("Fields that only 0.10 uses survive being opened and saved here")
+    func olderFieldsSurviveARewrite() throws {
+        let saved = try JSONEncoder().encode(CameraEntry(
+            displayName: "Porch", host: "10.0.0.5", username: "admin",
+            homeKitEnabled: true, uid: "9876543210ABCDEF"))
+        var entry = try JSONDecoder().decode(CameraEntry.self, from: saved)
+        entry.displayName = "Front Porch"
+        let reopened = try JSONDecoder().decode(CameraEntry.self, from: JSONEncoder().encode(entry))
+        #expect(reopened.homeKitEnabled)
+        #expect(reopened.uid == "9876543210ABCDEF")
+    }
 }

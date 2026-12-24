@@ -61,30 +61,6 @@ genuinely minor-bump-worthy storyline turns out to be.
 
 ---
 
-## HomeKit Secure Video — full integration
-
-- **Status:** Scaffolded (0.6.0).
-- **Owner:** Eric.
-- **Blocker:** Apple MFi certification for the HKSV recording tier.
-  Until that completes, the public HomeKit framework on macOS isn't
-  available to native apps (only Mac Catalyst), and the
-  `HMCameraProfile` registration path can't be implemented.
-- **Code:** [Sources/AppShared/HomeKitBridge.swift](../Sources/AppShared/HomeKitBridge.swift) (stubbed `registerAccessoryIfNeeded(for:)`),
-  [Sources/AppShared/HomeKitSection.swift](../Sources/AppShared/HomeKitSection.swift) (Settings UI).
-- **What ships today:** per-camera `homeKitEnabled` flag (synced via
-  iCloud `cameras.json`), Settings → Privacy & Sync → HomeKit section
-  on iOS / iPadOS only, availability state machine, MFi-blocker
-  explainer in the UI.
-- **What 0.6.1 adds:** clearer MFi explainer copy in the HomeKit
-  Settings section.
-- **What 0.6.2 adds:** dark `HomeKitBridge.fullIntegrationEnabled`
-  prep flag. Centralizes the gate so 0.7.0 can light up the real
-  `HMCameraProfile` registration from one place if MFi resolves.
-- **0.7.0 plan:** if the cert lands, flip the prep flag and implement
-  the real `HMCameraProfile` registration + RTSP-to-HKSV piping +
-  Baichuan-tag-to-HMCharacteristicEvent translation. If MFi doesn't
-  resolve, the flag stays dark and the integration defers further.
-
 ## Live Activity push relay (peer-device)
 
 - **Status:** Shipped in 0.7.0 — as a *receiver-side local update*, not a
