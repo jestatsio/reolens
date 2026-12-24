@@ -66,3 +66,15 @@ struct VideoSizeTests {
         #expect(size(0, 0, controls: 100) == .zero)
     }
 }
+
+@Suite("Dropping a grid tile")
+struct ChannelDragPayloadTests {
+    @Test("moves a camera only within its own hub")
+    func ownHubOnly() {
+        let hub = UUID()
+        let tile = ChannelDragPayload(deviceID: hub, channel: 2)
+        #expect(tile.moves(onto: 0, of: hub))
+        #expect(!tile.moves(onto: 2, of: hub))
+        #expect(!tile.moves(onto: 0, of: UUID()))
+    }
+}

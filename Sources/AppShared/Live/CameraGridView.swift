@@ -256,7 +256,7 @@ struct CameraGridView: View {
         .opacity(draggedChannel == channel.channel ? 0.35 : 1)
         .jiggle(isActive: isRearranging)
         .onLongPressGesture(minimumDuration: 0.7) { setRearranging(true) }
-        .draggable(ChannelDragPayload(channel: channel.channel)) {
+        .draggable(ChannelDragPayload(deviceID: session.entry.id, channel: channel.channel)) {
             Label(channel.title, systemImage: "video.fill")
                 .font(.callout.weight(.semibold))
                 .lineLimit(1)
@@ -274,9 +274,9 @@ struct CameraGridView: View {
             }
         }
         .dropDestination(for: ChannelDragPayload.self) { payload, _ in
-            guard let source = payload.first?.channel, source != channel.channel else { return false }
+            guard let tile = payload.first, tile.moves(onto: channel.channel, of: session.entry.id) else { return false }
             store.reorder(
-                deviceID: session.entry.id, source: source, before: channel.channel, allChannels: channels
+                deviceID: session.entry.id, source: tile.channel, before: channel.channel, allChannels: channels
             )
             return true
         }
