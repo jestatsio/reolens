@@ -1,11 +1,10 @@
 import Foundation
 import ReolinkAPI
 
-/// The raw add-camera form fields plus a pure validator, shared by the macOS
-/// (`AddCameraSheet`) and iOS (`AddCameraView`) add flows so the rules and the
-/// error wording are defined exactly once (AGENTS.md §1 parity, §6 shared
-/// logic). Replaces the old "build a `CameraEntry` from raw text and append
-/// blindly" path.
+/// The raw add-camera form fields plus a pure validator behind `AddCameraView`,
+/// so the rules and the error wording are defined exactly once (AGENTS.md §6).
+/// Replaces the old "build a `CameraEntry` from raw text and append blindly"
+/// path.
 ///
 /// All field-error strings are static — the user's typed value is never echoed
 /// back into a message (AGENTS.md §3). The validator explicitly rejects
@@ -13,7 +12,10 @@ import ReolinkAPI
 /// embedded in the stored host.
 public struct CameraEntryDraft: Sendable {
     public var displayName: String
-    public var host: String
+    public var host: String {
+        // A picked camera's connection type belongs to its address only.
+        didSet { if host != oldValue { controlTransport = nil } }
+    }
     /// Raw port text from the field; parsed and range-checked here.
     public var port: String
     public var username: String
@@ -25,6 +27,8 @@ public struct CameraEntryDraft: Sendable {
     /// very first connect instead of burning the HTTP→HTTPS refusal budget
     /// first (GitHub #76). `nil` for manual entry (unknown until first connect).
     public var controlTransport: ControlTransport?
+    /// The name `apply` last filled in. Any other name is the user's to keep.
+    private var filledName = ""
 
     public init(
         displayName: String,
@@ -42,6 +46,24 @@ public struct CameraEntryDraft: Sendable {
         self.useHTTPS = useHTTPS
         self.preferredCodec = preferredCodec
         self.controlTransport = controlTransport
+    }
+
+    /// Fill the form from a camera found by the scan.
+    public mutating func apply(_ device: DiscoveredDevice) {
+        host = device.host
+        if displayName.isEmpty || displayName == filledName {
+            // An unnamed camera reports its address as its name. Leave the field
+            // empty so `validate` falls back to whatever address is saved.
+            filledName = device.displayName == device.host ? "" : device.displayName
+            displayName = filledName
+        }
+        // 9000 is the Baichuan listener, not a web API port: the stored
+        // `.baichuan` transport already sends the connect there (GitHub #76).
+        port = device.controlTransport == .baichuan ? "80" : String(device.port)
+        controlTransport = device.controlTransport
+        // The scan knows which one answered. Following it keeps the password
+        // from going out over plain HTTP first.
+        useHTTPS = device.controlTransport == .https
     }
 
     public enum Field: Hashable, Sendable { case host, port, username }
@@ -84,7 +106,10 @@ public struct CameraEntryDraft: Sendable {
             let isDuplicate = existing.contains { entry in
                 entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
                     .caseInsensitiveCompare(trimmedHost) == .orderedSame
-                    && entry.port == portValue
+                    // `.https` on a draft means the scan, which tries HTTP first, got no
+                    // Reolink answer on port 80, so a port 80 entry is this camera (saved
+                    // by hand or by an older Mac before the fallback to HTTPS).
+                    && (entry.port == portValue || (controlTransport == .https && entry.port == 80))
                     && entry.username.caseInsensitiveCompare(trimmedUser) == .orderedSame
             }
             if isDuplicate {
