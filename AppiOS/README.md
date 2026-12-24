@@ -137,8 +137,8 @@ that stay platform-specific are called out below.
 - ✅ Shortcuts / Siri — `OpenCameraIntent` works from the system
   prompt and inside Shortcuts apps.
 - ✅ Local-network discovery on add-camera (iOS 0.4.1).
-  CameraDiscovery's Bonjour + HTTP /24 sweep is now wired into
-  `AddCameraView` so users don't have to type the IP.
+  `CameraDiscovery` looks through the local /24 and asks each camera for its
+  name (UDP 2000, answered on port 3000), so nobody has to type an address.
 - ✅ TOFU TLS pinning for HTTPS cameras with self-signed certs
   (0.4.1, all platforms).
 - ✅ Notification tap → exact clip routing (0.4.1). Tapping a
@@ -158,9 +158,6 @@ that stay platform-specific are called out below.
   configured hour (default 07:00), `DigestDetailView` sheet with
   24-hour bar chart, paired with `MotionDigestWidget` on the
   Home Screen.
-- ✅ Custom recording scrubber (0.5.0) — thumbnail rail beneath
-  the AVPlayer with content-addressed `ThumbnailCache` (500 MB
-  LRU).
 - ✅ **All Recordings view (0.5.1)** — hub-scoped *and* cross-hub
   feed via `AllRecordingsView(sessions:)` with bounded fan-out
   (`AllRecordingsLoader.maxConcurrentChannels = 6`). The iPad

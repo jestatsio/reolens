@@ -63,8 +63,18 @@ public final class CameraSession {
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     @ObservationIgnored
     var makeBaichuanClient: (BaichuanCredentials) -> BaichuanClient = { BaichuanClient(credentials: $0) }
+    /// For a session that only finds out whether a login works, before the camera is
+    /// saved: no polling, no events, and no coming back after a refused password.
+    @ObservationIgnored
+    var onlyChecksLogin = false
+    /// Port 9000 answered this connect, but neither yes nor no to the login.
+    @ObservationIgnored
+    private var baichuanAnswered = false
 
     public var status: ConnectionStatus = .disconnected
+    /// Why the last connect failed.
+    @ObservationIgnored
+    private(set) var failure: ConnectFailureMessage.Reason?
     /// 0.5.0 Theme E — richer step-by-step progress signal for the UI.
     /// Kept alongside `status` (which older view code reads) so the
     /// migration is incremental.
@@ -214,7 +224,7 @@ public final class CameraSession {
         /// Connect succeeded — the session is now `.connected`.
         case succeeded
         /// Credentials were rejected, so retrying won't help.
-        case authFailure(reason: String)
+        case authFailure(ConnectFailureMessage.Reason)
         /// Couldn't reach the host (timeout / network error
         /// / non-auth error).
         case unreachable(any Error)
@@ -227,13 +237,15 @@ public final class CameraSession {
         // The hub, the Local API, and every screen that opens connect by
         // themselves. None of them may try a refused password while it rests.
         if let refusal = await client.loginRefusal {
-            failRefused(ConnectFailureMessage.text(for: refusal))
+            failRefused(ConnectFailureMessage.classify(refusal))
             return
         }
         status = .connecting
+        failure = nil
         connectionAttempt = 0
         usingHTTPSFallback = false
         usingBaichuanControl = false
+        baichuanAnswered = false
         let deadline = Date().addingTimeInterval(policy.overallDeadlineSeconds)
 
         // iOS only: a missing Local Network permission silently
@@ -245,6 +257,7 @@ public final class CameraSession {
         let permission = await LocalNetworkPermission.check(timeoutSeconds: 0.4)
         switch permission {
         case .denied:
+            failure = .localNetworkDenied
             status = .error("Local Network permission denied")
             connectionStage = .failed(reason: "Allow Local Network in Settings → Privacy → Local Network")
             return
@@ -264,8 +277,11 @@ public final class CameraSession {
         // normal cameras are unaffected. On failure (the camera re-enabled its
         // web API, or a transient blip) fall through to the full probe so a
         // stale persisted value can't strand the camera. GitHub #76.
+        var maySignInOverBaichuan = true
         if entry.controlTransport == .baichuan, !Task.isCancelled, Date() < deadline {
             if await tryBaichuanControlFallback() { return }
+            // A check signs in once. The camera may count this one.
+            if onlyChecksLogin { maySignInOverBaichuan = false }
             log.notice("persisted Baichuan transport failed; falling back to full CGI probe")
         }
 
@@ -282,16 +298,21 @@ public final class CameraSession {
         case .authFailure(let reason):
             failRefused(reason)
         case .unreachable(let err):
-            if Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
+            if maySignInOverBaichuan, Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
+            // Closed web ports aren't the reason if something answered on port 9000.
+            failure = baichuanAnswered && Self.suggestsClosedAPIPort(err) ? .unreadable : ConnectFailureMessage.classify(err)
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
             status = .error(reason)
             connectionStage = .failed(reason: reason)
         case .deadlineExceeded(let err?):
-            if Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
+            if maySignInOverBaichuan, Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
+            // Closed web ports aren't the reason if something answered on port 9000.
+            failure = baichuanAnswered && Self.suggestsClosedAPIPort(err) ? .unreadable : ConnectFailureMessage.classify(err)
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
             status = .error(reason)
             connectionStage = .failed(reason: reason)
         case .deadlineExceeded(nil):
+            failure = .timedOut
             status = .error("Couldn't reach the camera")
             connectionStage = .failed(reason: "Couldn't reach the camera. Try again.")
         }
@@ -304,10 +325,12 @@ public final class CameraSession {
 
     /// The camera refuses the password. Polling ends with the session, and only the
     /// Mac hub connects sessions again, so the session also does it itself.
-    private func failRefused(_ reason: String) {
+    private func failRefused(_ reason: ConnectFailureMessage.Reason) {
         // The camera was removed, or a newer try is running.
         guard !Task.isCancelled else { return }
-        fail(reason)
+        failure = reason
+        fail(ConnectFailureMessage.text(for: reason))
+        if onlyChecksLogin { return }
         pollManager.stop()
         comeBackTask?.cancel()
         comeBackTask = Task { [weak self, sleep] in
@@ -331,7 +354,8 @@ public final class CameraSession {
         var lastError: (any Error)?
         var lastDetail: String?
         var attempt = 0
-        while attempt < policy.maxAttempts, !Task.isCancelled, Date() < deadline {
+        var maxAttempts = policy.maxAttempts
+        while attempt < maxAttempts, !Task.isCancelled, Date() < deadline {
             attempt += 1
             connectionAttempt = attempt
             connectionStage = .loggingIn(attempt: attempt)
@@ -372,8 +396,10 @@ public final class CameraSession {
                 if Task.isCancelled { return .succeeded }
                 connectionStage = .establishingPushChannel
                 status = .connected
-                startEventPolling()
-                startBaichuanEvents()
+                if !onlyChecksLogin {
+                    startEventPolling()
+                    startBaichuanEvents()
+                }
                 // Baichuan handshake races in the background; flip
                 // the stage to .connected immediately so the UI shows
                 // a working live tile.
@@ -384,7 +410,7 @@ public final class CameraSession {
                 let refused = await client.loginRefusal != nil
                 if refused || Self.isAuthFailure(error) {
                     log.warning("connect attempt \(attempt) auth-failed; stopping retries")
-                    return .authFailure(reason: ConnectFailureMessage.text(for: error))
+                    return .authFailure(ConnectFailureMessage.classify(error))
                 }
                 let detail = ConnectErrorDetail.text(
                     request: request,
@@ -403,9 +429,11 @@ public final class CameraSession {
                 if Self.suggestsClosedAPIPort(error), !credentials.useHTTPS, !usingHTTPSFallback {
                     upgradeTransportToHTTPS()
                     log.notice("HTTP API port refused; retrying over HTTPS:443")
+                    // Even for a single attempt: the camera hasn't seen the login yet.
+                    maxAttempts = max(maxAttempts, attempt + 1)
                     continue
                 }
-                if attempt >= policy.maxAttempts { break }
+                if attempt >= maxAttempts { break }
                 let backoff = policy.backoffSeconds(attempt: attempt)
                 // Don't sleep past the overall deadline.
                 let remaining = deadline.timeIntervalSinceNow
@@ -530,9 +558,10 @@ public final class CameraSession {
         } catch {
             await probe.close()
             log.warning("Baichuan control fallback failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            if case BaichuanError.loginFailed = error { baichuanAnswered = true }
             guard case BaichuanError.loginRefused = error else { return false }
             await client.refuseLogins()
-            failRefused(ConnectFailureMessage.text(for: .authRejected))
+            failRefused(.authRejected)
             return true
         }
         // Release the probe connection before `startBaichuanEvents` opens the
@@ -553,7 +582,7 @@ public final class CameraSession {
         connectionStage = .connected
         // The Baichuan push stream carries motion/AI events; CGI polling stays
         // off (its requests would hit the same dead CGI port).
-        startBaichuanEvents()
+        if !onlyChecksLogin { startBaichuanEvents() }
         log.notice("Connected via Baichuan control plane (web API off)")
         return true
     }
@@ -701,7 +730,7 @@ public final class CameraSession {
         guard let refusal = await client.loginRefusal else { return false }
         if status == .connected {
             log.warning("The camera refuses the login; ending the session")
-            failRefused(ConnectFailureMessage.text(for: refusal))
+            failRefused(ConnectFailureMessage.classify(refusal))
         }
         return true
     }
@@ -836,6 +865,13 @@ public final class CameraSession {
     func recordingURL(of file: SearchFile) async throws -> URL {
         let length = file.startDate.flatMap { file.endDate?.timeIntervalSince($0) }
         return try await recordingURL(source: file.name, length: length ?? 0)
+    }
+
+    /// The address of a recording to take its picture from. That is background work,
+    /// so it never logs in: nil without a login, and in Baichuan control mode.
+    func clipPictureURL(of file: SearchFile) async -> URL? {
+        guard !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
+        return streamURLs.recordingDownload(source: file.name, token: token)
     }
 
     /// Temporarily stop low-priority background CGI polling while a

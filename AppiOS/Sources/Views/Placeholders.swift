@@ -13,7 +13,9 @@ struct LivePlaceholderView: View {
     @State private var searchText: String = ""
 
     var body: some View {
-        Group {
+        // Not a `Group`: the add sheet has to stay open when the first camera of
+        // several is saved and the list takes the place of "No Cameras".
+        ZStack {
             if store.camerasAreMissing {
                 UnreadableCameraListView()
             } else if store.cameras.isEmpty {
@@ -149,7 +151,9 @@ struct DevicesPlaceholderView: View {
     @State private var searchText: String = ""
 
     var body: some View {
-        Group {
+        // Not a `Group`: the add sheet has to stay open when the first camera of
+        // several is saved and the list takes the place of "No Cameras".
+        ZStack {
             if store.camerasAreMissing {
                 UnreadableCameraListView()
             } else if store.cameras.isEmpty {
