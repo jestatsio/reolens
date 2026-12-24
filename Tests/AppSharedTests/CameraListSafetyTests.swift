@@ -716,7 +716,10 @@ struct CameraListSafetyTests {
     /// Returns when everyone who asked for the file before is done with it.
     private func othersAreDone(with file: URL) async {
         await withCheckedContinuation { done in
-            NSFileCoordinator().coordinate(with: [.writingIntent(with: file)], queue: .main) { _ in done.resume() }
+            // Not the main queue: while it waits for the file, this could never let go of it.
+            NSFileCoordinator().coordinate(with: [.writingIntent(with: file)], queue: OperationQueue()) { @Sendable _ in
+                done.resume()
+            }
         }
     }
 

@@ -275,6 +275,18 @@ struct CameraListConflictTests {
         #expect(try device.cameras == store.cameras)
     }
 
+    @Test("The fingerprint of a left out camera is also kept when the app starts with the version there")
+    func fingerprintOfLeftOutAtLaunch() throws {
+        var again = CameraEntry(displayName: "Again", host: porch.host, username: "admin")
+        again.tlsFingerprint = "porch"
+        try device.replace(with: [porch, yard])
+        try device.keepBeside([again])
+        var trusted = porch
+        trusted.tlsFingerprint = "porch"
+        #expect(launch().cameras == [trusted, yard])
+        #expect(try device.cameras == [trusted, yard])
+    }
+
     @Test("A change made here doesn't drop a fingerprint that another device just saved, but clearing it does")
     func fingerprintAndChange() throws {
         try device.replace(with: [porch])
