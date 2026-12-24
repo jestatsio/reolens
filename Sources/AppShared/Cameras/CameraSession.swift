@@ -363,6 +363,8 @@ public final class CameraSession {
                 for ch in channels {
                     log.info("Channel \(ch.channel) name=\(ch.name ?? "<none>", privacy: .private) typeInfo=\(ch.typeInfo ?? "<nil>", privacy: .private) sleep=\(ch.sleep ?? 0) online=\(ch.online)")
                 }
+                // The camera was removed meanwhile.
+                if Task.isCancelled { return .succeeded }
                 connectionStage = .establishingPushChannel
                 status = .connected
                 startEventPolling()

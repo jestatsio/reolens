@@ -1,5 +1,6 @@
 import Foundation
 import ReolinkBaichuan
+import Observation
 import Synchronization
 import Testing
 @testable import AppShared
@@ -11,8 +12,7 @@ extension EndToEndTests {
     /// again: cameras lock the account after a few wrong ones.
     ///
     /// Nested in `EndToEndTests`, so it takes turns with its other tests: they
-    /// share `MockURLProtocol.server`. No session here may fail in a way that
-    /// isn't a refused login, because that writes to the Diagnostics Center.
+    /// share `MockURLProtocol.server`.
     @Suite("Refusals", .timeLimit(.minutes(1)))
     @MainActor
     struct Refusals {
@@ -603,6 +603,24 @@ extension EndToEndTests {
             #expect(session.status == .disconnected)
             #expect(session.baichuanTask == nil)
             #expect(session.comeBackTask == nil)
+            await session.disconnect()
+        }
+
+        @Test("Removing a camera just as its web login is done leaves nothing connected")
+        func removedAsItConnects() async {
+            let session = makeSession()
+            var removing: Task<Void, Never>?
+            // The channels are the last thing a connect loads.
+            withObservationTracking { _ = session.channels } onChange: {
+                MainActor.assumeIsolated {
+                    removing = Task.immediate { await session.disconnect() }
+                }
+            }
+            await session.connect()
+            await removing?.value
+            #expect(removing != nil)
+            #expect(session.status == .disconnected)
+            #expect(session.baichuanTask == nil)
             await session.disconnect()
         }
 
