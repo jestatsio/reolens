@@ -129,6 +129,12 @@ struct RecordingNLSearcherTests {
 
     // MARK: - Whole phrases
 
+    @Test("Accents don't matter in a camera name")
+    func accents() {
+        let cafe = RecordingNLSearcher.CameraHint(cameraID: UUID(), name: "Caf\u{E9}")
+        #expect(RecordingNLSearcher().plan(prompt: "people at the cafe", availableCameras: [cafe]).cameraIDs == [cafe.cameraID])
+    }
+
     @Test("A phrase filters only by what its words say", arguments: [
         ("people in the driveway today", [.person], "Driveway", "today"),
         ("any deliveries yesterday", [.packageDelivery], nil, "yesterday"),

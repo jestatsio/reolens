@@ -102,6 +102,19 @@ import ReolinkAPI
         await store.deleteAll()
         #expect(try saved(in: file).isEmpty)
     }
+    @Test("saving says whether the text was kept") func kept() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "descriptions-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            try? setMode(0o700, of: folder)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = EventDescriptions(file: folder.appending(path: "descriptions.json"), isOn: { true })
+        #expect(await store.add([description("New", ago: 1)], now: now))
+        #expect(await !store.add([description("Too old", ago: 30 * 86_400 + 1)], now: now))
+        try setMode(0o500, of: folder)
+        #expect(await !store.add([description("Not written", ago: 2)], now: now))
+    }
     @Test("a day runs from midnight to midnight in the calendar's time zone") func onDay() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(secondsFromGMT: -8 * 3600))

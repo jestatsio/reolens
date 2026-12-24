@@ -69,7 +69,7 @@ the LAN and refuses peers outside loopback / RFC-1918.
   on `message` text. `message` never contains credentials or URLs with auth.
 - **Time.** All timestamps are ISO-8601.
 - **Pagination.** Recordings use an opaque `cursor`; follow `meta.nextCursor`
-  until it is absent.
+  until it is absent. A cursor belongs to one search: keep the other parameters.
 
 ## Endpoints
 
@@ -100,9 +100,12 @@ The API returns only what is already saved, never writes one for a request, and
 returns none while AI Descriptions is off.
 
 - **Recordings** have a `description` when an alert inside the clip has one.
-  `text` keeps the clips where each word is in the description or is the name of
-  a trigger, ignoring case. Apps older than 0.11 ignore `text` and return every
-  clip.
+  With several, it is the first that matches `text`, or the earliest without
+  `text`.
+- **`text`** keeps the clips where each word is in a description or is the name
+  of a trigger. Only whole words count, but case, accents and a final "s" don't
+  matter. It can have 200 characters. Apps older than 0.11 ignore it and return
+  every clip.
 - **Events.** An `ai` event is sent at once. If this Mac then saves a
   description for it, an event of the kind `described` follows with the sentence
   and the same `cameraID`, `channel`, `detection` and `timestamp`. Skip kinds

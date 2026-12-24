@@ -13,7 +13,7 @@ struct FleetSearchResult: Encodable {
     var recordings: [FoundRecording] = []
     /// Cameras whose recordings are missing from the result.
     var notSearched: [String] = []
-    /// True when older matches were left out to stay within the limit.
+    /// True when there may be older matches beyond the limit.
     var more = false
 }
 

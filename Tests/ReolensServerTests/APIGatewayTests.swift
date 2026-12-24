@@ -282,6 +282,20 @@ struct GatewayRoutingTests {
         }
     }
 
+    @Test("a text of more than 200 characters is refused, and the error doesn't repeat it", arguments: [
+        (String(repeating: "x", count: 200), 200), (String(repeating: "x", count: 201), 400),
+        // One letter with 200 accents looks like a single character.
+        ("e" + String(repeating: "\u{301}", count: 200), 400),
+    ])
+    func longText(text: String, status: Int) async throws {
+        let response = try #require(responseOf(await gateway.handle(request(
+            "GET", "/v1/cameras/CAM-1/channels/0/recordings",
+            query: ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T23:59:59Z", "text": text]
+        ))))
+        #expect(response.status == status)
+        #expect(!String(decoding: response.body, as: UTF8.self).contains(text))
+    }
+
     @Test("settings GET and PATCH round-trip the patch")
     func settings() async throws {
         let get = responseOf(await gateway.handle(request("GET", "/v1/cameras/CAM-1/channels/0/settings")))

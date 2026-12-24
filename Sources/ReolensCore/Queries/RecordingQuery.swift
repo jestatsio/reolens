@@ -33,12 +33,13 @@ public struct RecordingQuery: Sendable, Codable, Hashable {
     }
 
     /// Whether a clip passes `text`: every word is in its description or is the
-    /// name of one of its triggers, ignoring case. Always true without words.
+    /// name of one of its triggers. Always true without `text` or with only
+    /// spaces, and never for a text without a letter or digit.
     public func matches(description: String?, triggers: [DetectionKind]) -> Bool {
-        (text ?? "").split(whereSeparator: \.isWhitespace).allSatisfy { word in
-            description?.range(of: word, options: .caseInsensitive) != nil
-                || triggers.contains { $0.rawValue.caseInsensitiveCompare(word) == .orderedSame }
-        }
+        guard let text, !text.allSatisfy(\.isWhitespace) else { return true }
+        let words = SearchWords.set(text)
+        let found = SearchWords.set(([description ?? ""] + triggers.map(\.rawValue)).joined(separator: " "))
+        return !words.isEmpty && words.isSubset(of: found)
     }
 }
 

@@ -271,6 +271,29 @@ struct DescribedRecordingsTests {
         #expect(found("standing vehicle") == [])
     }
 
+    @Test("a clip has the first alert that matches, or the first of all, and none from another channel or from outside the clip")
+    func severalAlerts() {
+        let clip = RecordingResource(id: "clip", start: start, end: start.addingTimeInterval(30), triggers: [.person, .vehicle])
+        func saved(_ text: String, at seconds: TimeInterval, channel: Int = 1) -> EventDescription {
+            EventDescription(cameraID: camera, channel: channel, cameraName: "Porch", detection: .person, time: start.addingTimeInterval(seconds), text: text)
+        }
+        let alerts = [
+            saved("Truck parked by a tree", at: 12), saved("Person standing by a door", at: 5), saved("Truck leaving", at: 30),
+            saved("Dog before the clip", at: -1), saved("Dog after the clip", at: 31), saved("Dog on another channel", at: 5, channel: 0),
+        ]
+        func description(_ text: String?) -> String? {
+            LiveCameraAPI.page(
+                of: [clip], from: alerts, cameraID: camera, channel: 1, query: RecordingQuery(from: start, to: start.addingTimeInterval(30), text: text)
+            ).items.first?.description
+        }
+        #expect(description(nil) == "Person standing by a door")
+        #expect(description("person") == "Person standing by a door")
+        #expect(description("vehicle") == "Person standing by a door")
+        #expect(description("truck") == "Truck parked by a tree")
+        #expect(description("leaving truck") == "Truck leaving")
+        #expect(description("dog") == nil)
+    }
+
     /// Clip 0 is the oldest. Even ones have a description, every third one shows a vehicle too.
     func pages(limit: Int, types: [DetectionKind]? = nil, text: String? = nil, from saved: [EventDescription]? = nil) -> [[String]] {
         let clips = (0..<9).map { index in
@@ -301,8 +324,8 @@ struct DescribedRecordingsTests {
         #expect(pages(limit: 2, text: "truck") == [[]])
     }
 
-    @Test("a search by type or text must know what triggered each clip", arguments: [
-        (nil, nil, false), ([], "", false), ([.person], nil, true), (nil, "door", true),
+    @Test("a search by type or by the name of a trigger must know what triggered each clip", arguments: [
+        (nil, nil, false), ([], "", false), ([.person], nil, true), (nil, "red truck", false), (nil, "red Vehicles", true), (nil, "🚚", false),
     ] as [([DetectionKind]?, String?, Bool)])
     func needsTriggers(types: [DetectionKind]?, text: String?, expected: Bool) {
         #expect(LiveCameraAPI.needsTriggers(RecordingQuery(from: start, to: start, types: types, text: text)) == expected)

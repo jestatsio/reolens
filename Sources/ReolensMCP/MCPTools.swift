@@ -111,7 +111,7 @@ public enum MCPTools {
                 "limit": ["type": "integer", "description": "Maximum items in this page."],
              ], required: ["camera", "from", "to"])),
         Tool(name: "recordings_search",
-             description: "Search the stored recordings of every camera at once in a time window of up to 31 days, newest first. Returns times, triggers, sizes and any saved description, never pictures. Descriptions are written by AI and can be wrong. notSearched lists cameras that could not be reached. To open a result, pass its camera and recording id, plus its channel if the name is not unique.",
+             description: "Search the stored recordings of every camera at once in a time window of up to 31 days, newest first. Returns times, triggers, sizes and any saved description, never pictures. Descriptions are written by AI and can be wrong. notSearched lists cameras that could not be reached. more means older matches may exist: page through each camera with camera_recordings. To open a result, pass its camera and recording id, plus its channel if the name is not unique.",
              inputSchema: schema([
                 "from": windowStart, "to": windowEnd, "types": typesProp, "text": textProp,
                 "limit": ["type": "integer", "description": "Maximum recordings to return, 1 to 500. Defaults to 100."],

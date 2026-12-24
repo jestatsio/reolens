@@ -39,6 +39,17 @@ struct WireShapeTests {
         #expect(!DetectionKind.allCases.map(\.rawValue).contains("dog_cat"))
     }
 
+    @Test("Descriptions keep their names in the JSON")
+    func descriptionKeys() throws {
+        let clip = try object(RecordingResource(id: "a", start: .distantPast, end: .distantPast, description: "Dog lying on a couch"))
+        #expect(clip["description"] as? String == "Dog lying on a couch")
+        let event = try object(EventResource(
+            id: "a", cameraID: "CAM-1", channel: 0, kind: .described, timestamp: .distantPast, description: "Dog lying on a couch"
+        ))
+        #expect(event["kind"] as? String == "described")
+        #expect(event["description"] as? String == "Dog lying on a couch")
+    }
+
     @Test("PTZ command decodes from the documented HTTP body")
     func ptzBody() throws {
         let json = Data(#"{"op":"left","speed":32}"#.utf8)

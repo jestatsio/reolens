@@ -237,7 +237,7 @@ struct SettingsView: View {
                     .onChange(of: apiSnapshotTokenRecordings) { _, newValue in
                         LocalAPIController.shared.setSnapshotTokenRecordings(newValue, store: store)
                     }
-                Text("Lets the snapshot-only token search and download recordings from every camera.")
+                Text("Lets the snapshot-only token find and download every camera's recordings and read their descriptions.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

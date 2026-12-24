@@ -1,4 +1,5 @@
 import Foundation
+import ReolensCore
 import ReolinkAPI
 
 /// 0.6.0 — Turns prompts like "packages this week" into a structured
@@ -94,7 +95,7 @@ public struct RecordingNLSearcher: Sendable {
     ]
 
     static func parseTags(_ prompt: String) -> Set<DetectionType> {
-        Set(words(prompt).compactMap { tagKeywords[$0] })
+        Set(SearchWords.split(prompt).compactMap { tagKeywords[$0] })
     }
 
     // MARK: - Date parsing
@@ -187,20 +188,12 @@ public struct RecordingNLSearcher: Sendable {
         // Whole words only, so "doorbell" doesn't name "Front Door".
         // "Camera" / "channel" / "the" / very short words are filtered
         // to avoid every prompt matching every camera.
-        let promptWords = Set(words(prompt).filter { $0.count > 2 && !stopwords.contains($0) })
-        return Set(hints.filter { !promptWords.isDisjoint(with: words($0.name)) }.map(\.cameraID))
+        let promptWords = Set(SearchWords.split(prompt).filter { $0.count > 2 && !stopwords.contains($0) })
+        return Set(hints.filter { !promptWords.isDisjoint(with: SearchWords.split($0.name)) }.map(\.cameraID))
     }
 
     private static let stopwords: Set<String> = [
         "camera", "cameras", "channel", "channels", "the", "and", "any",
         "hub", "home"
     ]
-
-    // MARK: - Words
-
-    private static func words(_ text: String) -> [String] {
-        text.lowercased()
-            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init)
-    }
 }
