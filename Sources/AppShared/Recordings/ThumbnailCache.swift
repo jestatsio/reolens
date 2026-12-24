@@ -1,171 +1,132 @@
 import Foundation
 import OSLog
 import CryptoKit
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "thumbcache")
 
-/// Content-addressed JPEG thumbnail cache for the recording scrubber
-/// phase 2 (Theme A3). Entries live under
-/// `~/Library/Caches/Reolens/thumbs/`; the cache caps at 500 MB with
-/// last-access LRU eviction.
+/// The saved pictures of recorded clips, one folder per camera under
+/// `~/Library/Caches/Reolens/thumbs/`. Over the limit, the picture that
+/// wasn't looked at for the longest time goes first, whichever camera it is.
 ///
-/// Reads are synchronous (file system, cheap). Writes are
-/// asynchronous through a dispatch-serialized actor so an LRU
-/// recompute can't race a new write. The cache is intentionally
-/// dumb: it doesn't fetch frames itself — callers supply the JPEG
-/// data they extracted with `AVAssetImageGenerator`.
+/// It doesn't take pictures itself: callers hand it the JPEG.
 public actor ThumbnailCache {
 
     public static let shared = ThumbnailCache()
 
-    /// Default cap of 500 MB matches the planning doc.
-    private let capacityBytes: UInt64
     private let directory: URL
+    private let capacityBytes: UInt64
+    private var removedLooseFiles = false
+    /// What the pictures take up. Counted at a write and then kept up to
+    /// date, so that not every write has to list them all. Nil until counted.
+    private var total: UInt64?
 
-    public init(capacityBytes: UInt64 = 500 * 1024 * 1024) {
+    /// Tests pass `directory`, so they stay out of the user's caches.
+    init(directory: URL? = nil, capacityBytes: UInt64 = 500 * 1024 * 1024) {
+        self.directory = directory ?? URL.cachesDirectory.appending(path: "Reolens/thumbs")
         self.capacityBytes = capacityBytes
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let dir = caches.appending(path: "Reolens/thumbs")
-        // safe: idempotent makeDir; existing-dir is the common case.
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        self.directory = dir
     }
 
-    /// Build a deterministic filename for a (segment, offset) pair so
-    /// repeated extractions of the same point produce the same file.
-    private static func filename(segmentID: String, offsetSeconds: Int) -> String {
-        let canonical = "\(segmentID)|\(offsetSeconds)"
-        let digest = SHA256.hash(data: Data(canonical.utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        // 16-char prefix; 256-bit hash truncated, still ample collision
-        // resistance for the cardinality (≤ 50k entries per cache).
-        return String(hex.prefix(16)) + ".jpg"
+    func read(camera: UUID, channel: Int, clip: String) -> Data? {
+        let file = pictureFile(camera: camera, channel: channel, clip: clip)
+        // safe: a picture that isn't there or can't be read is taken again.
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        // The modification date is when it was last looked at.
+        // safe: if it can't be set, the picture only goes earlier than it should.
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        return data
     }
 
-    /// Path that *would* hold the thumbnail for this (segment, offset),
-    /// whether or not the file actually exists.
-    public func url(segmentID: String, offsetSeconds: Int) -> URL {
-        directory.appending(path: Self.filename(segmentID: segmentID, offsetSeconds: offsetSeconds))
-    }
-
-    public func read(segmentID: String, offsetSeconds: Int) -> Data? {
-        let path = url(segmentID: segmentID, offsetSeconds: offsetSeconds).path
-        if FileManager.default.fileExists(atPath: path) {
-            // Touch the file so LRU eviction sees it as recently used.
-            // safe: mtime touch is cosmetic; eviction still works on stale mtime.
-            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: path)
-            // safe: cache miss on read-failure is correct — the caller will
-            // re-extract the thumbnail from the source.
-            return try? Data(contentsOf: URL(fileURLWithPath: path))
-        }
-        return nil
-    }
-
-    public func write(segmentID: String, offsetSeconds: Int, jpegData: Data) {
-        let target = url(segmentID: segmentID, offsetSeconds: offsetSeconds)
+    func write(_ jpeg: Data, camera: UUID, channel: Int, clip: String) {
+        removeLooseFiles()
+        let file = pictureFile(camera: camera, channel: channel, clip: clip)
+        // safe: there is usually none to replace.
+        let replaced = UInt64((try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         do {
-            try jpegData.write(to: target, options: .atomic)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try jpeg.write(to: file, options: .atomic)
         } catch {
-            log.warning("Thumb write failed: \(error.localizedDescription, privacy: .public)")
+            // Codes only: the error's text can name the file.
+            log.warning("Picture write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return
+        }
+        if let counted = total {
+            total = counted - min(counted, replaced) + UInt64(jpeg.count)
+        } else {
+            total = savedPictures().reduce(UInt64(0)) { $0 + $1.size }
         }
         evictIfNeeded()
     }
 
-    public func evictIfNeeded() {
-        let fm = FileManager.default
-        // safe: best-effort eviction. Unreadable directory → skip; the
-        // next write retries and `purgeAll()` is the user-driven escape.
-        guard let urls = try? fm.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
-        ) else { return }
-        var entries: [(url: URL, size: UInt64, modified: Date)] = []
-        var total: UInt64 = 0
-        for url in urls {
-            // safe: skip entries whose attributes can't be read; they
-            // get evicted on a future sweep when filesystem state recovers.
-            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
-            let size = UInt64(values.fileSize ?? 0)
-            let modified = values.contentModificationDate ?? Date.distantPast
-            entries.append((url, size, modified))
-            total += size
-        }
-        if total <= capacityBytes { return }
-        entries.sort { $0.modified < $1.modified }  // oldest first
-        for entry in entries {
-            if total <= capacityBytes { break }
-            // safe: remove-failure leaves the file; next eviction tries again.
-            try? fm.removeItem(at: entry.url)
-            total = total > entry.size ? total - entry.size : 0
+    func purge(camera: UUID) {
+        // safe: a camera without pictures has no folder.
+        guard (try? FileManager.default.removeItem(at: folder(for: camera))) != nil else { return }
+        total = nil
+    }
+
+    /// Removes the pictures of every camera that isn't in `cameras`. Only
+    /// folders named after a camera ID are touched.
+    func purge(keeping cameras: Set<UUID>) {
+        for item in contents(of: directory)
+        where (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            guard let camera = UUID(uuidString: item.lastPathComponent), !cameras.contains(camera) else { continue }
+            purge(camera: camera)
         }
     }
 
-    public func purgeAll() {
-        let fm = FileManager.default
-        // safe: empty / unreadable directory → nothing to purge.
-        let urls = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        for url in urls {
-            // safe: remove-failure leaves the file; the next purge retries.
-            try? fm.removeItem(at: url)
+    private func folder(for camera: UUID) -> URL {
+        directory.appending(path: camera.uuidString)
+    }
+
+    /// The name is a hash, so it says nothing about the clip.
+    private func pictureFile(camera: UUID, channel: Int, clip: String) -> URL {
+        let digest = SHA256.hash(data: Data("\(channel)|\(clip)".utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return folder(for: camera).appending(path: String(hex.prefix(32)))
+    }
+
+    private func contents(of folder: URL) -> [URL] {
+        // safe: a folder that isn't there or can't be read has nothing to remove.
+        (try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        )) ?? []
+    }
+
+    /// Before 0.11 the pictures lay directly in `directory`. Nothing reads
+    /// them anymore.
+    private func removeLooseFiles() {
+        guard !removedLooseFiles else { return }
+        removedLooseFiles = true
+        for item in contents(of: directory)
+        where (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false {
+            // safe: one that stays is tried again at the first write after the next launch.
+            try? FileManager.default.removeItem(at: item)
         }
     }
-}
 
-/// In-memory cross-segment seek model. Knows the day's segments and
-/// answers "which segment + offset matches this wall-clock time?"
-/// Used by the new `ScrubberView` to smoothly seek across segment
-/// boundaries without dropping back to the original AVPlayerView.
-public struct SegmentScrubModel: Sendable, Hashable {
-
-    public struct Segment: Sendable, Hashable, Identifiable {
-        public let id: String
-        public let startsAt: Date
-        public let endsAt: Date
-        public init(id: String, startsAt: Date, endsAt: Date) {
-            self.id = id
-            self.startsAt = startsAt
-            self.endsAt = endsAt
-        }
-        public var duration: TimeInterval { endsAt.timeIntervalSince(startsAt) }
-    }
-
-    public let segments: [Segment]
-    public init(segments: [Segment]) {
-        self.segments = segments.sorted { $0.startsAt < $1.startsAt }
-    }
-
-    /// Resolve a wall-clock instant to a (segment, offset) pair.
-    /// Returns nil if `time` falls between segments (a gap).
-    public func resolve(time: Date) -> (segment: Segment, offset: TimeInterval)? {
-        for segment in segments where segment.startsAt <= time && time < segment.endsAt {
-            return (segment, time.timeIntervalSince(segment.startsAt))
-        }
-        return nil
-    }
-
-    /// Find the closest segment within `proximity` of `time`, even
-    /// across a gap — the scrubber "snap-on-release" UX.
-    public func nearest(to time: Date, within proximity: TimeInterval = 90) -> Segment? {
-        let candidates = segments.compactMap { segment -> (Segment, TimeInterval)? in
-            if segment.startsAt <= time && time < segment.endsAt {
-                return (segment, 0)
+    private func savedPictures() -> [(file: URL, size: UInt64, used: Date)] {
+        var pictures: [(file: URL, size: UInt64, used: Date)] = []
+        for folder in contents(of: directory) {
+            for file in contents(of: folder) {
+                // safe: one that can't be read now is counted at a later listing.
+                guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
+                pictures.append((file, UInt64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast))
             }
-            let distance = min(
-                abs(time.timeIntervalSince(segment.startsAt)),
-                abs(time.timeIntervalSince(segment.endsAt))
-            )
-            return distance <= proximity ? (segment, distance) : nil
         }
-        return candidates.min(by: { $0.1 < $1.1 })?.0
+        return pictures
     }
 
-    /// The segment immediately following `current` in playback order,
-    /// or nil if `current` is the last segment in the day. Used for
-    /// preroll of the next `AVPlayerItem` 500 ms before the boundary.
-    public func successor(of current: Segment) -> Segment? {
-        guard let index = segments.firstIndex(of: current), index + 1 < segments.count else { return nil }
-        return segments[index + 1]
+    private func evictIfNeeded() {
+        guard let counted = total, counted > capacityBytes else { return }
+        let pictures = savedPictures()
+        var left = pictures.reduce(UInt64(0)) { $0 + $1.size }
+        for picture in pictures.sorted(by: { $0.used < $1.used }) {
+            if left <= capacityBytes { break }
+            // safe: one that can't be removed still counts, and is tried again later.
+            guard (try? FileManager.default.removeItem(at: picture.file)) != nil else { continue }
+            left -= picture.size
+        }
+        total = left
     }
 }
