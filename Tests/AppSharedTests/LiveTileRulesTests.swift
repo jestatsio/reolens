@@ -61,4 +61,11 @@ struct LiveTileRulesTests {
         #expect(LiveTileRules.neighbors(of: 5, in: [7, 2, 5]) == (2, nil))
         #expect(LiveTileRules.neighbors(of: 9, in: [7, 2, 5]) == (nil, nil))
     }
+
+    @Test("VoiceOver hears everything the tile shows with a picture or a color")
+    func state() {
+        #expect(LiveTileRules.state(isOnline: true, isAsleep: false, failure: nil, motion: false, detection: false) == "")
+        #expect(LiveTileRules.state(isOnline: false, isAsleep: false, failure: "Check password", motion: false, detection: false) == "Offline, Check password")
+        #expect(LiveTileRules.state(isOnline: true, isAsleep: true, failure: nil, motion: true, detection: true) == "Asleep, Motion, Detection")
+    }
 }

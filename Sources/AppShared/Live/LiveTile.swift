@@ -405,6 +405,21 @@ public struct LiveTile: View {
         .foregroundStyle(.primary)
         .reolensGlassBadge()
         .padding(8)
+        .accessibilityElement()
+        .accessibilityLabel(channel.title)
+        .accessibilityValue(state)
+    }
+
+    private var state: String {
+        var failure: String?
+        if case .failed(let message) = player?.state {
+            failure = LiveTileRules.failureTitle(message, stage: session.connectionStage)
+        }
+        return LiveTileRules.state(
+            isOnline: channel.isOnline, isAsleep: channel.isAsleep, failure: failure,
+            motion: session.motionState[channel.channel] == true,
+            detection: session.aiTriggered[channel.channel] == true
+        )
     }
 
     private var streamLabel: String {
@@ -521,6 +536,14 @@ enum LiveTileRules {
             return "Check password"
         }
         return mentions(["auth", "401", "unauthorized", "password"], in: message) ? "Check password" : "Live unavailable"
+    }
+
+    /// What VoiceOver says after the camera's name.
+    static func state(isOnline: Bool, isAsleep: Bool, failure: String?, motion: Bool, detection: Bool) -> String {
+        [
+            isOnline ? nil : "Offline", isAsleep ? "Asleep" : nil, failure,
+            motion ? "Motion" : nil, detection ? "Detection" : nil,
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 
     static func sleepingHint(battery: Bool, opensOnTap: Bool) -> String {
