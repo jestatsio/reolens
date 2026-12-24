@@ -29,9 +29,10 @@ public struct TVRootView: View {
                 Task { await store.accountChanged() }
             }
         }
-        // Also while a picture is open.
-        .task(id: scenePhase) {
-            if scenePhase == .active { await store.keepLooking() }
+        // Also while a picture is open. Control Center makes the app inactive,
+        // and must not end this: a new start asks every camera again.
+        .task(id: scenePhase == .background) {
+            if scenePhase != .background { await store.keepLooking() }
         }
     }
 }
