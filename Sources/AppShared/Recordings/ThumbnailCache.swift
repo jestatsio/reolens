@@ -7,7 +7,8 @@ private let log = Logger(subsystem: "com.reolens.app", category: "thumbcache")
 
 /// The saved pictures of recorded clips, one folder per camera under
 /// `~/Library/Caches/Reolens/thumbs/`. Over the limit, the picture that
-/// wasn't looked at for the longest time goes first, whichever camera it is.
+/// wasn't looked at for the longest time goes first, whichever camera it is,
+/// until a tenth of the room is free again.
 ///
 /// It doesn't take pictures itself: callers hand it the JPEG.
 public actor ThumbnailCache {
@@ -119,10 +120,12 @@ public actor ThumbnailCache {
 
     private func evictIfNeeded() {
         guard let counted = total, counted > capacityBytes else { return }
+        // Some room to spare, or a full cache would list all its files at every write.
+        let goal = capacityBytes - capacityBytes / 10
         let pictures = savedPictures()
         var left = pictures.reduce(UInt64(0)) { $0 + $1.size }
         for picture in pictures.sorted(by: { $0.used < $1.used }) {
-            if left <= capacityBytes { break }
+            if left <= goal { break }
             // safe: one that can't be removed still counts, and is tried again later.
             guard (try? FileManager.default.removeItem(at: picture.file)) != nil else { continue }
             left -= picture.size

@@ -6,8 +6,8 @@ import ReolinkAPI
 ///
 /// State is a `Binding<Set<DetectionType>>` owned by the parent so the
 /// filter survives view-rebuilds (sheet/tab dismissal) and lets multiple
-/// surfaces (recordings list, timeline scrubber, notification settings
-/// later in 0.4.0) read the same selection.
+/// surfaces (recordings list, notification settings later in 0.4.0)
+/// read the same selection.
 ///
 /// An empty set means "show everything" — chips render greyed, the row
 /// acts like a soft prompt rather than a hard "nothing matches" filter.

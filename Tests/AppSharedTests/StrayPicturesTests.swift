@@ -70,6 +70,25 @@ struct StrayPicturesTests {
         #expect(await kept(store) == ["Porch"])
     }
 
+    @Test("A removal that waited while the list changed keeps the pictures of a camera that was added", arguments: [true, false])
+    func addedMeanwhile(newListIsComplete: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try storage.replace(with: [porch])
+        await savePictures()
+        // Until the first `await`, no removal runs.
+        let store = launch()
+        storage.iCloudHasAnswered = newListIsComplete
+        try storage.replace(with: [porch, yard])
+        storage.remoteChange()
+        #expect(await kept(store) == ["Porch", "Yard"])
+
+        // The skipped one is done when the same list comes back.
+        storage.iCloudHasAnswered = true
+        try storage.replace(with: [porch])
+        storage.remoteChange()
+        #expect(await kept(store) == ["Porch"])
+    }
+
     @Test("A camera removed while the app was closed loses its pictures at launch")
     func removedWhileClosed() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
