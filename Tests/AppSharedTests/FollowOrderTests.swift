@@ -133,6 +133,62 @@ extension FollowSample {
             #expect(spans(hour, alarms: [alarm("hour", 600, 640), alarm("hour", 610, 620)]) == [600...640])
             #expect(spans(hour, alarms: [alarm("hour", 600, 620), alarm("hour", 625, 630)]) == [600...630])
         }
+
+        @Test func longEntries() {
+            // The other stream's files start and end a few seconds apart.
+            let files = [file("s1", 0, 3600), file("s2", 3600, 7200)]
+            #expect(spans(files, alarms: [alarm("m1", 3, 3603), alarm("m2", 3603, 7203)]) == [])
+            #expect(spans([file("hour", 0, 3600)], alarms: [alarm("hour", 600, 1320)]) == [])
+        }
+
+        @Test func longRecordingOverMidnight() {
+            let end = day.end.timeIntervalSince(ten), next = Calendar.current.dateInterval(of: .day, for: day.end)!
+            #expect(spans([file("h", end - 3600, end + 20)], alarms: [alarm("h", end - 10, end + 20)], day: next)
+                    == [Int(end)...Int(end) + 20])
+            // An entry that ends at midnight has nothing on the new day.
+            #expect(spans([file("h", end - 3600, end + 600)], alarms: [alarm("h", end - 60, end)], day: next) == [])
+        }
+
+        @Test func mostOfTheDayRecordedIsNotClips() {
+            let start = day.start.timeIntervalSince(ten)
+            let soFar = DateInterval(start: day.start, duration: 540)
+            #expect(spans([file("a", start, start + 300), file("b", start + 300, start + 600)], day: soFar) == [])
+            // Gaps that make every file a run of its own.
+            let gappy = (0..<200).map { file("g\($0)", start + Double($0) * 300, start + Double($0) * 300 + 294) }
+            #expect(spans(gappy) == [])
+        }
+
+        @Test func overlappingFilesCountOnce() {
+            let short = DateInterval(start: ten, duration: 1000)
+            #expect(spans([file("a", 0, 400), file("b", 0, 400)], day: short) == [0...400, 0...400])
+            // What lies after the end of the day, such as now, isn't recorded yet.
+            #expect(spans([file("a", 0, 100), file("c", 900, 1400)], day: short) == [0...100, 900...1000])
+        }
+
+        @Test func aMomentOfTheNeighborDoesNotCount() {
+            var files = (0..<12).map { file("f\($0)", Double($0) * 300, Double($0 + 1) * 300) }
+            files[4] = file("f4", 1200, 1500, trigger: 2)
+            #expect(spans(files, alerts: [.init(time: ten + 1503, detection: nil)]) == [1200...1500, 1500...1528])
+            #expect(spans([file("a", 0, 31)], alarms: [alarm("b", 30, 60)]) == [0...31])
+        }
+
+        @Test func saysWhatToPlay() {
+            let found = MotionTimes.spans(files: [file("a", 0, 20, trigger: 2), file("b", 22, 40)], alarms: [], alerts: [],
+                                          camera: drive, in: day)
+            #expect(found.map(\.file.name) == ["a", "b"] && found.allSatisfy { $0.camera == drive })
+            #expect(found.map(\.detections) == [[.person], []])
+            let hour = MotionTimes.spans(files: [file("hour", 0, 3600)], alarms: [], alerts: [
+                .init(time: ten + 100, detection: .pet), .init(time: ten + 136, detection: nil),
+            ], camera: door, in: day)
+            #expect(hour.map(\.detections) == [[.pet], []])
+            // In round-the-clock recording a labeled file keeps its label, and alarm times beat alerts.
+            let run = [file("x", 0, 500, trigger: 2), file("y", 500, 1000)]
+            #expect(MotionTimes.spans(files: run, alarms: [], alerts: [], camera: door, in: day).map(\.detections) == [[.person]])
+            #expect(spans([file("hour", 0, 3600)], alarms: [alarm("hour", 600, 620)], alerts: [.init(time: ten + 900, detection: nil)])
+                    == [600...620])
+            let same = MotionTimes.spans(files: [file("a", 0, 20)], alarms: [], alerts: [], camera: door, in: day)
+            #expect(Set((found + hour + same).map(\.id)).count == 5)
+        }
     }
 
     @Suite struct FollowOrderTests {
@@ -183,6 +239,17 @@ extension FollowSample {
                     == ["Front Door 0-20", "Driveway 20-60"])
             #expect(walk([[span(drive, 10, 60)], [span(door, 0, 20), span(door, 25, 40)]])
                     == ["Front Door 0-20", "Front Door 25-40", "Driveway 40-60"])
+        }
+
+        @Test func sameCamera() {
+            let other = CameraFilterBar.CameraChannelKey(deviceID: UUID(), channel: 0, label: "Garage")
+            func after20(_ rows: [[MotionSpan]], without: Set<MotionSpan.ID> = []) -> String? {
+                next(after: door, at: 20, rows, without: without)?.file.name
+            }
+            #expect(after20([[span(drive, 5, 60)], [span(door, 0, 20), span(door, 10, 40)]]) == "Front Door-10")
+            let on = span(door, 24, 40)
+            #expect(after20([[span(drive, 5, 60)], [on]], without: [on.id]) == "Driveway-5")
+            #expect(after20([[span(drive, 5, 60)], [span(other, 22, 40)]]) == "Driveway-5")
         }
 
         @Test func veryShort() {
