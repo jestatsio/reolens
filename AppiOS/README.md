@@ -46,10 +46,8 @@ AppiOS/
 │   │   ├── RootView.swift          # size-class branch
 │   │   ├── iPhoneTabShell.swift    # compact: TabView
 │   │   ├── iPadSplitShell.swift    # regular: NavigationSplitView
-│   │   ├── SingleChannelView.swift # full-screen single-camera view
-│   │   ├── LiveTileView.swift, CameraGridView.swift,
-│   │   ├── RecordingsView.swift, ChannelDetailContent.swift,
-│   │   ├── PTZControlView.swift, SettingsView.swift
+│   │   ├── Placeholders.swift      # camera, device and recordings lists
+│   │   ├── SettingsView.swift
 │   │   └── …
 │   └── LiveActivities/             # 0.5.0
 │       └── MotionEventActivityController.swift

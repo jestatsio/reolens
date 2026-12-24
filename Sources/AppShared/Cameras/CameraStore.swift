@@ -34,6 +34,11 @@ public struct PendingRecordingScroll: Sendable, Equatable {
         self.channel = channel
         self.at = at
     }
+
+    /// Nil for every camera but the one the alert is about.
+    public func time(deviceID: UUID, channel: Int) -> Date? {
+        self.deviceID == deviceID && self.channel == channel ? at : nil
+    }
 }
 
 /// Persisted camera definition (no password — that's in Keychain).
@@ -475,6 +480,10 @@ public final class CameraStore {
     /// notification-tap → exact-clip routing.
     public var pendingRecordingScroll: PendingRecordingScroll?
 
+    /// Goes up with each request for live video. A second one for the camera on
+    /// screen changes nothing else, and still has to show its live video.
+    public private(set) var liveAlertCount = 0
+
     /// Apply any pending focus request written by `OpenCameraIntent`
     /// (Shortcuts / Siri) or by a notification tap. Called by each
     /// app's scene on launch and on foreground. Idempotent — consumes
@@ -488,12 +497,14 @@ public final class CameraStore {
         case .liveCamera(let id):
             guard cameras.contains(where: { $0.id == id }) else { return }
             selection = .device(id)
+            liveAlertCount += 1
         case .liveChannel(let id, let channelID):
             // Hub-nested notification tap: surface the specific channel
             // rather than the device-level grid. `pendingIntentNavigation`
             // is set below so the platform shells route accordingly.
             guard cameras.contains(where: { $0.id == id }) else { return }
             selection = .channel(deviceID: id, channel: channelID)
+            liveAlertCount += 1
         case .recording(let id, let channelID, let at):
             guard cameras.contains(where: { $0.id == id }) else { return }
             // Surface the user straight into the channel's Recordings
@@ -526,11 +537,9 @@ public final class CameraStore {
     /// `RecordingsView` on appear so the scroll target only triggers
     /// once per notification tap.
     public func consumePendingRecordingScroll(deviceID: UUID, channel: Int) -> Date? {
-        guard let pending = pendingRecordingScroll,
-              pending.deviceID == deviceID,
-              pending.channel == channel else { return nil }
+        guard let time = pendingRecordingScroll?.time(deviceID: deviceID, channel: channel) else { return nil }
         pendingRecordingScroll = nil
-        return pending.at
+        return time
     }
 
     /// False when the list couldn't be saved; then nothing was added, and the caller says so.

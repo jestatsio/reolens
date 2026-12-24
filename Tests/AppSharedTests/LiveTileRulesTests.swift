@@ -59,4 +59,19 @@ struct LiveTileRulesTests {
         #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: false) == "Tap to wake & connect.")
         #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: false) == "Tap to connect.")
     }
+
+    @Test("a tile at either end has no neighbor to move past")
+    func neighbors() {
+        #expect(LiveTileRules.neighbors(of: 7, in: [7, 2, 5]) == (nil, 2))
+        #expect(LiveTileRules.neighbors(of: 2, in: [7, 2, 5]) == (7, 5))
+        #expect(LiveTileRules.neighbors(of: 5, in: [7, 2, 5]) == (2, nil))
+        #expect(LiveTileRules.neighbors(of: 9, in: [7, 2, 5]) == (nil, nil))
+    }
+
+    @Test("VoiceOver hears everything the tile shows with a picture or a color")
+    func state() {
+        #expect(LiveTileRules.state(isOnline: true, isAsleep: false, failure: nil, motion: false, detection: false) == "")
+        #expect(LiveTileRules.state(isOnline: false, isAsleep: false, failure: "Check password", motion: false, detection: false) == "Offline, Check password")
+        #expect(LiveTileRules.state(isOnline: true, isAsleep: true, failure: nil, motion: true, detection: true) == "Asleep, Motion, Detection")
+    }
 }

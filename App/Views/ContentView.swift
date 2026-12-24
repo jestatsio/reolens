@@ -4,7 +4,6 @@ import AppShared
 struct ContentView: View {
     @Environment(CameraStore.self) private var store
     @State private var showingAddCamera = false
-    @State private var passwordEntryEntry: CameraEntry?
 
     var body: some View {
         // Sidebar visibility is driven by the native toolbar toggle that
@@ -17,7 +16,7 @@ struct ContentView: View {
         } detail: {
             // 0.5.1 — force the detail pane to rebuild whenever the
             // sidebar selection changes. Without an explicit identity,
-            // SwiftUI reuses `ChannelDetailContent.@State tab` across
+            // SwiftUI reuses `ChannelDetailView.@State pane` across
             // (Camera A → Camera B) switches, so the user would see the
             // previous channel's tab + still-streaming player while the
             // new channel was selected. The user's explicit ask is for
@@ -32,9 +31,6 @@ struct ContentView: View {
         .task { await HubHealth.shared.refresh() }
         .sheet(isPresented: $showingAddCamera) {
             AddCameraView()
-        }
-        .sheet(item: $passwordEntryEntry) { entry in
-            EnterPasswordSheet(entry: entry)
         }
         .onReceive(NotificationCenter.default.publisher(for: .reolensSwitchToCamera)) { note in
             // 0.6.1 — ⌘1..⌘9 jumps to the n-th camera in the store.
@@ -58,20 +54,8 @@ struct ContentView: View {
 
     @ViewBuilder
     private var detailContent: some View {
-        if let selection = store.selection,
-           let session = store.session(for: selection.deviceID) {
-            CameraDetailView(
-                session: session,
-                focusedChannel: selection.channel
-            )
-        } else if let selection = store.selection,
-                  let entry = store.cameras.first(where: { $0.id == selection.deviceID }) {
-            // A device is selected but has no session — almost always
-            // because it synced in from another Apple device and the
-            // password isn't on this Mac yet.
-            MissingPasswordDetailView(entry: entry) {
-                passwordEntryEntry = entry
-            }
+        if let selection = store.selection {
+            CameraDetailView(selection: selection)
         } else if store.camerasAreMissing {
             UnreadableCameraListView()
         } else {
@@ -90,22 +74,6 @@ struct EmptyDetailView: View {
             Text("Add a Reolink camera, NVR, or Home Hub to begin.")
         } actions: {
             Button("Add Device…") { showingAddCamera = true }
-                .buttonStyle(.borderedProminent)
-        }
-    }
-}
-
-struct MissingPasswordDetailView: View {
-    let entry: CameraEntry
-    let onEnterPassword: () -> Void
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("No password on this Mac", systemImage: "key.slash")
-        } description: {
-            Text("\(entry.displayName) was added on another device. Enter the password on this Mac to start streaming.")
-        } actions: {
-            Button("Enter Password…", action: onEnterPassword)
                 .buttonStyle(.borderedProminent)
         }
     }

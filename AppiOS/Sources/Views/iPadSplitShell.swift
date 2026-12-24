@@ -22,6 +22,10 @@ struct iPadSplitShell: View {
     /// updates) doesn't keep overriding the user's manual
     /// navigation back to .live / .recordings / etc.
     @State private var restoredLastCamera: Bool = false
+    /// The recording an alert is about, while its camera stays selected. Not
+    /// only in the store, because a screen that already shows this camera takes
+    /// it from there before the new screen exists.
+    @State private var alert: PendingRecordingScroll?
 
     enum SidebarSection: Hashable {
         case live
@@ -107,26 +111,12 @@ struct iPadSplitShell: View {
             NavigationStack {
                 sectionContent
                     .navigationDestination(for: CameraEntry.self) { entry in
-                        if let session = store.session(for: entry.id) {
-                            CameraDetailView(session: session)
-                        } else {
-                            ContentUnavailableView {
-                                Label("No password on this device", systemImage: "key.slash")
-                            } description: {
-                                Text("\(entry.displayName) was added on another device. Enter the password to stream from it.")
-                            }
-                        }
+                        CameraDetailView(selection: .device(entry.id))
+                            .id(entry.id)
                     }
                     .navigationDestination(for: CameraChannelTarget.self) { target in
-                        if let session = store.session(for: target.deviceID),
-                           let channel = session.channels.first(where: { $0.channel == target.channel }) {
-                            SingleChannelView(session: session, channel: channel)
-                                .id(target)
-                        } else if let session = store.session(for: target.deviceID) {
-                            CameraDetailView(session: session, focusedChannel: target.channel)
-                        } else {
-                            ContentUnavailableView("Camera not found", systemImage: "video.slash")
-                        }
+                        CameraDetailView(selection: .channel(deviceID: target.deviceID, channel: target.channel))
+                            .id(target)
                     }
             }
             // Re-key the entire NavigationStack on any sidebar change
@@ -168,6 +158,10 @@ struct iPadSplitShell: View {
             case .live, .recordings, .devices, .settings, nil:
                 break
             }
+            // Kept, the clip would play again when the user comes back.
+            if let alert, newValue != .channel(deviceID: alert.deviceID, channel: alert.channel) {
+                self.alert = nil
+            }
         }
         .onChange(of: store.pendingIntentNavigation) { _, target in
             guard let target else { return }
@@ -178,11 +172,9 @@ struct iPadSplitShell: View {
                 // Hub-nested live tap → highlight the channel row
                 // directly under the expanded hub disclosure.
                 selectedSection = .channel(deviceID: deviceID, channel: channelID)
-            case .recording(let deviceID, let channelID, _):
-                // Drill straight into the channel's detail; the inner
-                // SingleChannelView reads `pendingRecordingScroll`
-                // off the store on appear, flips to its Recordings
-                // tab, and auto-plays the closest clip.
+            case .recording(let deviceID, let channelID, let at):
+                // Straight to the camera's recordings and the closest clip.
+                alert = PendingRecordingScroll(deviceID: deviceID, channel: channelID, at: at)
                 selectedSection = .channel(deviceID: deviceID, channel: channelID)
             case .digest:
                 // 0.5.0 Theme A5 — the digest detail sheet is
@@ -314,33 +306,15 @@ struct iPadSplitShell: View {
             SettingsPlaceholderView()
                 .navigationTitle("Settings")
         case .channel(let deviceID, let channelID):
-            if let entry = store.cameras.first(where: { $0.id == deviceID }),
-               let session = store.session(for: deviceID),
-               let channel = session.channels.first(where: { $0.channel == channelID }) {
-                SingleChannelView(session: session, channel: channel)
-                    .navigationTitle(channel.name ?? "Channel \(channelID + 1)")
-                    // Belt-and-suspenders so SwiftUI rebuilds the
-                    // detail when the user picks a different channel
-                    // — same idiom we just added to macOS
-                    // `ChannelDetailContent`.
-                    .id(SidebarSection.channel(deviceID: deviceID, channel: channelID))
-            } else if let entry = store.cameras.first(where: { $0.id == deviceID }) {
-                // Session not ready yet (still connecting). Surface a
-                // placeholder rather than blanking the detail pane.
-                DevicePlaceholderView(entry: entry)
-                    .navigationTitle(entry.displayName)
-            } else {
-                Text("Camera not found")
-                    .foregroundStyle(.secondary)
-            }
+            CameraDetailView(
+                selection: .channel(deviceID: deviceID, channel: channelID),
+                // Another camera can be shown before `alert` is cleared.
+                recordingAt: alert?.time(deviceID: deviceID, channel: channelID)
+            )
+            .id(selectedSection)
         case .device(let id):
-            if let entry = store.cameras.first(where: { $0.id == id }) {
-                DevicePlaceholderView(entry: entry)
-                    .navigationTitle(entry.displayName)
-            } else {
-                Text("Camera not found")
-                    .foregroundStyle(.secondary)
-            }
+            DevicePlaceholderView(deviceID: id)
+                .id(selectedSection)
         }
     }
 }

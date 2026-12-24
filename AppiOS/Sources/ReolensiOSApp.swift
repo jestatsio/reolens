@@ -201,24 +201,17 @@ struct ReolensiOSApp: App {
 /// camera case dives straight into the channel's live view.
 private struct CameraSceneHostiOS: View {
     let scene: ReolensScene
-    @Environment(CameraStore.self) private var store
 
     var body: some View {
         switch scene {
         case .main:
             RootView()
         case .camera(let id, let channel):
-            if let session = store.sessions[id],
-               let ch = session.liveChannels.first(where: { $0.channel == channel })
-                ?? session.channels.first(where: { $0.channel == channel }) {
-                SingleChannelView(session: session, channel: ch)
-            } else {
-                ContentUnavailableView(
-                    "Camera not available",
-                    systemImage: "video.slash",
-                    description: Text("Reolens lost the session for this camera. Reopen it from the main window.")
-                )
+            NavigationStack {
+                CameraDetailView(selection: .channel(deviceID: id, channel: channel))
             }
+            // The main window opens alerts.
+            .environment(\.opensAlerts, .none)
         case .digest:
             RootView()
         }

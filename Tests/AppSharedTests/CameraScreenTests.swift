@@ -1,0 +1,109 @@
+import Testing
+import Foundation
+@testable import AppShared
+
+@Suite("What the camera screen shows")
+struct CameraScreenTests {
+    @Test("routes to the camera, the grid or the chosen channel")
+    func routes() {
+        #expect(CameraScreen.resolve(status: .connecting, stage: .loggingIn(attempt: 1), channels: [], focused: nil) == .connecting)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0], focused: nil) == .channel(0))
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: nil) == .grid)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: 1) == .channel(1))
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: 9) == .grid)
+    }
+
+    @Test("a failed connection always shows its reason, even with channels already loaded")
+    func failure() {
+        #expect(CameraScreen.resolve(status: .error("short"), stage: .failed(reason: "Wrong password"), channels: [0], focused: 0) == .failed("Wrong password"))
+        #expect(CameraScreen.resolve(status: .error("short"), stage: .idle, channels: [], focused: nil) == .failed("short"))
+    }
+}
+
+@Suite("Grid layout at any window size")
+struct GridLayoutTests {
+    @Test("fits as many 280-point tiles as the width allows, and always one", arguments: [
+        (200.0, 1, 176.0), (390.0, 1, 366.0), (640.0, 2, 302.0), (1024.0, 3, 325.33),
+    ])
+    func adaptive(width: Double, columns: Int, tileWidth: Double) {
+        let layout = GridLayout.adaptive(width: width)
+        #expect(layout.columns == columns)
+        #expect(abs(layout.tileWidth - tileWidth) < 0.01)
+    }
+
+    @Test("a fixed grid fits both ways and never goes negative")
+    func fixed() {
+        #expect(GridLayout.fixedTileWidth(in: CGSize(width: 800, height: 600), columns: 2, rows: 2) == 388)
+        #expect(GridLayout.fixedTileWidth(in: CGSize(width: 1600, height: 312), columns: 2, rows: 2) == 256)
+        #expect(GridLayout.fixedTileWidth(in: CGSize(width: 20, height: 20), columns: 5, rows: 5) == 0)
+    }
+}
+
+@MainActor
+@Suite("Video size on the single-camera screen")
+struct VideoSizeTests {
+    private func size(_ width: CGFloat, _ height: CGFloat, controls: CGFloat, dualLens: Bool = false) -> CGSize {
+        ChannelDetailView.videoSize(
+            in: CGSize(width: width, height: height), controlsHeight: controls, isDualLens: dualLens)
+    }
+
+    @Test("fills the width when the controls fit under it")
+    func portrait() {
+        #expect(size(344, 700, controls: 400) == CGSize(width: 320, height: 180))
+        #expect(size(344, 700, controls: 400, dualLens: true) == CGSize(width: 320, height: 90))
+    }
+
+    @Test("shrinks to keep the controls on screen, but not below a watchable size")
+    func short() {
+        #expect(size(1624, 536, controls: 200).height == 300)
+        // A phone on its side: the picture gets all of it.
+        #expect(size(824, 324, controls: 400).height == 300)
+    }
+
+    @Test("without controls the picture gets all the room, and never a negative size")
+    func edges() {
+        #expect(size(1624, 536, controls: 0).height == 512)
+        #expect(size(0, 0, controls: 100) == .zero)
+    }
+}
+
+@Suite("Zooming into the video")
+struct VideoZoomTests {
+    @Test("stays between 1x and 4x")
+    func limits() {
+        var zoom = VideoZoom()
+        zoom.scale(to: 9)
+        #expect(zoom.scale == 4)
+        zoom.scale(to: 0.3)
+        #expect(zoom.scale == 1)
+    }
+
+    @Test("ends centered at 1x, whichever of the pinch and the drag ends first")
+    func centered() {
+        var pinchFirst = VideoZoom()
+        pinchFirst.scale(to: 3)
+        pinchFirst.move(by: CGSize(width: 40, height: 10))
+        #expect(pinchFirst.pan == CGSize(width: 40, height: 10))
+        pinchFirst.scale(to: 0.8)
+        pinchFirst.move(by: CGSize(width: 90, height: -20))
+        #expect(pinchFirst == VideoZoom())
+
+        var dragFirst = VideoZoom()
+        dragFirst.scale(to: 3)
+        dragFirst.move(by: CGSize(width: 90, height: -20))
+        dragFirst.scale(to: 0.8)
+        #expect(dragFirst == VideoZoom())
+    }
+}
+
+@Suite("Dropping a grid tile")
+struct ChannelDragPayloadTests {
+    @Test("moves a camera only within its own hub")
+    func ownHubOnly() {
+        let hub = UUID()
+        let tile = ChannelDragPayload(deviceID: hub, channel: 2)
+        #expect(tile.moves(onto: 0, of: hub))
+        #expect(!tile.moves(onto: 2, of: hub))
+        #expect(!tile.moves(onto: 0, of: UUID()))
+    }
+}

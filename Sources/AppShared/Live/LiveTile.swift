@@ -86,6 +86,9 @@ public struct LiveTile: View {
                     liveUnavailableOverlay(message)
                 } else {
                     LiveVideoView(player: player, rotationDegrees: rotation)
+                        // Without a name, VoiceOver has nothing to land on and zoom.
+                        .accessibilityElement()
+                        .accessibilityLabel("Live video, \(channel.title)")
                     if player.state == .connecting {
                         spinner
                     }
@@ -108,6 +111,7 @@ public struct LiveTile: View {
             }
         }
         .contextMenu { menu }
+        .accessibilityActions { moveButtons }
         .overlay(alignment: .bottom) {
             if let snapshotMessage {
                 Text(snapshotMessage.text)
@@ -124,12 +128,7 @@ public struct LiveTile: View {
         .onAppear {
             isVisible = true
         }
-        .task(id: channel.channel) {
-            guard LiveTileRules.startsOnItsOwn(
-                showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
-            ) else { return }
-            startPlayer(mayWake: onTap == nil)
-        }
+        .task(id: channel.channel) { resume() }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
         }
@@ -146,7 +145,7 @@ public struct LiveTile: View {
             if isPaused {
                 stopPlayer()
             } else {
-                resume()
+                resume(afterPause: true)
             }
         }
         // `.task` doesn't run again when only the Stills/Live switch changes.
@@ -189,22 +188,29 @@ public struct LiveTile: View {
         player = nil
     }
 
-    /// After a pause, or a switch from stills to live. Unlike opening the
-    /// camera, this never wakes one.
-    private func resume() {
-        guard !needsWake, LiveTileRules.startsOnItsOwn(
-            showsStill: preferPreview, paused: paused, needsWake: false, opensOnTap: onTap != nil
+    /// When the tile appears, after a pause, and after a switch from stills to
+    /// live. An open camera is woken, also when it comes back from fullscreen.
+    /// One in a grid never is.
+    private func resume(afterPause: Bool = false) {
+        guard LiveTileRules.startsOnItsOwn(
+            showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
         ) else { return }
-        startPlayer(mayWake: false)
+        startPlayer(mayWake: onTap == nil, afterPause: afterPause)
     }
 
-    /// - Parameter mayWake: False in a grid and after a pause. A tile can
-    ///   learn that its camera runs on a battery while it waits its turn.
-    private func startPlayer(mayWake: Bool) {
+    /// - Parameter mayWake: False in a grid. A tile can learn that its camera
+    ///   runs on a battery while it waits its turn.
+    private func startPlayer(mayWake: Bool, afterPause: Bool = false) {
         // A tile that shows a still or is off screen must not open a stream.
         if preferPreview || !isVisible { return }
         guard startTask == nil else { return }
-        startTask = Task { await openStream(mayWake: mayWake) }
+        startTask = Task {
+            // shortcut: 0.1 s for the stream this one takes over from to end at
+            // the hub, drop it when `LiveVideoPlayer.stop()` can be awaited.
+            // A camera on its own always takes over, from a tile or the last screen.
+            if afterPause || onTap == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            await openStream(mayWake: mayWake)
+        }
     }
 
     /// Runs in `startTask` only. Whoever cancels it also clears it.
@@ -300,6 +306,7 @@ public struct LiveTile: View {
                 Label("Make primary", systemImage: "star.fill")
             }
         }
+        moveButtons
         Divider()
         Button {
             // Builds a new session. For a camera stuck on "Connecting…".
@@ -307,6 +314,29 @@ public struct LiveTile: View {
         } label: {
             Label("Reconnect", systemImage: "arrow.clockwise.circle")
         }
+    }
+
+    /// For people who can't drag a tile in the grid.
+    @ViewBuilder
+    private var moveButtons: some View {
+        if onTap != nil {
+            let order = store.orderedChannels(for: session.entry.id, channels: session.liveChannels)
+                .map(\.channel)
+            let (earlier, later) = LiveTileRules.neighbors(of: channel.channel, in: order)
+            // VoiceOver offers these also where they are disabled.
+            Button("Move Earlier", systemImage: "arrow.left") {
+                if let earlier { move(channel.channel, before: earlier) }
+            }
+            .disabled(earlier == nil)
+            Button("Move Later", systemImage: "arrow.right") {
+                if let later { move(later, before: channel.channel) }
+            }
+            .disabled(later == nil)
+        }
+    }
+
+    private func move(_ source: Int, before target: Int) {
+        store.reorder(deviceID: session.entry.id, source: source, before: target, allChannels: session.liveChannels)
     }
 
     private func liveUnavailableOverlay(_ message: String) -> some View {
@@ -363,7 +393,7 @@ public struct LiveTile: View {
     private var nameBadge: some View {
         HStack(spacing: 6) {
             Image(systemName: channel.isAsleep ? "moon.zzz" : "video.fill")
-            Text(channel.name ?? "Channel \(channel.channel + 1)")
+            Text(channel.title)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
             Spacer()
@@ -377,6 +407,21 @@ public struct LiveTile: View {
         .foregroundStyle(.primary)
         .reolensGlassBadge()
         .padding(8)
+        .accessibilityElement()
+        .accessibilityLabel(channel.title)
+        .accessibilityValue(state)
+    }
+
+    private var state: String {
+        var failure: String?
+        if case .failed(let message) = player?.state {
+            failure = LiveTileRules.failureTitle(message, stage: session.connectionStage)
+        }
+        return LiveTileRules.state(
+            isOnline: channel.isOnline, isAsleep: channel.isAsleep, failure: failure,
+            motion: session.motionState[channel.channel] == true,
+            detection: session.aiTriggered[channel.channel] == true
+        )
     }
 
     private var streamLabel: String {
@@ -455,12 +500,25 @@ private struct SnapshotMessage: Equatable {
     }
 }
 
+extension ChannelStatus {
+    /// The camera's name, or its place on the hub when it has none.
+    var title: String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "Channel \(channel + 1)" : name
+    }
+}
+
 /// The live tile's decisions, apart from the view so they can be tested.
 enum LiveTileRules {
     /// The user's rotation, plus a quarter turn when the frame is portrait.
     static func rotation(user: Int, frame: CGSize?) -> Int {
         let isPortrait = frame.map { $0.width > 0 && $0.height > $0.width } ?? false
         return ((user + (isPortrait ? 90 : 0)) % 360 + 360) % 360
+    }
+
+    static func neighbors(of channel: Int, in order: [Int]) -> (earlier: Int?, later: Int?) {
+        guard let place = order.firstIndex(of: channel) else { return (nil, nil) }
+        return (order.prefix(place).last, order.dropFirst(place + 1).first)
     }
 
     /// Two lenses side by side make a frame near 32:9. One lens makes 16:9.
@@ -480,6 +538,14 @@ enum LiveTileRules {
             return "Check password"
         }
         return mentions(["auth", "401", "unauthorized", "password"], in: message) ? "Check password" : "Live unavailable"
+    }
+
+    /// What VoiceOver says after the camera's name.
+    static func state(isOnline: Bool, isAsleep: Bool, failure: String?, motion: Bool, detection: Bool) -> String {
+        [
+            isOnline ? nil : "Offline", isAsleep ? "Asleep" : nil, failure,
+            motion ? "Motion" : nil, detection ? "Detection" : nil,
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 
     static func sleepingHint(battery: Bool, opensOnTap: Bool) -> String {
