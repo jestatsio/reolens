@@ -29,8 +29,9 @@ camera list and the passwords come from CloudKit:
    every 10 seconds while there are no cameras.
 4. `TVCloud.channels` signs in to every shared camera to learn whether it's a
    Home Hub or NVR. If it is, each of its cameras gets its own tile. The
-   repeat asks only cameras that are new or have new details, because cameras
-   lock an account after a few refused sign-ins.
+   repeat asks a camera again only if it couldn't be reached or has new
+   details. One that answered is left alone, because cameras lock an account
+   after a few refused sign-ins.
 5. `TVLiveFullscreenView` plays live video with
    `ReolinkStreaming.LiveVideoPlayer`. After a failure it starts over by
    itself after 10 seconds, but never after a refused password.

@@ -33,9 +33,9 @@ struct TVCloudRecordTests {
 @Suite("Apple TV asks a camera again")
 struct TVCloudRetryTests {
     @Test("A camera that answers the third time still shows its channels")
-    func thirdTime() async {
+    func thirdTime() async throws {
         var asked = 0
-        let answer = await TVCloud.retrying(pause: .zero) {
+        let answer = try await TVCloud.retrying(pause: .zero) {
             asked += 1
             if asked < 3 { throw URLError(.timedOut) }
             return "channels"
@@ -46,22 +46,24 @@ struct TVCloudRetryTests {
     @Test("A camera that never answers is asked three times")
     func givesUp() async {
         var asked = 0
-        let answer: String? = await TVCloud.retrying(pause: .zero) {
-            asked += 1
-            throw URLError(.timedOut)
+        await #expect(throws: URLError.self) {
+            try await TVCloud.retrying(pause: .zero) {
+                asked += 1
+                throw URLError(.timedOut)
+            }
         }
-        #expect(answer == nil)
         #expect(asked == 3)
     }
 
     @Test("A refused password isn't sent again, because cameras lock the account")
     func refused() async {
         var asked = 0
-        let answer: String? = await TVCloud.retrying(pause: .zero) {
-            asked += 1
-            throw ReolinkClientError.loginFailed(nil)
+        await #expect(throws: ReolinkClientError.self) {
+            try await TVCloud.retrying(pause: .zero) {
+                asked += 1
+                throw ReolinkClientError.loginFailed(nil)
+            }
         }
-        #expect(answer == nil)
         #expect(asked == 1)
     }
 
@@ -70,7 +72,7 @@ struct TVCloudRetryTests {
         let asked = await Task {
             var asked = 0
             if afterRequests == 0 { withUnsafeCurrentTask { $0?.cancel() } }
-            let _: String? = await TVCloud.retrying(pause: .zero) {
+            try? await TVCloud.retrying(pause: .zero) {
                 asked += 1
                 if asked == afterRequests { withUnsafeCurrentTask { $0?.cancel() } }
                 throw URLError(.cancelled)
@@ -78,5 +80,15 @@ struct TVCloudRetryTests {
             return asked
         }.value
         #expect(asked == afterRequests)
+    }
+
+    @Test("Only a camera that can't have seen the password counts as not reached", arguments: [
+        (URLError(.timedOut), false), (URLError(.cannotConnectToHost), false), (URLError(.cancelled), false),
+        (CancellationError(), false),
+        (URLError(.networkConnectionLost), true), (ReolinkClientError.loginFailed(nil), true),
+        (ReolinkClientError.http(status: 500, body: nil), true)
+    ] as [(any Error, Bool)])
+    func reached(error: any Error, expected: Bool) {
+        #expect(TVCloud.wasReached(error) == expected)
     }
 }

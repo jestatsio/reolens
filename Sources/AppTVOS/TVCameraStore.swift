@@ -15,6 +15,15 @@ struct TVTile: Identifiable, Hashable, Sendable {
     var id: String { "\(cameraID)-\(channel)" }
 }
 
+extension CameraCredential {
+    /// Changes with whatever a connection needs, so not with the name or the
+    /// order. A hash, so that nobody keeps a password only to compare it.
+    var connection: Int {
+        [password, camera?.host, camera?.port.description, camera?.username,
+         camera?.useHTTPS.description, camera?.preferredCodec.rawValue].hashValue
+    }
+}
+
 /// The cameras the user shared from an iPhone or Mac. Everything here,
 /// passwords included, stays in memory (AGENTS.md §4).
 @MainActor
@@ -30,8 +39,8 @@ final class TVCameraStore {
     private var shared: [CameraCredential] = []
     /// Each hub's cameras, from the last time it answered.
     private var hubChannels: [UUID: [ChannelStatus]] = [:]
-    /// The cameras that were asked with the details they have now.
-    @ObservationIgnored private var asked: Set<UUID> = []
+    /// The `connection` with which each camera answered, whatever it said.
+    @ObservationIgnored private var answered: [UUID: Int] = [:]
     @ObservationIgnored private var isChecking = false
 
     /// Goes up with every load. A load whose number is no longer the latest
@@ -44,12 +53,12 @@ final class TVCameraStore {
 
     @ObservationIgnored private let accountStatus: @Sendable () async -> CKAccountStatus
     @ObservationIgnored private let fetch: @Sendable () async throws -> TVCloud.Fetched
-    @ObservationIgnored private let channels: @Sendable (CameraCredential) async -> [ChannelStatus]
+    @ObservationIgnored private let channels: @Sendable (CameraCredential) async -> [ChannelStatus]?
 
     init(
         accountStatus: @escaping @Sendable () async -> CKAccountStatus = TVCloud.accountStatus,
         fetch: @escaping @Sendable () async throws -> TVCloud.Fetched = TVCloud.fetch,
-        channels: @escaping @Sendable (CameraCredential) async -> [ChannelStatus] = TVCloud.channels
+        channels: @escaping @Sendable (CameraCredential) async -> [ChannelStatus]? = TVCloud.channels
     ) {
         self.accountStatus = accountStatus
         self.fetch = fetch
@@ -65,12 +74,18 @@ final class TVCameraStore {
     /// Loads the cameras, then looks for changes: about once a minute, and
     /// every 10 seconds while there are none, so they appear by themselves
     /// after sharing is turned on.
-    func keepLooking(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+    func keepLooking(
+        now: () -> ContinuousClock.Instant = { .now },
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
+        var lastLook = now()
         await load()
-        var waits = 0
         while (try? await sleep(.seconds(10))) != nil {
-            waits += 1
-            if state != .ready || waits.isMultiple(of: 6) { await refresh() }
+            // Counted from the start of a look: a camera that is off can make
+            // each one last most of a minute.
+            guard state != .ready || now() - lastLook >= .seconds(60) else { continue }
+            lastLook = now()
+            await refresh()
         }
     }
 
@@ -84,14 +99,14 @@ final class TVCameraStore {
 
     /// Looks at the list again, and asks every camera again.
     func load() async {
-        asked = []
+        answered = [:]
         await refresh()
     }
 
     /// Shows one tile per shared camera at once, then asks the cameras for
     /// their channels at the same time, so one that is off doesn't hold up the
-    /// others. Leaves out the cameras it already asked with the same details:
-    /// they lock an account after a few refused sign-ins.
+    /// others. Leaves out the cameras that already answered with the same
+    /// details: they lock an account after a few refused sign-ins.
     func refresh() async {
         latestLoad += 1
         let thisLoad = latestLoad
@@ -134,12 +149,9 @@ final class TVCameraStore {
             guard thisLoad == latestLoad else { return }
             failed = fetched.failed
             let kept = shared.filter { failed.contains(CameraCredential.recordName(for: $0.cameraID)) }
-            let before = shared
             shared = (fetched.credentials + kept)
                 .filter { $0.camera != nil }
                 .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
-            // New details, and a camera that was away, need a new answer.
-            asked.formIntersection(before.filter(shared.contains).map(\.cameraID))
         } catch {
             // Leaving the app cancels a load. That isn't a problem to show.
             guard thisLoad == latestLoad, !Task.isCancelled else { return }
@@ -159,30 +171,35 @@ final class TVCameraStore {
     }
 
     private func askCameras(_ thisLoad: Int) async {
-        await withTaskGroup(of: (UUID, [ChannelStatus]).self) { group in
-            for credential in shared where !asked.contains(credential.cameraID) {
-                group.addTask { [channels] in (credential.cameraID, await channels(credential)) }
+        await withTaskGroup(of: (CameraCredential, [ChannelStatus]?).self) { group in
+            for credential in shared where answered[credential.cameraID] != credential.connection {
+                group.addTask { [channels] in (credential, await channels(credential)) }
             }
-            for await (id, answer) in group where thisLoad == latestLoad {
-                // Leaving the app cuts requests off before their answer.
-                if !Task.isCancelled { asked.insert(id) }
+            for await (credential, answer) in group where thisLoad == latestLoad {
+                // One that wasn't reached can't have refused a password, so
+                // the next look asks it again.
+                guard let answer else { continue }
+                answered[credential.cameraID] = credential.connection
                 guard !answer.isEmpty else { continue }
                 // Hubs report empty slots too, with no name and no type.
-                hubChannels[id] = answer.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
+                hubChannels[credential.cameraID] = answer.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
             }
         }
     }
 
-    /// Clears the cameras and passwords, then loads again. `load()` does the
+    /// Clears the cameras and passwords, then loads again. `refresh()` does the
     /// clearing, because iCloud also reports a change when the same account is
     /// only away for a moment.
     func accountChanged() async {
         accountMayDiffer = true
-        await load()
+        await refresh()
     }
 
     private func clear(_ newState: State) {
         shared = []
+        // Hubs have to list their cameras again. A camera that refused the
+        // password isn't asked again only because the account was away.
+        answered = answered.filter { hubChannels[$0.key] == nil }
         hubChannels = [:]
         accountMayDiffer = false
         state = newState
