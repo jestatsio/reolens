@@ -202,6 +202,9 @@ struct TVLiveFullscreenView: View {
                 if let player {
                     LiveVideoView(player: player)
                         .ignoresSafeArea()
+                        .accessibilityElement()
+                        .accessibilityLabel(tile.name)
+                        .accessibilityHidden(status != .playing)
                 }
                 if status != .playing {
                     ProgressView("Connecting…")
@@ -209,9 +212,19 @@ struct TVLiveFullscreenView: View {
                 }
             }
         }
+        // Not `.navigationTitle`: tvOS draws that in gray, or in black in
+        // light appearance, and this background is always black.
+        .overlay(alignment: .top) {
+            if status != .playing {
+                Text(tile.name)
+                    .font(.title2.bold())
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
         // The background is always black, so the text has to be light.
         .environment(\.colorScheme, .dark)
-        .navigationTitle(tile.name)
         .onAppear { restart() }
         .onDisappear {
             stop()
