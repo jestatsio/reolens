@@ -368,13 +368,30 @@ public final class CameraStore {
     /// Tests replace it: the shared service creates a folder in the user's caches.
     @ObservationIgnored package var purgePreviews: @Sendable (UUID) async -> Void = {
         await CameraPreviewService.shared.purge(cameraID: $0)
+        await ClipPictures.shared.purge(camera: $0)
     }
+    /// Removes the saved clip pictures of cameras that aren't in the list.
+    private let purgePictures: @Sendable (Set<UUID>) async -> Void
+    /// The cameras whose pictures were last kept.
+    @ObservationIgnored private var picturesKeptFor: Set<UUID>?
+    /// The last removal, so that tests can wait for it.
+    @ObservationIgnored package private(set) var pictureCleanup: Task<Void, Never>?
 
     public init(
         listPersistence: CameraListPersistence = .shared,
         preferences: AppPreferences = AppPreferences(),
-        keychainStore: CameraKeychainStore = CameraKeychainStore()
+        keychainStore: CameraKeychainStore = CameraKeychainStore(),
+        purgePictures: (@Sendable (Set<UUID>) async -> Void)? = nil
     ) {
+        // The saved pictures go with the app's own list. A store over another
+        // list, as in tests, must leave them alone.
+        if let purgePictures {
+            self.purgePictures = purgePictures
+        } else if listPersistence === CameraListPersistence.shared {
+            self.purgePictures = { await ClipPictures.shared.purge(keeping: $0) }
+        } else {
+            self.purgePictures = { _ in }
+        }
         self.listPersistence = listPersistence
         self.preferences = preferences
         self.keychainStore = keychainStore
@@ -991,6 +1008,26 @@ public final class CameraStore {
         for entry in entries {
             sessions[entry.id]?.entry.displayName = entry.displayName
         }
+        removeStrayPictures()
+    }
+
+    /// Cameras also leave the list on other devices, or while the app is
+    /// closed. A list that may be missing some says nothing about that.
+    private func removeStrayPictures() {
+        guard listPersistence.lastReadWasComplete, let saved else { return }
+        let ids = Set(saved.map(\.id))
+        guard ids != picturesKeptFor else { return }
+        picturesKeptFor = ids
+        pictureCleanup = Task { [purgePictures, previous = pictureCleanup] in
+            await previous?.value
+            // The list can have changed meanwhile. This would remove a new camera's pictures.
+            guard self.saved.map({ Set($0.map(\.id)) }) == ids else {
+                // Not done, so the same list must count as new when it comes back.
+                if self.picturesKeptFor == ids { self.picturesKeptFor = nil }
+                return
+            }
+            await purgePictures(ids)
+        }
     }
 
     /// Whether `stored` was made without the cameras that were added here.
@@ -1073,7 +1110,12 @@ public final class CameraStore {
             return
         }
         listIsUnreadable = false
-        guard let stored, stored != saved else { return }
+        guard let stored else { return }
+        guard stored != saved else {
+            // At launch iCloud may not have answered yet. Now it may have.
+            removeStrayPictures()
+            return
+        }
         if isLateList(stored) {
             saveQuietly()
             return

@@ -57,6 +57,8 @@ public final class RecordingsLoader {
     public private(set) var eventsUnsupported: Bool = false
     public private(set) var alarmVideoLoading: Bool = false
     public private(set) var phase: LoadPhase = .idle
+    /// Whether the search for the Low clips of `files` still runs.
+    private(set) var subFilesLoading = false
     public private(set) var lastRawResponse: String?
 
     /// True iff the view should display the spinner. The main Search
@@ -197,6 +199,7 @@ public final class RecordingsLoader {
                 // outputs so a date flip from a busy day to a quiet
                 // day doesn't leave stale tags on rows.
                 self.subFiles = []
+                self.subFilesLoading = true
                 self.alarmVideoEntries = []
                 if !self.eventsUnsupported {
                     self.eventLog = []
@@ -368,6 +371,7 @@ public final class RecordingsLoader {
             captureRaw: false
         )
         guard generation == currentGeneration else { return }
+        subFilesLoading = false
         switch outcome {
         case .success(let subResults, _, _):
             var seen = Set<String>()
