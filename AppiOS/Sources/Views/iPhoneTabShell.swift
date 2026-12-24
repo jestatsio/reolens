@@ -55,6 +55,8 @@ struct iPhoneTabShell: View {
                             .id(target)
                     }
             }
+            // This shell opens a new screen for each alert.
+            .environment(\.opensAlerts, false)
             .tabItem { Label("Live", systemImage: "play.rectangle.fill") }
             .tag(Tab.live)
 
@@ -114,8 +116,9 @@ struct iPhoneTabShell: View {
             case .liveChannel(let deviceID, let channel):
                 openChannel(CameraChannelTarget(deviceID: deviceID, channel: channel))
             case .recording(let deviceID, let channel, let at):
-                // With the time. A screen that already shows this camera takes
-                // it from the store before the new screen exists.
+                // Taken out of the store, or it plays again when the iPad's
+                // layout takes over from this one.
+                _ = store.consumePendingRecordingScroll(deviceID: deviceID, channel: channel)
                 openChannel(CameraChannelTarget(deviceID: deviceID, channel: channel, recordingAt: at))
             case .digest:
                 // 0.5.0 Theme A5 — digest tap shows the

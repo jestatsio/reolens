@@ -98,11 +98,14 @@ public struct RecordingsView: View {
         }
         .task(id: loader.selectedDate) { await reload() }
         .task { await loadBookmarks() }
-        // On iPhone this screen can exist before the alert's time reaches it.
+        // An alert about the camera whose recordings are on screen already.
         .onChange(of: scrollTarget) { _, target in
             guard let target else { return }
             pendingTarget = RecordingsAutoPlay.alert(at: target)
             missedTarget = nil
+            // The same alert again: with the same day, nothing would load, and
+            // the clip would not play. It may also have been saved only now.
+            if loader.selectedDate == target, !loader.isLoading { Task { await reload() } }
             loader.selectedDate = target
         }
         .onChange(of: loader.selectedDate) { _, day in

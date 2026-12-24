@@ -272,9 +272,10 @@ struct ChannelDetailView: View {
 
 public extension EnvironmentValues {
     /// Whether a camera screen opens the recording of an alert the user tapped.
-    /// Off where another screen is about to: a camera opened from the grid,
-    /// which closes when the alert's camera is chosen, and a camera in its own
-    /// window.
+    /// Off where another screen is about to: on iPhone, which opens a new
+    /// screen for each alert, in a camera opened from the grid, which closes
+    /// when the alert's camera is chosen, and in a camera in its own window.
+    /// Two screens would search the camera at once, and it refuses the second.
     @Entry var opensAlerts = true
 }
 

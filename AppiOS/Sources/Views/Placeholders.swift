@@ -136,11 +136,15 @@ public struct CameraChannelTarget: Hashable, Sendable, Codable {
     public let channel: Int
     /// The recording an alert is about.
     public let recordingAt: Date?
+    /// Different each time an alert is tapped. The same alert again would
+    /// otherwise be the screen that is there already, and do nothing.
+    private let alertID: UUID?
 
     public init(deviceID: UUID, channel: Int, recordingAt: Date? = nil) {
         self.deviceID = deviceID
         self.channel = channel
         self.recordingAt = recordingAt
+        alertID = recordingAt == nil ? nil : UUID()
     }
 }
 
