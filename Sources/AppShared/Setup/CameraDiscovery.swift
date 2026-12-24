@@ -123,10 +123,9 @@ public actor CameraDiscovery {
             log.warning("Couldn't determine a usable /24 subnet — discovery skipped")
             return []
         }
-        // Subnet prefix identifies the user's LAN. Keep at .private
-        // so sysdiagnose / Console.app exports don't expose it
-        // (AGENTS.md §11).
-        log.info("Discovery scanning subnet \(subnet, privacy: .private).0/24")
+        // Subnet, addresses and device names identify the user's LAN, so
+        // discovery logs none of them (AGENTS.md §11).
+        log.info("Discovery scanning the local /24")
 
         // 0.5.0 fix — run Bonjour FIRST, then the HTTP sweep. The
         // original code raced them concurrently, which broke iOS
@@ -153,10 +152,10 @@ public actor CameraDiscovery {
                     confirmedReolink: httpResults[i].confirmedReolink,
                     controlTransport: httpResults[i].controlTransport
                 )
-                log.info("Bonjour name for \(httpResults[i].host, privacy: .public): '\(advertisedName, privacy: .public)' → '\(pretty, privacy: .public)'")
             }
         }
 
+        log.info("Discovery found \(httpResults.count) device(s)")
         return httpResults.sorted { a, b in
             (Self.ipNumeric(a.host) ?? 0) < (Self.ipNumeric(b.host) ?? 0)
         }
@@ -189,7 +188,6 @@ public actor CameraDiscovery {
                 completed += 1
                 progress?(Double(completed) / Double(total))
                 if let found {
-                    log.info("HTTP probe found \(found.host, privacy: .public) (\(found.kindHint, privacy: .public))")
                     results.append(found)
                 }
                 if Task.isCancelled { break }
@@ -526,10 +524,8 @@ package final class BonjourCollector: @unchecked Sendable {
 }
 
 // MARK: - Local IP helpers (CameraDiscovery static)
-// `public` (not `package`) so the out-of-package macOS App Store target
-// (ReolensMac in AppiOS/project.yml) can call primarySubnetPrefix() to
-// show the subnet label in Add Camera. The iOS app only needs the public
-// scan() APIs; the macOS Add Camera sheet surfaces the detected subnet.
+// `AddCameraView` calls primarySubnetPrefix() to show which subnet is
+// being scanned.
 public extension CameraDiscovery {
 
     /// Find the /24 prefix of the device's primary LAN interface — e.g.
