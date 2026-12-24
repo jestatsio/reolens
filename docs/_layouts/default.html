@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title | escape_once }} | {{ site.title }}</title>
+  <meta name="description" content="{{ page.description | default: site.description | escape_once }}">
+  <link rel="canonical" href="https://reolens.io{{ page.url }}">
+  <link rel="icon" type="image/png" href="/assets/icon-128.png">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    /* For the Markdown pages. The home page has its own HTML and stays dark. */
+    :root { color-scheme: light dark; }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #ffffff;
+        --bg-soft: #f1f4f9;
+        --fg: #0d1228;
+        --fg-soft: #46506a;
+        --accent-bright: #08648a;
+        --border: #d3d9e4;
+      }
+    }
+    body > header, body > footer, main { max-width: 800px; margin: 0 auto; padding: 0 24px; }
+    body > header { padding-top: 18px; }
+    main { padding-bottom: 48px; overflow-wrap: anywhere; }
+    main a { text-decoration: underline; }
+    main h1 { font-size: clamp(30px, 5vw, 40px); margin: 40px 0 18px; }
+    main h2, main h3, main h4 { line-height: 1.25; margin: 1.8em 0 0.6em; }
+    main pre { background: var(--bg-soft); border-radius: var(--radius-sm); padding: 14px 16px; overflow-x: auto; }
+    main :not(pre) > code { background: var(--bg-soft); border-radius: 4px; padding: 2px 5px; }
+    main table { display: block; overflow-x: auto; border-collapse: collapse; overflow-wrap: normal; }
+    main th, main td { border: 1px solid var(--border); padding: 7px 12px; text-align: left; vertical-align: top; }
+    main blockquote { margin: 1em 0; padding-left: 16px; border-left: 3px solid var(--border); color: var(--fg-soft); }
+    main hr { border: 0; border-top: 1px solid var(--border); }
+    body > footer { padding-top: 20px; padding-bottom: 32px; border-top: 1px solid var(--border); color: var(--fg-soft); font-size: 14px; }
+    body > footer a { display: inline-block; padding: 4px 0; margin-right: 18px; }
+  </style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/assets/icon-64.png" alt="" width="32" height="32"><span>{{ site.title }}</span></a>
+</header>
+<main>
+{% comment %} Links out of docs/ work on GitHub but not here, so they go to GitHub. {% endcomment %}
+{% assign repo = 'href="https://github.com/jestatsio/reolens/blob/main/' %}
+{{ content | replace: 'href="../../', repo | replace: 'href="../', repo }}
+</main>
+<footer>
+  <a href="https://github.com/jestatsio/reolens">GitHub</a>
+  <p>This site is open source. <a href="https://github.com/jestatsio/reolens/edit/main/docs/{{ page.path }}">Improve this page</a></p>
+</footer>
+</body>
+</html>
