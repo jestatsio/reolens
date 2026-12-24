@@ -215,6 +215,7 @@ Bump the suffix on any breaking field change in a future minor release; never ov
 - **XCUITest harness (added in 0.6.0)** — `AppiOS/UITests/ReolensiOSUITests.swift` covers the high-risk navigation journeys (cold-launch → primary navigation, Settings → Notifications, Notification log push). Wired into CI as a best-effort step that auto-selects the first available iPhone simulator. New journeys should land here when they cover regressions a unit test couldn't catch.
 - No real network in tests. Use fixture servers (`URLProtocol` stubs, in-process HTTP servers) or protocol-injected fakes.
 - Each test gets a fresh instance — `init`/`deinit`, no shared mutable state.
+- Tests give `UserDefaults` a path in a throwaway folder, never a name: a named suite leaves a file in the developer's `~/Library/Preferences`.
 - Tests must be deterministic. If a test depends on timing, it's wrong.
 
 ## 13. Versioning
