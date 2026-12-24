@@ -58,9 +58,11 @@ struct TVCameraGridView: View {
                 "iCloud isn't available on this Apple TV right now. Try again in a few minutes."
             )
         case .restricted:
+            // No setting to name: tvOS 27.3 lists nothing about iCloud under
+            // Restrictions, and a device management profile can do it too.
             problem(
                 "iCloud is restricted", icon: "icloud.slash",
-                "Check Settings > Profiles and Accounts on this Apple TV."
+                "This Apple TV doesn't let Reolens use iCloud."
             )
         case .nothingShared:
             problem(
@@ -110,6 +112,8 @@ struct TVProblemView: View {
             Text(text)
         } actions: {
             Button(button, action: action)
+                // VoiceOver starts here, not on the text above.
+                .accessibilityHint("\(title). \(text)")
         }
     }
 }
