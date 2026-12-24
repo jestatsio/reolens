@@ -175,15 +175,10 @@ let package = Package(
                 "ReolensServer"
             ],
             path: "App",
-            // 0.5.0 — Widgets/ is a separate WidgetKit app-extension
-            // target built by Xcode, not by SPM. Excluding it from
-            // the main Reolens target keeps `swift build` clean and
-            // prevents the @main collision between
-            // `ReolensApp` and `ReolensWidgetsBundle`.
             // 0.7.0 — the Hub LaunchAgent plist is a build-time artifact
             // embedded into Contents/Library/LaunchAgents/ by
             // Scripts/build-app.sh, not an SPM source or resource.
-            exclude: ["Info.plist", "Reolens.entitlements", "Reolens.dev.entitlements", "Reolens.appstore.entitlements", "Widgets"],
+            exclude: ["Info.plist", "Reolens.entitlements", "Reolens.dev.entitlements", "Reolens.appstore.entitlements"],
             swiftSettings: [
                 // StrictConcurrency is implicit at swift-tools-version 6.0;
                 // enabling it explicitly is rejected by the toolchain.

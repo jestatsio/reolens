@@ -2,9 +2,12 @@ import WidgetKit
 import SwiftUI
 import AppShared
 
-/// Lock Screen widget: which camera fired most recently + how long
-/// ago. Reads `RecentMotionEvents.plist` from the App Group; no
+/// Lock Screen (iPhone, iPad) and desktop (Mac) widget: which camera
+/// fired most recently + how long ago. Reads `RecentMotionEvents.plist` from the App Group; no
 /// network, no Keychain. AGENTS.md §16.
+///
+/// `#if os(...)`: the Lock Screen accessory sizes don't exist on macOS,
+/// so the Mac offers small and medium instead.
 public struct LastMotionWidget: Widget {
 
     public static let kind = "io.reolens.widget.lastMotion"
@@ -21,11 +24,15 @@ public struct LastMotionWidget: Widget {
         }
         .configurationDisplayName("Last Motion")
         .description("Which camera fired most recently.")
+        #if os(iOS)
         .supportedFamilies([
             .accessoryInline,
             .accessoryCircular,
             .accessoryRectangular
         ])
+        #else
+        .supportedFamilies([.systemSmall, .systemMedium])
+        #endif
     }
 }
 
@@ -74,8 +81,15 @@ struct LastMotionView: View {
     @Environment(\.widgetFamily) private var family
     let entry: LastMotionEntry
 
+    #if os(iOS)
+    private let rowSpacing: CGFloat = 2
+    #else
+    private let rowSpacing: CGFloat = 4
+    #endif
+
     var body: some View {
         switch family {
+        #if os(iOS)
         case .accessoryInline:
             if let firedAt = entry.firedAt {
                 Text("\(entry.cameraName) · \(firedAt, format: .relative(presentation: .named))")
@@ -96,8 +110,9 @@ struct LastMotionView: View {
                     }
                 }
             }
+        #endif
         default:
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: rowSpacing) {
                 Label(entry.cameraName, systemImage: "video.fill")
                     .font(.headline)
                     .lineLimit(1)

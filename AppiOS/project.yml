@@ -433,7 +433,6 @@ targets:
   #   - The macOS-only Reolens Hub ships its engine but NOT a headless
   #     LaunchAgent (App Store can't ship a relaunch-the-binary login
   #     agent) — see App/Hub/HubController.swift.
-  #   - Widgets/ deferred (no macOS widget extension yet).
   #
   # Archived + uploaded by Scripts/build-mac.sh, mirroring build-ios.sh.
   # ------------------------------------------------------------------
@@ -448,7 +447,6 @@ targets:
           - "Reolens.entitlements"
           - "Reolens.dev.entitlements"
           - "Reolens.appstore.entitlements"
-          - "Widgets"
       - path: MacResources/Assets.xcassets
         buildPhase: resources
     info:
@@ -511,3 +509,53 @@ targets:
       # targets don't include ../App, so they don't need it.
       - package: Reolens
         product: ReolensServer
+      - target: ReolensMacWidgets
+        embed: true
+        codeSign: true
+  # ------------------------------------------------------------------
+  # Mac WidgetKit extension. Same sources as ReolensiOSWidgets, minus the
+  # Live Activity. Sandboxed, App Group only: no network, no Keychain.
+  # ------------------------------------------------------------------
+  ReolensMacWidgets:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: Widgets
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+          - "MotionEventActivityWidget.swift"
+    info:
+      path: MacResources/WidgetsInfo.plist
+      properties:
+        CFBundleDisplayName: Reolens Widgets
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: MacResources/ReolensMacWidgets.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - group.com.reolens.Reolens
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.Widgets
+        PRODUCT_NAME: ReolensMacWidgets
+        MARKETING_VERSION: "0.10.3"      # same value as ReolensMac
+        CURRENT_PROJECT_VERSION: "19"    # same value as ReolensMac
+        MACOSX_DEPLOYMENT_TARGET: "27.0"
+        DEVELOPMENT_TEAM: 5M9UT7VQ8Q
+        CODE_SIGN_STYLE: Automatic
+        PROVISIONING_PROFILE_SPECIFIER: "$(REOLENS_MAC_WIDGETS_PROFILE_NAME)"
+        PROVISIONING_PROFILE: "$(REOLENS_MAC_WIDGETS_PROFILE_UUID)"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: Reolens
+        product: AppShared
+      - package: Reolens
+        product: ReolinkAPI

@@ -178,11 +178,12 @@ if command -v security >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; th
 fi
 
 # ---------------------------------------------------------------------------
-# Pre-create the Mac App Store profile for the main app. The macOS target has
-# no embedded extensions (widgets deferred), so unlike build-ios.sh this is a
-# single profile. Idempotent — safe to run on every build.
+# Pre-create the Mac App Store profiles: one for the app, one for its widget
+# extension. Idempotent — safe to run on every build.
 APP_PROFILE_NAME=""
 APP_PROFILE_UUID=""
+WIDGETS_PROFILE_NAME=""
+WIDGETS_PROFILE_UUID=""
 if [[ -n "${AC_API_KEY_ID:-}" && -n "${AC_API_KEY_P8_PATH:-}" ]]; then
     echo "==> Ensuring Mac App Store provisioning profile via ASC API"
     export PLATFORM=MAC_APP_STORE
@@ -191,6 +192,14 @@ if [[ -n "${AC_API_KEY_ID:-}" && -n "${AC_API_KEY_P8_PATH:-}" ]]; then
     APP_PROFILE_NAME="$(printf '%s\n' "${HELPER_OUT}" | sed -n '1p')"
     APP_PROFILE_UUID="$(printf '%s\n' "${HELPER_OUT}" | sed -n '3p')"
     echo "    using mac-app profile: ${APP_PROFILE_NAME} (${APP_PROFILE_UUID})"
+
+    export PLATFORM=MAC_WIDGETS
+    export MAC_WIDGETS_BUNDLE_ID="${MAC_WIDGETS_BUNDLE_ID:-com.reolens.Reolens.Widgets}"
+    export PROFILE_NAME="${MAC_WIDGETS_PROFILE_NAME:-Reolens Mac Widgets App Store}"
+    HELPER_OUT="$(python3 "${REPO_ROOT}/Scripts/asc_ensure_profile.py")"
+    WIDGETS_PROFILE_NAME="$(printf '%s\n' "${HELPER_OUT}" | sed -n '1p')"
+    WIDGETS_PROFILE_UUID="$(printf '%s\n' "${HELPER_OUT}" | sed -n '3p')"
+    echo "    using mac-widgets profile: ${WIDGETS_PROFILE_NAME} (${WIDGETS_PROFILE_UUID})"
 fi
 
 # ---------------------------------------------------------------------------
@@ -202,6 +211,8 @@ if [[ -n "${APP_PROFILE_NAME}" ]]; then
         "DEVELOPMENT_TEAM=${TEAM_ID}"
         "REOLENS_MAC_APP_PROFILE_NAME=${APP_PROFILE_NAME}"
         "REOLENS_MAC_APP_PROFILE_UUID=${APP_PROFILE_UUID}"
+        "REOLENS_MAC_WIDGETS_PROFILE_NAME=${WIDGETS_PROFILE_NAME}"
+        "REOLENS_MAC_WIDGETS_PROFILE_UUID=${WIDGETS_PROFILE_UUID}"
     )
 else
     SIGN_BUILD_SETTINGS=("CODE_SIGN_IDENTITY=Apple Distribution")
@@ -256,6 +267,8 @@ cat > "${EXPORT_OPTIONS}" <<PLIST
     <dict>
         <key>${MAC_APP_BUNDLE_ID}</key>
         <string>${EXPORT_APP_PROFILE}</string>
+        <key>${MAC_WIDGETS_BUNDLE_ID:-com.reolens.Reolens.Widgets}</key>
+        <string>${WIDGETS_PROFILE_UUID:-${WIDGETS_PROFILE_NAME:-Reolens Mac Widgets App Store}}</string>
     </dict>
     <key>uploadSymbols</key>
     <true/>

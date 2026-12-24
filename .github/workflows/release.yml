@@ -56,6 +56,8 @@ jobs:
   # Prereqs (one-time, in App Store Connect / Developer portal):
   #   - Bundle ID com.reolens.Reolens registered under Identifiers
   #     (with iCloud + App Groups + Push), shared by the iOS + macOS apps.
+  #   - Bundle ID com.reolens.Reolens.Widgets registered (with App Groups),
+  #     shared by the iOS + macOS widget extensions.
   #   - One multiplatform app record under My Apps for that bundle ID,
   #     with the macOS platform added.
   #   - The ASC API key has Admin role.

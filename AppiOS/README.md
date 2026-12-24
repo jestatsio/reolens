@@ -53,13 +53,13 @@ AppiOS/
 │   │   └── …
 │   └── LiveActivities/             # 0.5.0
 │       └── MotionEventActivityController.swift
-├── Widgets/                        # 0.5.0 — extension target
-│   ├── ReolensiOSWidgetsBundle.swift
+├── Widgets/                        # iOS and macOS widget extensions
+│   ├── ReolensWidgetsBundle.swift
 │   ├── CameraSnapshotWidget.swift  # Home Screen
-│   ├── LastMotionWidget.swift      # Lock Screen accessory families
+│   ├── LastMotionWidget.swift      # Lock Screen (iOS), desktop (macOS)
 │   ├── MotionDigestWidget.swift    # Home Screen
 │   ├── OpenCameraControlWidget.swift  # Control Center
-│   ├── MotionEventActivityWidget.swift  # Live Activity + Dynamic Island
+│   ├── MotionEventActivityWidget.swift  # Live Activity + Dynamic Island (iOS only)
 │   ├── SelectCameraIntent.swift    # AppIntent for the configurable widgets
 │   ├── Info.plist
 │   └── ReolensiOSWidgets.entitlements  # App Group only — no network

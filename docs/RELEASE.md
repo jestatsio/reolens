@@ -62,11 +62,10 @@ repo Settings → Pages → `main` `/docs`, custom domain `reolens.io`).
 `MARKETING_VERSION` must match across every target — `check-versions.sh` blocks
 the release if they diverge (AGENTS.md §13). Edit, regenerate, verify:
 
-- [ ] `App/Info.plist` → `CFBundleShortVersionString` (the reference) and
-  `App/Widgets/Info.plist`.
+- [ ] `App/Info.plist` → `CFBundleShortVersionString` (the reference).
 - [ ] `AppiOS/project.yml` → every `MARKETING_VERSION` (iOS, Widgets,
-  Notification Service, tvOS, `ReolensMac`, Watch) **and** every literal
-  `info.properties.CFBundleShortVersionString`.
+  Notification Service, tvOS, `ReolensMac`, `ReolensMacWidgets`, Watch)
+  **and** every literal `info.properties.CFBundleShortVersionString`.
 - [ ] Regenerate the committed plists: `cd AppiOS && xcodegen generate`.
 - [ ] `bash Scripts/check-versions.sh` → green.
 - [ ] **CHANGELOG.md** — add the new version section + the compare-link at the
