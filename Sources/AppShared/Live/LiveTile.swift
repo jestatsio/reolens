@@ -111,6 +111,7 @@ public struct LiveTile: View {
             }
         }
         .contextMenu { menu }
+        .accessibilityActions { moveButtons }
         .overlay(alignment: .bottom) {
             if let snapshotMessage {
                 Text(snapshotMessage.text)
@@ -298,6 +299,7 @@ public struct LiveTile: View {
                 Label("Make primary", systemImage: "star.fill")
             }
         }
+        moveButtons
         Divider()
         Button {
             // Builds a new session. For a camera stuck on "Connecting…".
@@ -305,6 +307,29 @@ public struct LiveTile: View {
         } label: {
             Label("Reconnect", systemImage: "arrow.clockwise.circle")
         }
+    }
+
+    /// For people who can't drag a tile in the grid.
+    @ViewBuilder
+    private var moveButtons: some View {
+        if onTap != nil {
+            let order = store.orderedChannels(for: session.entry.id, channels: session.liveChannels)
+                .map(\.channel)
+            let (earlier, later) = LiveTileRules.neighbors(of: channel.channel, in: order)
+            // VoiceOver offers these also where they are disabled.
+            Button("Move Earlier", systemImage: "arrow.left") {
+                if let earlier { move(channel.channel, before: earlier) }
+            }
+            .disabled(earlier == nil)
+            Button("Move Later", systemImage: "arrow.right") {
+                if let later { move(later, before: channel.channel) }
+            }
+            .disabled(later == nil)
+        }
+    }
+
+    private func move(_ source: Int, before target: Int) {
+        store.reorder(deviceID: session.entry.id, source: source, before: target, allChannels: session.liveChannels)
     }
 
     private func liveUnavailableOverlay(_ message: String) -> some View {
@@ -467,6 +492,11 @@ enum LiveTileRules {
     static func rotation(user: Int, frame: CGSize?) -> Int {
         let isPortrait = frame.map { $0.width > 0 && $0.height > $0.width } ?? false
         return ((user + (isPortrait ? 90 : 0)) % 360 + 360) % 360
+    }
+
+    static func neighbors(of channel: Int, in order: [Int]) -> (earlier: Int?, later: Int?) {
+        guard let place = order.firstIndex(of: channel) else { return (nil, nil) }
+        return (order.prefix(place).last, order.dropFirst(place + 1).first)
     }
 
     /// Two lenses side by side make a frame near 32:9. One lens makes 16:9.

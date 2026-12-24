@@ -1,6 +1,5 @@
 import SwiftUI
 import AppShared
-import ReolinkAPI
 
 /// 0.5.0 — Host for a single-camera-in-its-own-window scene, used by
 /// the macOS secondary `WindowGroup(for: ReolensScene.self)` and (on
@@ -14,38 +13,18 @@ import ReolinkAPI
 /// scenes.
 struct CameraSceneHost: View {
     let scene: ReolensScene
-    @Environment(CameraStore.self) private var store
 
     var body: some View {
         switch scene {
         case .main:
             ContentView()
         case .camera(let id, let channel):
-            if let camera = store.cameras.first(where: { $0.id == id }),
-               let session = store.sessions[id],
-               let ch = session.liveChannels.first(where: { $0.channel == channel })
-                ?? session.channels.first(where: { $0.channel == channel }) {
-                ChannelDetailView(session: session, channel: ch)
-                    .environment(\.opensAlerts, false)
-                    .navigationTitle(channelLabel(camera: camera, channel: ch))
-            } else {
-                ContentUnavailableView(
-                    "Camera not available",
-                    systemImage: "video.slash",
-                    description: Text("Reolens lost the session for this camera. Reopen it from the sidebar.")
-                )
-            }
+            CameraDetailView(selection: .channel(deviceID: id, channel: channel))
+                // The main window opens alerts.
+                .environment(\.opensAlerts, false)
         case .digest:
             ContentView()
         }
-    }
-
-    private func channelLabel(camera: CameraEntry, channel: ChannelStatus) -> String {
-        let trimmed = (channel.name ?? "").trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty {
-            return "\(camera.displayName) · Camera \(channel.channel + 1)"
-        }
-        return trimmed
     }
 }
 

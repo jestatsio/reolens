@@ -12,7 +12,7 @@ import ReolinkStreaming
 /// Settings picker is in the toolbar of a Mac window. A Mac sheet has no
 /// toolbar on top, and on iPhone and iPad it would take the place of the
 /// camera's name, so there it is above the content.
-public struct ChannelDetailView: View {
+struct ChannelDetailView: View {
     private enum Pane: String, CaseIterable {
         case live = "Live", recordings = "Recordings", settings = "Settings"
 
@@ -31,6 +31,7 @@ public struct ChannelDetailView: View {
     @Environment(CameraStore.self) private var store
     @Environment(\.opensAlerts) private var opensAlerts
     @Environment(\.isPresented) private var isPresented
+    @Environment(\.isInFullscreenWindow) private var isInFullscreenWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pane: Pane
     /// The recording an alert is about, until `RecordingsView` has taken it.
@@ -45,14 +46,14 @@ public struct ChannelDetailView: View {
 
     /// - Parameter recordingAt: Opens Recordings and plays the clip from
     ///   around this time. Read once, when the view is made.
-    public init(session: CameraSession, channel: ChannelStatus, recordingAt: Date? = nil) {
+    init(session: CameraSession, channel: ChannelStatus, recordingAt: Date? = nil) {
         self.session = session
         self.channel = channel
         _pane = State(initialValue: recordingAt == nil ? .live : .recordings)
         _recordingTarget = State(initialValue: recordingAt)
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 0) {
             if !picksInToolbar {
                 panePicker.padding(.horizontal, 12).padding(.vertical, 8)
@@ -65,12 +66,21 @@ public struct ChannelDetailView: View {
                     // It has its own copy by now. Kept here, the alert would
                     // play again each time the user comes back to Recordings,
                     // and a second tap on it would change nothing.
-                    .task(id: recordingTarget) { recordingTarget = nil }
+                    .task(id: recordingTarget) {
+                        guard recordingTarget != nil else { return }
+                        recordingTarget = nil
+                        if opensAlerts {
+                            _ = store.consumePendingRecordingScroll(
+                                deviceID: session.entry.id, channel: channel.channel
+                            )
+                        }
+                    }
             case .settings:
                 ChannelSettingsView(session: session, channel: channel)
             }
         }
         .navigationTitle(channel.title)
+        .navigationSubtitle(session.channels.count > 1 ? session.entry.displayName : "")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             if picksInToolbar {
@@ -81,13 +91,14 @@ public struct ChannelDetailView: View {
         .fullscreenVideo(isPresented: $isFullscreen) {
             FullscreenLiveView(session: session, channel: channel)
         }
-        // Also when this camera was on screen already.
+        // Also when this camera was on screen already. The alert stays in the
+        // store until `RecordingsView` has it, because the app may be about to
+        // replace this screen with a new one for the same camera.
         .onChange(of: store.pendingRecordingScroll, initial: true) {
-            guard opensAlerts, let at = store.consumePendingRecordingScroll(
-                deviceID: session.entry.id, channel: channel.channel
-            ) else { return }
+            guard opensAlerts, let alert = store.pendingRecordingScroll,
+                  alert.deviceID == session.entry.id, alert.channel == channel.channel else { return }
             isFullscreen = false
-            recordingTarget = at
+            recordingTarget = alert.at
             pane = .recordings
         }
         // Handoff carries the camera's id and channel, never its address.
@@ -202,10 +213,12 @@ public struct ChannelDetailView: View {
     // camera, hides `.primaryAction` and `.secondaryAction`.
     @ToolbarContentBuilder
     private var liveToolbar: some ToolbarContent {
-        ToolbarItem {
-            Button("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") { isFullscreen = true }
-                .help("Show this camera feed fullscreen. Press Esc to exit.")
-                .keyboardShortcut("f", modifiers: [.command, .control])
+        if !isInFullscreenWindow {
+            ToolbarItem {
+                Button("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") { isFullscreen = true }
+                    .help("Show this camera feed fullscreen. Press Esc to exit.")
+                    .keyboardShortcut("f", modifiers: [.command, .control])
+            }
         }
         ToolbarItem {
             Button(showsControls ? "Hide Controls" : "Show Controls", systemImage: "slider.horizontal.3") {

@@ -11,7 +11,7 @@ import AppKit
 /// Its close button stays on screen. iPhone and iPad use a cover, and the name
 /// and close button hide after a few seconds, because they sit on a small
 /// picture.
-public extension View {
+extension View {
     @ViewBuilder
     func fullscreenVideo<Content: View>(
         isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content
@@ -24,24 +24,27 @@ public extension View {
     }
 }
 
-/// One camera over the whole screen, at main stream quality.
-public struct FullscreenLiveView: View {
-    private let session: CameraSession
-    private let channel: ChannelStatus
+extension EnvironmentValues {
+    /// Whether this is in the Mac's fullscreen window. Opening another one from
+    /// there would close the window that the request came from, and with it the
+    /// new one.
+    @Entry var isInFullscreenWindow = false
+}
 
-    public init(session: CameraSession, channel: ChannelStatus) {
-        self.session = session
-        self.channel = channel
-    }
+/// One camera over the whole screen, at main stream quality.
+struct FullscreenLiveView: View {
+    let session: CameraSession
+    let channel: ChannelStatus
 
     #if os(macOS)
-    public var body: some View { video }
+    var body: some View { video }
     #else
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsControls = true
 
-    public var body: some View {
+    var body: some View {
         video
             // On top of the tile's own tap, not in its place: a tile that is
             // given a tap action takes itself for one in a grid, and never
@@ -52,7 +55,7 @@ public struct FullscreenLiveView: View {
                     controls.transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: showsControls)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsControls)
             .statusBarHidden(!showsControls)
             .persistentSystemOverlays(.hidden)
             .accessibilityAction(.escape) { dismiss() }
@@ -106,7 +109,7 @@ private struct ExitFullscreenButton: View {
 
 // MARK: - Zoom
 
-public extension View {
+extension View {
     /// Pinch to zoom up to 4 times, drag to pan, double-tap to reset.
     func zoomable() -> some View { modifier(ZoomableVideo()) }
 }
@@ -189,7 +192,8 @@ private struct FullscreenWindowPresenter<Video: View>: ViewModifier {
                 .overlay(alignment: .topTrailing) {
                     ExitFullscreenButton { isPresented = false }.padding(20)
                 }
-                .environment(store),
+                .environment(store)
+                .environment(\.isInFullscreenWindow, true),
             onReplace: { isPresented = false }
         )
     }
@@ -223,6 +227,8 @@ final class FullscreenWindow: NSWindow {
         window.level = .mainMenu + 1
         window.collectionBehavior = [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces]
         window.backgroundColor = .black
+        // The grid's text and buttons, on black.
+        window.appearance = NSAppearance(named: .darkAqua)
         window.hasShadow = false
         window.onReplace = onReplace
         window.previousOptions = NSApp.presentationOptions

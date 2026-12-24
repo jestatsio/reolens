@@ -202,7 +202,7 @@ struct ReolensApp: App {
             ToolbarCommands()
             // 0.6.1 — Camera menu with keyboard shortcuts. Each item
             // posts a Notification the active view layer observes
-            // (ContentView / CameraDetailView / CameraListView). Keeps
+            // (ContentView). Keeps
             // the menu wiring decoupled from any one view's state
             // while still giving power users keyboard control.
             CommandMenu("Camera") {

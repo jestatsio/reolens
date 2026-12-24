@@ -134,10 +134,13 @@ struct LivePlaceholderView: View {
 public struct CameraChannelTarget: Hashable, Sendable, Codable {
     public let deviceID: UUID
     public let channel: Int
+    /// The recording an alert is about.
+    public let recordingAt: Date?
 
-    public init(deviceID: UUID, channel: Int) {
+    public init(deviceID: UUID, channel: Int, recordingAt: Date? = nil) {
         self.deviceID = deviceID
         self.channel = channel
+        self.recordingAt = recordingAt
     }
 }
 
@@ -277,36 +280,22 @@ private struct CameraListRow: View {
     }
 }
 
+/// The camera screen, with the iPad's way to change a working password.
 struct DevicePlaceholderView: View {
-    let entry: CameraEntry
+    let deviceID: UUID
     @Environment(CameraStore.self) private var store
-    @State private var showingPasswordSheet = false
+    @State private var passwordEntryEntry: CameraEntry?
 
     var body: some View {
-        Group {
-            if let session = store.session(for: entry.id) {
-                CameraDetailView(session: session)
-                    .toolbar {
-                        ToolbarItem(placement: .secondaryAction) {
-                            Button("Update Password", systemImage: "key.fill") {
-                                showingPasswordSheet = true
-                            }
-                        }
+        CameraDetailView(selection: .device(deviceID))
+            .toolbar {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Update Password", systemImage: "key.fill") {
+                        passwordEntryEntry = store.cameras.first { $0.id == deviceID }
                     }
-            } else {
-                ContentUnavailableView {
-                    Label("No password on this device", systemImage: "key.slash")
-                } description: {
-                    Text("\(entry.displayName) was added on another device. Enter the password here to start streaming.")
-                } actions: {
-                    Button("Enter Password") { showingPasswordSheet = true }
-                        .buttonStyle(.borderedProminent)
                 }
             }
-        }
-        .sheet(isPresented: $showingPasswordSheet) {
-            EnterPasswordSheet(entry: entry)
-        }
+            .sheet(item: $passwordEntryEntry) { EnterPasswordSheet(entry: $0) }
     }
 }
 

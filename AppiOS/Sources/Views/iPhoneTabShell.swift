@@ -33,57 +33,26 @@ struct iPhoneTabShell: View {
                 LivePlaceholderView()
                     .navigationTitle("Live")
                     .navigationDestination(for: CameraEntry.self) { entry in
-                        Group {
-                            if let session = store.session(for: entry.id) {
-                                CameraDetailView(session: session)
-                            } else {
-                                ContentUnavailableView {
-                                    Label("No password on this device", systemImage: "key.slash")
-                                } description: {
-                                    Text("\(entry.displayName) was added on another device. Enter the password to stream from it.")
-                                }
-                            }
-                        }
-                        // 0.6.0 — remember this as the last-viewed
-                        // camera so a future cold launch lands here
-                        // rather than the placeholder. Persisting on
-                        // appear (not on push) catches both manual
-                        // navigation and App-Intent deep links.
-                        .onAppear { store.preferences.lastViewedCameraID = entry.id }
-                        // An alert can replace one camera with another in
-                        // place. Without an identity, the new camera keeps
-                        // the old one's recordings. Outside `onAppear`, so
-                        // the new camera is remembered too.
-                        .id(entry.id)
+                        CameraDetailView(selection: .device(entry.id))
+                            // Remember this as the last-viewed camera so a
+                            // future cold launch lands here. On appear, not on
+                            // push, to catch both taps and alerts.
+                            .onAppear { store.preferences.lastViewedCameraID = entry.id }
+                            // An alert can replace one camera with another in
+                            // place. Without an identity, the new camera keeps
+                            // the old one's recordings. Outside `onAppear`, so
+                            // the new camera is remembered too.
+                            .id(entry.id)
                     }
-                    // Per-channel deep-link destination — pushed by
-                    // expandable rows in the Live tab so an NVR's
-                    // individual cameras are addressable directly.
-                    // Falls back to `CameraDetailView` when the
-                    // session is still mounting (no channels yet).
+                    // One camera of a hub, from the rows in the Live tab.
                     .navigationDestination(for: CameraChannelTarget.self) { target in
-                        Group {
-                            if let session = store.session(for: target.deviceID),
-                               let channel = session.channels.first(where: { $0.channel == target.channel }) {
-                                ChannelDetailView(session: session, channel: channel)
-                            } else if let session = store.session(for: target.deviceID) {
-                                // Session exists but channels haven't
-                                // arrived yet (still connecting).
-                                // Fall back to the device's full view.
-                                CameraDetailView(session: session, focusedChannel: target.channel)
-                            } else if let entry = store.cameras.first(where: { $0.id == target.deviceID }) {
-                                ContentUnavailableView {
-                                    Label("No password on this device", systemImage: "key.slash")
-                                } description: {
-                                    Text("\(entry.displayName) was added on another device. Enter the password to stream from it.")
-                                }
-                            } else {
-                                ContentUnavailableView("Camera not found", systemImage: "video.slash")
-                            }
-                        }
-                        .onAppear { store.preferences.lastViewedCameraID = target.deviceID }
-                        // Same as above, also for the fallback grid.
-                        .id(target)
+                        CameraDetailView(
+                            selection: .channel(deviceID: target.deviceID, channel: target.channel),
+                            recordingAt: target.recordingAt
+                        )
+                            .onAppear { store.preferences.lastViewedCameraID = target.deviceID }
+                            // Same as above.
+                            .id(target)
                     }
             }
             .tabItem { Label("Live", systemImage: "play.rectangle.fill") }
@@ -143,38 +112,11 @@ struct iPhoneTabShell: View {
                 liveTabPath = NavigationPath()
                 liveTabPath.append(entry)
             case .liveChannel(let deviceID, let channel):
-                guard let entry = store.cameras.first(where: { $0.id == deviceID })
-                else { break }
-                // Hub-nested live tap → push the channel target so the
-                // user lands on the specific camera's ChannelDetailView.
-                // The per-channel destination falls back to the hub's
-                // grid view when channels haven't arrived yet, so this
-                // is safe even on a cold launch racing session mount.
-                selectedTab = .live
-                liveTabPath = NavigationPath()
-                if isMultiChannelHub(deviceID: deviceID) {
-                    liveTabPath.append(CameraChannelTarget(deviceID: deviceID, channel: channel))
-                } else {
-                    liveTabPath.append(entry)
-                }
-            case .recording(let deviceID, let channel, _):
-                guard let entry = store.cameras.first(where: { $0.id == deviceID })
-                else { break }
-                // Recording-aged tap → drill into the channel's
-                // detail view. `applyPendingIntentFocus` has already
-                // stashed the timestamp in `pendingRecordingScroll`;
-                // the channel detail's `consumeRecordingScrollIfAny`
-                // flips to the Recordings tab and auto-plays the
-                // closest clip. For multi-channel hubs we push the
-                // channel target directly so the visible top-of-stack
-                // matches the channel that fired the event.
-                selectedTab = .live
-                liveTabPath = NavigationPath()
-                if isMultiChannelHub(deviceID: deviceID) {
-                    liveTabPath.append(CameraChannelTarget(deviceID: deviceID, channel: channel))
-                } else {
-                    liveTabPath.append(entry)
-                }
+                openChannel(CameraChannelTarget(deviceID: deviceID, channel: channel))
+            case .recording(let deviceID, let channel, let at):
+                // With the time. A screen that already shows this camera takes
+                // it from the store before the new screen exists.
+                openChannel(CameraChannelTarget(deviceID: deviceID, channel: channel, recordingAt: at))
             case .digest:
                 // 0.5.0 Theme A5 — digest tap shows the
                 // `DigestDetailView` sheet bound at the app
@@ -188,14 +130,12 @@ struct iPhoneTabShell: View {
         }
     }
 
-    /// Heuristic used to decide whether a notification-intent target
-    /// should push `CameraChannelTarget` (drill into a specific camera
-    /// under a hub) or just the device-level `CameraEntry` (single
-    /// camera). Treats a not-yet-mounted session as single-camera so
-    /// the user still lands somewhere reasonable; the per-channel
-    /// navigation destination already handles the channel-not-yet-
-    /// available race with its own fallback.
-    private func isMultiChannelHub(deviceID: UUID) -> Bool {
-        (store.session(for: deviceID)?.channels.count ?? 0) > 1
+    /// Straight to the camera that raised the alert, also while its hub still
+    /// connects.
+    private func openChannel(_ target: CameraChannelTarget) {
+        guard store.cameras.contains(where: { $0.id == target.deviceID }) else { return }
+        selectedTab = .live
+        liveTabPath = NavigationPath()
+        liveTabPath.append(target)
     }
 }
