@@ -390,6 +390,7 @@ extension EndToEndTests {
             await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
             var session = makeSession()
             await session.connect()
+            await wait { clock.waits == [.seconds(300)] }
             if newSession {
                 // What the Mac does.
                 await session.disconnect()
@@ -398,10 +399,12 @@ extension EndToEndTests {
             } else {
                 await session.reconnect()
             }
+            let rest = Duration.seconds(newSession ? 300 : 3600)
+            await wait { clock.waits == [.seconds(300), rest] }
             #expect(await loginCount() == 2)
 
             await camera.alwaysAnswer("Login", with: nil)
-            clock.advance(by: .seconds(newSession ? 300 : 3600))
+            clock.advance(by: rest)
             await wait { session.status == .connected }
             #expect(await loginCount() == 3)
             await session.disconnect()
@@ -519,9 +522,10 @@ extension EndToEndTests {
         func baichuanRefuses() async {
             let baichuan = BaichuanLogins(accepted: 0)
             let session = makeSession(transport: .baichuan, baichuan: baichuan)
-            await session.connect()
-            #expect(session.comeBackTask != nil)
-            for _ in 0..<2 { await session.connect() }
+            for tries in 1...3 {
+                await session.connect()
+                await wait { clock.waits == Array(repeating: .seconds(300), count: tries) }
+            }
             #expect(await baichuan.count == 1)
             #expect(session.status == .error(ConnectFailureMessage.text(for: .authRejected)))
 
@@ -587,7 +591,8 @@ extension EndToEndTests {
             session.sleep = clock.skip
             await session.connect()
             await wait { clock.dayIsOver }
-            #expect(await baichuan.count == logins)
+            let count = await baichuan.count
+            #expect(count == logins, "waited \(clock.waits.map { $0.components.seconds })")
             await session.disconnect()
         }
 
@@ -715,6 +720,7 @@ private final class TestClock: Sendable {
     /// Moves the clock by itself, until a day is over.
     @Sendable func skip(_ duration: Duration) async throws {
         try Task.checkCancellation()
+        if duration >= .seconds(60) { longWaits.withLock { $0.append(duration) } }
         advance(by: duration)
         while dayIsOver {
             await Task.yield()

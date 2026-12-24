@@ -190,17 +190,17 @@ public final class CameraSession {
             return
         }
 
+        connectGeneration += 1
+        let generation = connectGeneration
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.runConnect(policy: policy)
+            // Not after `task.value`: a retry that this try has started would
+            // join it instead of asking the camera.
+            if self.connectGeneration == generation { self.connectTask = nil }
         }
-        connectGeneration += 1
-        let generation = connectGeneration
         connectTask = task
         await task.value
-        if connectGeneration == generation {
-            connectTask = nil
-        }
     }
 
     /// Result of the attempt loop, turned into a connection
