@@ -240,6 +240,7 @@ public struct SettingsAboutBucket: View {
                 LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")
                 Link("Project on GitHub", destination: URL(string: "https://github.com/jestatsio/reolens")!)
                 Link("Report an issue", destination: URL(string: "https://github.com/jestatsio/reolens/issues")!)
+                Link("Privacy Policy", destination: URL(string: "https://reolens.io/privacy")!)
             }
 
             Section {
