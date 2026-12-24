@@ -53,7 +53,7 @@ public struct MotionEvent: Sendable, Equatable {
     /// callers fall back to "Channel <n+1>".
     public let cameraName: String?
     /// The AI description of the picture. Never log it.
-    public let aiDescription: String?
+    public var aiDescription: String?
 
     public init(
         id: UUID = UUID(),
@@ -345,13 +345,17 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         let container = CKContainer(identifier: containerID)
         let db = container.privateCloudDatabase
         do {
-            let saved = try await db.save(recordToSave)
+            let (saved, refusal) = try await Self.saveAlert(recordToSave, for: event) { try await db.save($0) }
+            if let refusal {
+                log.warning("Alert sent without its description (error \((refusal as NSError).code))")
+            }
             log.info("Relayed motion event for channel \(event.channel) (detection \(event.detection, privacy: .public))")
             if let enrolledHash {
                 CloudKitAccountIdentityGuard.enroll(hash: enrolledHash)
             }
             await RelayDiagnostics.shared.recordPublisherSave(outcome: outcomeOnSuccess)
-            if decision == .allow {
+            // Not after a refusal: iCloud just turned the field down.
+            if decision == .allow, refusal == nil {
                 await Self.addLate(lateDescription, to: saved) { _ = try await db.save($0) }
             }
         } catch let error as CKError where error.code == .serverRecordChanged {
@@ -371,6 +375,26 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
                 outcome: .failed,
                 errorMessage: error.localizedDescription
             )
+        }
+    }
+
+    /// A description never costs an alert: a refused record that has one is
+    /// saved once more without it. `refusal` is the first error then.
+    static func saveAlert(
+        _ record: CKRecord,
+        for event: MotionEvent,
+        save: (CKRecord) async throws -> CKRecord
+    ) async throws -> (saved: CKRecord, refusal: (any Error)?) {
+        do {
+            return (try await save(record), nil)
+        } catch {
+            guard record.encryptedValues[MotionEvent.RecordKey.aiDescription] != nil,
+                  (error as? CKError)?.code != .serverRecordChanged,
+                  !Task.isCancelled else { throw error }
+            // A new record: this one would list the field as changed even when cleared.
+            var plain = event
+            plain.aiDescription = nil
+            return (try await save(makeDedupedRecord(for: plain)), error)
         }
     }
 

@@ -75,3 +75,95 @@ struct MotionEventDescriptionTests {
         #expect(kept("people.burst", "Person walking on path") == nil)
     }
 }
+
+@Suite("A description never costs an alert")
+struct RefusedDescriptionTests {
+    func event(_ description: String?, picture: URL? = nil) -> MotionEvent {
+        MotionEvent(
+            cameraID: UUID(), channel: 0, detection: "people", timestamp: Date(timeIntervalSince1970: 1_800_000_000),
+            snapshotFileURL: picture, cameraName: "Porch", aiDescription: description
+        )
+    }
+
+    /// Sends to a fake iCloud that refuses with these errors, one per try, and then accepts.
+    func send(
+        _ event: MotionEvent,
+        as record: CKRecord? = nil,
+        refusals: [CKError.Code],
+        onRefusal: () -> Void = {}
+    ) async -> (tries: [CKRecord], refusal: CKError.Code?, error: CKError.Code?) {
+        var tries: [CKRecord] = []
+        do {
+            let record = record ?? CloudKitMotionEventPublisher.makeDedupedRecord(for: event)
+            let result = try await CloudKitMotionEventPublisher.saveAlert(record, for: event) {
+                tries.append($0)
+                guard tries.count > refusals.count else {
+                    onRefusal()
+                    throw CKError(refusals[tries.count - 1])
+                }
+                return $0
+            }
+            #expect(result.saved === tries.last)
+            return (tries, (result.refusal as? CKError)?.code, nil)
+        } catch {
+            return (tries, nil, (error as? CKError)?.code)
+        }
+    }
+
+    @Test("refused with one, the same alert goes out without it and keeps its picture", arguments: [
+        CKError.Code.invalidArguments, .serverRejectedRequest, .zoneNotFound, .networkFailure,
+    ])
+    func acceptedWithout(code: CKError.Code) async throws {
+        let picture = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
+        try Data("picture".utf8).write(to: picture)
+        defer { try? FileManager.default.removeItem(at: picture) }
+
+        let result = await send(event("Person standing by a door", picture: picture), refusals: [code])
+        #expect(result.refusal == code)
+        #expect(result.error == nil)
+        try #require(result.tries.count == 2)
+        let (first, second) = (result.tries[0], result.tries[1])
+        #expect(first.encryptedValues["aiDescription"] as? String == "Person standing by a door")
+        #expect(second.encryptedValues.allKeys().isEmpty)
+        #expect(!second.changedKeys().contains("aiDescription"))
+        #expect(second.recordID == first.recordID)
+        #expect((second["snapshot"] as? CKAsset)?.fileURL == picture)
+        #expect(second["cameraName"] as? String == "Porch")
+    }
+
+    @Test("refused twice, it fails with the second error")
+    func refusedTwice() async {
+        let result = await send(event("Person standing by a door"), refusals: [.invalidArguments, .networkFailure])
+        #expect(result.tries.count == 2)
+        #expect(result.error == .networkFailure)
+    }
+
+    @Test("an alert another Mac saved first isn't tried again")
+    func duplicate() async {
+        let result = await send(event("Person standing by a door"), refusals: [.serverRecordChanged])
+        #expect(result.tries.count == 1)
+        #expect(result.error == .serverRecordChanged)
+    }
+
+    @Test("a canceled task doesn't try again")
+    func canceled() async {
+        await Task {
+            let result = await send(event("Person standing by a door"), refusals: [.operationCancelled]) {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            #expect(result.tries.count == 1)
+            #expect(result.error == .operationCancelled)
+        }.value
+    }
+
+    @Test("a record without one is tried once")
+    func withoutDescription() async {
+        let plain = await send(event(nil), refusals: [.networkFailure])
+        #expect(plain.tries.count == 1)
+        #expect(plain.error == .networkFailure)
+
+        let described = event("Person standing by a door")
+        let burst = CloudKitMotionEventPublisher.makeBurstRecord(for: described, suppressed: 3)
+        #expect(await send(described, as: burst, refusals: [.networkFailure]).tries.count == 1)
+    }
+}

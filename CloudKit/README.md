@@ -44,7 +44,8 @@ So the committed snapshot lands the first time a maintainer runs
 - ⚠️ Add `aiDescription` in the Console with "Encrypt" ticked **before** any
   build writes it. A field's encrypted attribute is fixed at creation. Deploy
   it to Production before a TestFlight build can write it: Production refuses
-  a whole record with a field it doesn't know, so the alert would be lost.
+  a whole record with a field it doesn't know, so until then an alert with
+  a description goes out on a second try, without it.
 
 ### `HubStatus` — Hub-offline heartbeat (0.7.0)
 Record name = the Hub's stable `hubDeviceID`. Code:

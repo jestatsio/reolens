@@ -168,11 +168,12 @@ To deploy:
    recovery requires a counter-deploy.)
 
 4. Verify in the CloudKit Console (Schema → Record Types →
-   `MotionEvent` → toggle Production) that all six fields are
+   `MotionEvent` → toggle Production) that all seven fields are
    present: `cameraID` (String), `channel` (Int(64)), `detection`
-   (String), `timestamp` (Date/Time), `snapshot` (Asset), and
+   (String), `timestamp` (Date/Time), `snapshot` (Asset),
    `cameraName` (String, optional — receivers fall back to
-   "Channel <n+1>" if it's missing on a record). Then trigger a test
+   "Channel <n+1>" if it's missing on a record), and `aiDescription`
+   (String, encrypted, optional). Then trigger a test
    motion event and watch the diagnostics row flip back to green
    within ~10s.
 
