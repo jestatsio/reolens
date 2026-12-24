@@ -61,6 +61,7 @@ AC_AUTH_FLAGS=()
 AC_KEY_TMPDIR=""
 if [[ -z "${AC_API_KEY_P8_PATH:-}" && -n "${AC_API_KEY_P8_BASE64:-}" && -n "${AC_API_KEY_ID:-}" ]]; then
     AC_KEY_TMPDIR=$(mktemp -d)
+    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
     export AC_API_KEY_P8_PATH="${AC_KEY_TMPDIR}/AuthKey_${AC_API_KEY_ID}.p8"
     # Accept either raw PEM (begins with -----BEGIN) or base64; auto-detect.
     if printf '%s' "${AC_API_KEY_P8_BASE64}" | head -n 1 | grep -q '^-----BEGIN'; then
@@ -68,7 +69,6 @@ if [[ -z "${AC_API_KEY_P8_PATH:-}" && -n "${AC_API_KEY_P8_BASE64:-}" && -n "${AC
     else
         printf '%s' "${AC_API_KEY_P8_BASE64}" | base64 -D > "${AC_API_KEY_P8_PATH}"
     fi
-    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
 fi
 [[ -n "${AC_API_KEY_ID:-}" ]] && export AC_API_KEY_ID
 [[ -n "${AC_API_ISSUER_ID:-}" ]] && export AC_API_ISSUER_ID

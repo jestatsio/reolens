@@ -127,6 +127,7 @@ AC_AUTH_FLAGS=()
 AC_KEY_TMPDIR=""
 if [[ -n "${AC_API_KEY_P8_BASE64:-}" ]]; then
     AC_KEY_TMPDIR=$(mktemp -d)
+    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
     # `export` so the preflight python subprocess inherits it. Same
     # rationale for AC_API_KEY_ID / AC_API_ISSUER_ID below.
     export AC_API_KEY_P8_PATH="${AC_KEY_TMPDIR}/AuthKey_${AC_API_KEY_ID}.p8"
@@ -142,7 +143,6 @@ if [[ -n "${AC_API_KEY_P8_BASE64:-}" ]]; then
     else
         printf '%s' "${AC_API_KEY_P8_BASE64}" | base64 -D > "${AC_API_KEY_P8_PATH}"
     fi
-    trap 'rm -rf "${AC_KEY_TMPDIR}"' EXIT
 fi
 # Propagate to child processes regardless of how AC_API_KEY_P8_PATH was
 # provided (env vs derived from AC_API_KEY_P8_BASE64 above).

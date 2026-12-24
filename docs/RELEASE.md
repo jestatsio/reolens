@@ -27,7 +27,8 @@ cert. Do these once, by hand, before the first tag that uploads it:
    TV archive fails to sign. If you had to change anything there, Apple marks
    the App ID's profiles invalid, the iPhone and Mac ones too. Delete the old
    Reolens profiles before the next tag: `Scripts/asc_list_profiles.py` lists
-   them, and `--delete <profile-id>` removes one.
+   them, and `--delete <profile-id>` removes one. It needs the first four lines
+   of the block below.
 
 Then check signing on your Mac. It needs the **Apple Distribution** identity in
 your login keychain, and `pyjwt` and `cryptography` for `python3`. A virtual

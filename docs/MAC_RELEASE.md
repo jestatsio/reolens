@@ -92,7 +92,7 @@ git tag v0.10.0 && git push origin v0.10.0
 
 fires `release.yml`. [`RELEASE.md`](RELEASE.md#3-cut-the-release) lists its
 jobs.
-The job stamps `CURRENT_PROJECT_VERSION` with `${{ github.run_number }}`, and
+Each upload job stamps `CURRENT_PROJECT_VERSION` with `${{ github.run_number }}`, and
 `ReolensMac`'s `CFBundleVersion` is `$(CURRENT_PROJECT_VERSION)`, so each upload
 gets a unique, increasing build number automatically.
 

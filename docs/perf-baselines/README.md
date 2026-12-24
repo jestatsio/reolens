@@ -20,8 +20,8 @@ on subsystem `com.reolens.streaming`, category `TTFF`.
    that includes the **os_signpost** instrument).
 2. Add a custom os_signpost filter: subsystem `com.reolens.streaming`,
    category `TTFF`, name `TTFF`.
-3. Launch a debug build of the app — `swift build` (macOS) or
-   `./Scripts/build-ios.sh debug` (iOS) — and attach Instruments.
+3. Launch a debug build of the app — `swift build` (macOS) or the
+   `ReolensiOS` scheme from Xcode (iOS) — and attach Instruments.
 4. Tap a camera tile cold (after a fresh launch). The signpost
    interval represents the cold TTFF.
 5. Repeat the tap after stopping the player and immediately
