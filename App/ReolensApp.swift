@@ -171,7 +171,7 @@ struct ReolensApp: App {
                 } message: { err in
                     Text(err.message)
                 }
-                .cameraListSaveAlert(isPresented: $store.listSaveFailed)
+                .cameraListSaveAlert(for: store)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 

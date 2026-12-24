@@ -180,7 +180,7 @@ struct ReolensiOSApp: App {
                 } message: { err in
                     Text(err.message)
                 }
-                .cameraListSaveAlert(isPresented: $store.listSaveFailed)
+                .cameraListSaveAlert(for: store)
         }
 
         // 0.5.0 Theme A4 — secondary scene for iPadOS "Open in New

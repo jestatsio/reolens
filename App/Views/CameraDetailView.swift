@@ -131,6 +131,7 @@ struct MultiChannelGridView: View {
         }
         .sheet(item: $richViewerChannel) { channel in
             RichViewerSheet(session: session, channel: channel)
+                .cameraListSaveAlert(for: store)
         }
         // 0.5.1 — All Recordings sheet, reachable from the grid
         // control bar so users with multi-channel hubs can browse

@@ -29,4 +29,29 @@ public extension View {
             Text("Nothing was changed. Try again in a moment.")
         }
     }
+
+    /// The same for changes the store undid. Goes on the window's root and on
+    /// each view that covers it. Only the one on top shows the alert: from
+    /// underneath, it would close a full-screen camera.
+    func cameraListSaveAlert(for store: CameraStore) -> some View {
+        modifier(StoreSaveAlert(store: store))
+    }
+}
+
+private struct StoreSaveAlert: ViewModifier {
+    @Bindable var store: CameraStore
+    @State private var isCovered = false
+    @Environment(\.coversSaveAlert) private var coversTheOneBelow
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.coversSaveAlert, $isCovered)
+            .cameraListSaveAlert(isPresented: isCovered ? .constant(false) : $store.listSaveFailed)
+            .onAppear { coversTheOneBelow?.wrappedValue = true }
+            .onDisappear { coversTheOneBelow?.wrappedValue = false }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var coversSaveAlert: Binding<Bool>?
 }
