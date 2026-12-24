@@ -20,8 +20,8 @@ struct AlertCleanupTests {
         (record("old"), true),
         (record("exactly 30 days", time: now.addingTimeInterval(-30 * 86_400), created: now.addingTimeInterval(-30 * 86_400)), false),
         (record("new", time: now, created: now), false),
-        (record("old event that reached iCloud today", created: now), false),
-        (record("new event with an old server date", time: now), false),
+        (record("old event that reached iCloud 29 days ago", created: now.addingTimeInterval(-29 * 86_400)), false),
+        (record("event of 29 days ago with an old server date", time: now.addingTimeInterval(-29 * 86_400)), false),
         (record("not saved by iCloud yet", created: nil), false),
         (record("no time", time: nil), false),
         (record("no camera", camera: nil), false),
@@ -36,12 +36,12 @@ struct AlertCleanupTests {
 
     /// Runs against a fake iCloud that hands over everything it holds, whatever it is asked for.
     func run(
-        _ pages: [[AlertCleanup.Candidate]], deviceTime: Date = now, cameras: Set<UUID> = [camera], fails: Bool = false
+        _ pages: [[AlertCleanup.Candidate]], cameras: Set<UUID> = [camera], fails: Bool = false
     ) async throws -> [[String]] {
         let deleted = Mutex<[[String]]>([])
         do {
-            try await AlertCleanup.run(cameras: cameras, deviceTime: deviceTime, serverTime: Self.now) { before, page in
-                #expect(before == min(deviceTime, Self.now).addingTimeInterval(-30 * 86_400))
+            try await AlertCleanup.run(cameras: cameras, now: Self.now, isAllowed: { true }) { before, page in
+                #expect(before == Self.now.addingTimeInterval(-30 * 86_400))
                 for held in pages { try await page(held) }
             } delete: { ids in
                 deleted.withLock { $0.append(ids.map(\.recordName)) }
@@ -58,17 +58,6 @@ struct AlertCleanupTests {
         #expect(try await run([held], cameras: []) == [])
     }
 
-    @Test("a Mac whose clock is a year ahead deletes nothing early")
-    func wrongClock() async throws {
-        let recent = Self.now.addingTimeInterval(-86_400)
-        #expect(try await run([[Self.record("yesterday", time: recent, created: recent)]], deviceTime: Self.now.addingTimeInterval(365 * 86_400)) == [])
-    }
-
-    @Test("a Mac whose clock is a year behind deletes nothing until it is set right")
-    func clockBehind() async throws {
-        #expect(try await run([[Self.record("old")]], deviceTime: Self.now.addingTimeInterval(-365 * 86_400)) == [])
-    }
-
     @Test("many records go in batches, and an error stops the run")
     func batches() async throws {
         let held = (0..<450).map { Self.record("\($0)") }
@@ -81,7 +70,7 @@ struct AlertCleanupTests {
     func readsBeforeDeleting() async throws {
         let names = (0..<10).map { "\($0)" }
         let held = Mutex(names)
-        try await AlertCleanup.run(cameras: [Self.camera], deviceTime: Self.now, serverTime: Self.now) { _, page in
+        try await AlertCleanup.run(cameras: [Self.camera], now: Self.now, isAllowed: { true }) { _, page in
             var offset = 0
             while true {
                 let next = held.withLock { Array($0.dropFirst(offset).prefix(3)) }
@@ -95,18 +84,32 @@ struct AlertCleanupTests {
         #expect(held.withLock { $0 } == [])
     }
 
-    @Test("if reading breaks off, nothing is deleted")
+    @Test("if reading breaks off, what was read still goes, and the error stops the run")
     func readingFails() async {
-        let deletions = Mutex(0)
-        await #expect(throws: CKError.self) {
-            try await AlertCleanup.run(cameras: [Self.camera], deviceTime: Self.now, serverTime: Self.now) { _, page in
-                try await page([Self.record("old")])
+        let deleted = Mutex<[String]>([])
+        await #expect(throws: CKError(.networkFailure)) {
+            try await AlertCleanup.run(cameras: [Self.camera], now: Self.now, isAllowed: { true }) { _, page in
+                try await page([Self.record("old"), Self.record("new", time: Self.now, created: Self.now)])
                 throw CKError(.networkFailure)
-            } delete: { _ in
-                deletions.withLock { $0 += 1 }
+            } delete: { ids in
+                deleted.withLock { $0 += ids.map(\.recordName) }
             }
         }
-        #expect(deletions.withLock { $0 } == 0)
+        #expect(deleted.withLock { $0 } == ["old"])
+    }
+
+    @Test("one refused record doesn't stop the run, but a batch refused as a whole does")
+    func refusals() throws {
+        func check(_ codes: [CKError.Code?]) throws {
+            let results = codes.enumerated().map { index, code in
+                (CKRecord.ID(recordName: "\(index)"), code.map { Result<Void, any Error>.failure(CKError($0)) } ?? .success(()))
+            }
+            try AlertCleanup.check(Dictionary(uniqueKeysWithValues: results))
+        }
+        try check([nil, .requestRateLimited])
+        #expect(throws: CKError(.requestRateLimited)) { try check([.requestRateLimited, .requestRateLimited]) }
+        // Already gone, for example because another Mac deleted it.
+        try check([.unknownItem, .unknownItem])
     }
 
     @Test("an alert's own camera and time are read, and without iCloud's date it stays")
@@ -147,61 +150,111 @@ final class AlertCleanupScheduleTests {
         try? FileManager.default.removeItem(atPath: suite + ".plist")
     }
 
-    /// Whether a heartbeat iCloud saved this long after `now` starts a cleanup.
-    func starts(
-        after: TimeInterval = 0, cameras: Set<UUID>? = nil, account: String? = "account",
-        clockAhead: TimeInterval = 0, fails: Bool = false
-    ) async -> Bool {
+    var account: String? = "account"
+
+    /// The "now" that a heartbeat iCloud saved this long after `now` starts a cleanup with, or nil if it starts none.
+    func start(
+        after: TimeInterval = 0, cameras: Set<UUID>? = nil, clockAhead: TimeInterval = 0, fails: Bool = false
+    ) async -> Date? {
         let cameras = cameras ?? self.cameras
         let serverTime = now.addingTimeInterval(after)
-        let deviceTime = serverTime.addingTimeInterval(clockAhead)
-        var started = false
+        var started: Date?
         await AlertCleanup.runIfDue(
-            cameras: cameras, serverTime: serverTime, deviceTime: deviceTime, defaults: defaults, account: account
-        ) {
-            #expect($0 == cameras)
-            #expect($1 == deviceTime)
-            #expect($2 == serverTime)
+            cameras: cameras, serverTime: serverTime, deviceTime: serverTime.addingTimeInterval(clockAhead),
+            defaults: defaults, account: { self.account }
+        ) { handedOver, now, _ in
+            #expect(handedOver == cameras)
             // Before it starts, so a crash halfway doesn't repeat it all day.
             #expect(defaults.object(forKey: "com.reolens.alertCleanup.lastRun") != nil)
-            started = true
+            started = now
             if fails { throw CKError(.networkFailure) }
         }
         return started
     }
 
+    /// Turns off one of the things a cleanup needs, by its settings key or "account".
+    func change(_ what: String) {
+        if what == "account" { account = "another account" } else { defaults.set(false, forKey: what) }
+    }
+
+    @Test("a Mac whose clock is a year ahead or behind deletes nothing early: the earlier clock counts")
+    func wrongClock() async {
+        #expect(await start(clockAhead: 365 * 86_400) == now)
+        #expect(await start(after: 86_400, clockAhead: -365 * 86_400) == now.addingTimeInterval(-364 * 86_400))
+    }
+
     @Test("once a day, also after an error, and whatever this Mac's clock says")
     func onceADay() async {
-        #expect(await starts(clockAhead: 365 * 86_400, fails: true))
-        #expect(await starts(after: 300) == false)
-        #expect(await starts(after: 86_399) == false)
-        #expect(await starts(after: 86_400))
-        #expect(await starts(after: 86_700) == false)
+        #expect(await start(clockAhead: 365 * 86_400, fails: true) != nil)
+        #expect(await start(after: 300) == nil)
+        #expect(await start(after: 86_399) == nil)
+        #expect(await start(after: 86_400) != nil)
+        #expect(await start(after: 86_700) == nil)
     }
 
     @Test("not while the camera list is empty, which doesn't use up the day")
     func noCameras() async {
-        #expect(await starts(cameras: []) == false)
-        #expect(await starts())
+        #expect(await start(cameras: []) == nil)
+        #expect(await start() != nil)
     }
 
     @Test("only on the always-on Mac, and only while it sends alerts", arguments: [
         "com.reolens.runAsHub", "com.reolens.cloudKitRelay.publisherEnabled",
     ])
     func turnedOff(key: String) async {
-        defaults.set(false, forKey: key)
-        #expect(await starts() == false)
+        change(key)
+        #expect(await start() == nil)
         defaults.set(true, forKey: key)
-        #expect(await starts())
+        #expect(await start() != nil)
     }
 
-    @Test("only in the iCloud account this Mac has been sending alerts to")
+    @Test("only in the iCloud account this Mac sends alerts to")
     func otherAccount() async {
-        #expect(await starts(account: "another account") == false)
-        #expect(await starts(account: nil) == false)
+        for other in ["another account", nil] {
+            account = other
+            #expect(await start() == nil)
+        }
+        account = "account"
         CloudKitAccountIdentityGuard.reset(defaults: defaults)
-        #expect(await starts() == false)
+        #expect(await start() == nil)
         CloudKitAccountIdentityGuard.enroll(hash: "account", defaults: defaults)
-        #expect(await starts())
+        #expect(await start() != nil)
+    }
+
+    @Test("it asks again before every batch, so what is left stays when something changes halfway", arguments: [
+        "com.reolens.runAsHub", "com.reolens.cloudKitRelay.publisherEnabled", "account",
+    ])
+    func changesHalfway(what: String) async {
+        let batches = Mutex(0), camera = cameras.first!
+        await AlertCleanup.runIfDue(
+            cameras: cameras, serverTime: now, deviceTime: now, defaults: defaults, account: { self.account }
+        ) { cameras, now, isAllowed in
+            try await AlertCleanup.run(cameras: cameras, now: now, isAllowed: isAllowed) { _, page in
+                try await page((0..<450).map { AlertCleanupTests.record("\($0)", camera: camera) })
+            } delete: { _ in
+                batches.withLock { $0 += 1 }
+                await self.change(what)
+            }
+        }
+        #expect(batches.withLock { $0 } == 1)
+    }
+
+    @Test("after a heartbeat, with iCloud's date of it, and not at all if iCloud didn't save it")
+    func afterHeartbeat() async {
+        var calls: [Date] = [], written = false
+        for saved in [now, nil] {
+            await HubHeartbeatWriter.beat {
+                written = true
+                return saved
+            } cameras: {
+                // The list as it is once iCloud has answered.
+                #expect(written)
+                return self.cameras
+            } clean: {
+                #expect($0 == self.cameras)
+                calls.append($1)
+            }
+        }
+        #expect(calls == [now])
     }
 }

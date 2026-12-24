@@ -60,10 +60,18 @@ public final class HubHeartbeatWriter {
     /// a Hub that just woke refreshes its timestamp promptly.
     public func beatNow() {
         let status = makeStatus(publisherEnabled: MotionEventRelaySettings.publisherEnabled)
-        Task {
-            guard let serverTime = await publisher.write(status) else { return }
-            await AlertCleanup.runIfDue(cameras: cameras(), serverTime: serverTime)
-        }
+        Task { await Self.beat(write: { await publisher.write(status) }, cameras: cameras) }
+    }
+
+    /// One heartbeat, and then the cleanup of old alerts. That needs iCloud's own
+    /// date, so without one, because the heartbeat wasn't saved, nothing is deleted.
+    static func beat(
+        write: () async -> Date?,
+        cameras: () -> Set<UUID>,
+        clean: (Set<UUID>, _ serverTime: Date) async -> Void = { await AlertCleanup.runIfDue(cameras: $0, serverTime: $1) }
+    ) async {
+        guard let serverTime = await write() else { return }
+        await clean(cameras(), serverTime)
     }
 
     private func makeStatus(publisherEnabled: Bool) -> HubStatus {
