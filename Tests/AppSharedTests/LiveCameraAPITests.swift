@@ -216,6 +216,8 @@ struct LiveCameraAPIHelperTests {
         final class Unreadable: CameraListPersistence.Backend {
             func read() throws -> Data? { throw CocoaError(.fileReadNoPermission) }
             func write(_ data: Data) {}
+            func conflict() -> CameraListPersistence.Conflict? { nil }
+            func inOneStep(_ body: () throws -> Void) throws { try body() }
         }
         let throwaway = ThrowawayDefaults("api")
         defer { withExtendedLifetime(throwaway) {} }
