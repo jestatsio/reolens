@@ -172,7 +172,7 @@ enum TVLiveStatus: Hashable {
         sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         _ restart: () -> Void
     ) async {
-        guard self == .failed, inFront, (try? await sleep(.seconds(10))) != nil else { return }
+        guard self == .failed, inFront, (try? await sleep(.seconds(10))) != nil, !Task.isCancelled else { return }
         restart()
     }
 }

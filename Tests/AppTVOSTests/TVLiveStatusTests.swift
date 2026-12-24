@@ -43,11 +43,14 @@ struct TVLiveStatusTests {
         #expect(restarts == times)
     }
 
-    @Test("Closing the screen during the wait starts nothing")
-    func closedDuringTheWait() async {
-        await TVLiveStatus.failed.startOver(inFront: true, sleep: { _ in throw CancellationError() }) {
-            Issue.record("started over")
-        }
+    @Test("Closing the screen during the wait, or just after it, starts nothing", arguments: [true, false])
+    func closedDuringTheWait(sleepThrows: Bool) async {
+        await Task {
+            await TVLiveStatus.failed.startOver(inFront: true, sleep: { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                if sleepThrows { throw CancellationError() }
+            }, { Issue.record("started over") })
+        }.value
     }
 
     @Test("Without a player, only the details that were refused stay refused", arguments: [
