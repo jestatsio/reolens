@@ -26,7 +26,14 @@ actor FakeReader: PictureReader {
         tags.append(tag)
         running += 1
         mostAtOnce = max(mostAtOnce, running)
-        if !isOpen { await withCheckedContinuation { held.append($0) } }
+        if !isOpen {
+            // An engine that waits for this call would hang the test run. Answering late makes the test fail instead.
+            Task {
+                try? await Task.sleep(for: .seconds(30))
+                open()
+            }
+            await withCheckedContinuation { held.append($0) }
+        }
         running -= 1
         guard let answer else { throw Failed() }
         return answer
@@ -38,17 +45,25 @@ actor FakeReader: PictureReader {
         held = []
     }
 
-    func waitUntilCalled() async { while calls == 0 { await Task.yield() } }
+    func waitUntilCalled() async {
+        while calls == 0, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+    }
 }
 
-/// Works until it is canceled. Its streams end when it starts and when it stops.
-struct EndlessReader: PictureReader {
-    let started = AsyncStream<Void>.makeStream(), stopped = AsyncStream<Void>.makeStream()
+/// Gives up when the test's time limit cancels it.
+func waitUntil(_ isTrue: () async -> Bool) async {
+    while await !isTrue(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+}
+
+/// Works until it is canceled, or for 30 seconds, and tells which it was.
+struct SlowReader: PictureReader {
+    let started = AsyncStream<Void>.makeStream(), wasCanceled = AsyncStream<Bool>.makeStream()
 
     func read(_ picture: CGImage, tag: String) async throws -> PictureReading {
         started.continuation.finish()
-        defer { stopped.continuation.finish() }
-        while true { try await Task.sleep(for: .seconds(3600)) }
+        try? await Task.sleep(for: .seconds(30))
+        wasCanceled.continuation.yield(Task.isCancelled)
+        throw CancellationError()
     }
 }
 
@@ -112,7 +127,7 @@ struct EventDescriberTests {
             await reader.waitUntilCalled()
             for (count, detection) in [(1, DetectionType.vehicle), (2, .pet), (3, .visitor)] {
                 group.addTask { _ = await describer.sentence(for: onePixel, detection: detection) }
-                while await describer.waiting.count < count { await Task.yield() }
+                await waitUntil { await describer.waiting.count == count }
             }
             await reader.open()
         }
@@ -126,7 +141,7 @@ struct EventDescriberTests {
         async let first = describer.sentence(for: onePixel, detection: .person)
         await reader.waitUntilCalled()
         async let second = describer.sentence(for: onePixel, detection: .person)
-        while await describer.waiting.isEmpty { await Task.yield() }
+        await waitUntil { await !describer.waiting.isEmpty }
         isOn.withLock { $0 = false }
         await reader.open()
         #expect(await [first, second] == [nil, nil])
@@ -145,16 +160,16 @@ struct EventDescriberTests {
 
     @Test("giving up, at the limit or when canceled, also cancels the model call")
     func cancelsTheCall() async {
-        let slow = EndlessReader()
+        let slow = SlowReader()
         #expect(await EventDescriber(reader: slow, isOn: { true }, callLimit: .zero).sentence(for: onePixel, detection: .person) == nil)
-        for await _ in slow.stopped.stream {}
+        #expect(await slow.wasCanceled.stream.first { _ in true } == true)
 
-        let unwanted = EndlessReader()
+        let unwanted = SlowReader()
         let work = Task { await EventDescriber(reader: unwanted, isOn: { true }).sentence(for: onePixel, detection: .person) }
         for await _ in unwanted.started.stream {}
         work.cancel()
         #expect(await work.value == nil)
-        for await _ in unwanted.stopped.stream {}
+        #expect(await unwanted.wasCanceled.stream.first { _ in true } == true)
     }
 
     @Test("a canceled call that never ends doesn't hold up the next picture")
@@ -164,11 +179,12 @@ struct EventDescriberTests {
         let stuck = Task { await describer.sentence(for: onePixel, detection: .person) }
         await reader.waitUntilCalled()
         async let next = describer.sentence(for: onePixel, detection: .person)
-        while await describer.waiting.isEmpty { await Task.yield() }
+        await waitUntil { await !describer.waiting.isEmpty }
         stuck.cancel()
-        while await reader.calls < 2 { await Task.yield() }   // the first call is still held
+        await waitUntil { await reader.calls == 2 }
         await reader.open()
         #expect(await next == "Person standing by a door")
+        #expect(await reader.mostAtOnce == 2)   // the first call was still held
     }
 
     @Test("a picture canceled while it waits leaves the line, and the others keep their turn")
@@ -178,11 +194,11 @@ struct EventDescriberTests {
         async let first = describer.sentence(for: onePixel, detection: .person)
         await reader.waitUntilCalled()
         let waiting = Task { await describer.sentence(for: onePixel, detection: .pet) }
-        while await describer.waiting.isEmpty { await Task.yield() }
+        await waitUntil { await !describer.waiting.isEmpty }
         waiting.cancel()
         #expect(await waiting.value == nil)
         async let last = describer.sentence(for: onePixel, detection: .visitor)
-        while await describer.waiting.isEmpty { await Task.yield() }
+        await waitUntil { await !describer.waiting.isEmpty }
         await reader.open()
         #expect(await [first, last] == ["Person standing by a door", "Person standing by a door"])
         #expect(await reader.tags == ["person", "person"])
