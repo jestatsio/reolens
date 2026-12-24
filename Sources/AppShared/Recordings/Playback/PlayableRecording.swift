@@ -148,6 +148,14 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// How many seconds into the file of `quality` this recording starts. The
+    /// camera cuts its two streams at different moments, so the low-quality file
+    /// can begin earlier or later. Negative when it begins later.
+    func start(in quality: RecordingQuality) -> TimeInterval {
+        guard let startDate, let fileStart = variant(for: quality)?.file?.startDate else { return 0 }
+        return startDate.timeIntervalSince(fileStart)
+    }
+
     /// Qualities the user can toggle between in the player. Order is
     /// stable (low, high) so the UI can render a segmented control
     /// consistently.

@@ -23,7 +23,6 @@ public struct MotionScheduleView: View {
         self.channel = channel
     }
 
-    @Environment(\.dismiss) private var dismiss
     @State private var workingMain: WeeklySchedule = WeeklySchedule()
     @State private var originalMain: WeeklySchedule = WeeklySchedule()
     @State private var workingTagOverrides: [String: WeeklySchedule] = [:]
@@ -49,22 +48,20 @@ public struct MotionScheduleView: View {
             case .ready, .unsupported:
                 editor
 
+            case .unavailable:
+                ContentUnavailableView(
+                    "No Motion Schedule", systemImage: "calendar.badge.exclamationmark",
+                    description: Text("This camera doesn't share its motion schedule. You may be able to change it in the Reolink app.")
+                )
+
             case .error(let msg):
                 ContentUnavailableView {
                     Label("Couldn't read motion schedule", systemImage: "exclamationmark.triangle")
                 } description: {
-                    VStack(spacing: 8) {
-                        Text(msg).font(.caption).textSelection(.enabled)
-                        Text("This usually means the camera or hub didn't answer the request. Try again, or check the camera is reachable on the live tab.")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
+                    Text(msg).textSelection(.enabled)
                 } actions: {
-                    HStack(spacing: 12) {
-                        Button("Retry") { Task { await load() } }
-                            .buttonStyle(.borderedProminent)
-                        Button("Go back") { dismiss() }
-                    }
+                    Button("Try Again") { Task { await load() } }
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -97,14 +94,14 @@ public struct MotionScheduleView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("When can motion / AI events on this camera fire alarms? Tap or drag cells to toggle.")
+            Text("When can motion / AI events on this camera fire alarms? \(Pointer.tap) or drag squares to turn hours on or off.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             WeeklyScheduleEditor(
                 schedule: $workingMain,
                 readOnlyReason: loadPhase == .unsupported
-                    ? "Motion-detection schedules aren't supported on this camera's firmware. Showing the current schedule for reference."
+                    ? "This camera doesn't let other apps change its motion schedule."
                     : nil
             )
 
@@ -242,7 +239,7 @@ public struct MotionScheduleView: View {
                     .schedule(.loadFailed(reason: "bitmap shape unparseable")),
                     context: "motionSchedule.load"
                 )
-                degradeToUnsupported()
+                showUnavailable()
                 return
             }
             originalMain = parsed
@@ -261,7 +258,10 @@ public struct MotionScheduleView: View {
 
             loadPhase = .ready
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
-            degradeToUnsupported()
+            showUnavailable()
+        } catch ReolinkClientError.emptyResponse {
+            // An answer without a schedule in it.
+            showUnavailable()
         } catch is DecodingError {
             // 0.6.1 — Firmware returned a payload that doesn't fit
             // either of the two documented `MdAlarm` shapes
@@ -275,7 +275,7 @@ public struct MotionScheduleView: View {
                 .schedule(.loadFailed(reason: "undocumented MdAlarm wire shape")),
                 context: "motionSchedule.load"
             )
-            degradeToUnsupported()
+            showUnavailable()
         } catch {
             let codes = ConnectErrorDetail.codes(for: error)
             log.error("GetMdAlarm failed: \(codes, privacy: .public)")
@@ -287,15 +287,15 @@ public struct MotionScheduleView: View {
         }
     }
 
-    /// Reset state to an empty schedule and flag the view read-only.
+    /// No schedule to show.
     /// Used for both the explicit Reolink `-9 notSupport` path and
     /// the 0.6.1 firmware-shape-mismatch fallback.
-    private func degradeToUnsupported() {
+    private func showUnavailable() {
         originalMain = WeeklySchedule()
         workingMain = originalMain
         originalTagOverrides = [:]
         workingTagOverrides = [:]
-        loadPhase = .unsupported
+        loadPhase = .unavailable
     }
 
     private func apply() async {

@@ -47,6 +47,11 @@ struct LivePlaceholderView: View {
         .sheet(item: $passwordEntryEntry) { entry in
             EnterPasswordSheet(entry: entry)
         }
+        .overlay {
+            if !store.cameras.isEmpty, store.orderedCameras(matching: searchText).isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            }
+        }
         .searchable(text: $searchText, placement: .automatic, prompt: "Search cameras")
     }
 
@@ -62,12 +67,10 @@ struct LivePlaceholderView: View {
         // when most are empty. Empty slots have no name and no
         // typeInfo — filter so we don't show useless "Channel N"
         // rows in the Live tab.
-        let channels = (session?.channels ?? []).filter { ch in
-            (ch.name?.isEmpty == false) || (ch.typeInfo?.isEmpty == false)
-        }
+        let channels = session?.liveChannels ?? []
         if channels.count > 1 {
             DisclosureGroup(isExpanded: bindingForExpansion(deviceID: entry.id)) {
-                ForEach(channels, id: \.channel) { ch in
+                ForEach(store.channels(of: entry.id, matching: searchText), id: \.channel) { ch in
                     NavigationLink(value: CameraChannelTarget(deviceID: entry.id, channel: ch.channel)) {
                         Label(
                             ch.name ?? "Channel \(ch.channel + 1)",
@@ -122,8 +125,9 @@ struct LivePlaceholderView: View {
     /// across devices through `HubExpansionStore` (iCloud KV).
     private func bindingForExpansion(deviceID: UUID) -> Binding<Bool> {
         Binding(
-            get: { store.hubExpansion.isExpanded(deviceID: deviceID) },
-            set: { store.hubExpansion.setExpanded($0, for: deviceID) }
+            // A collapsed hub would hide the camera that was found.
+            get: { !searchText.isEmpty || store.hubExpansion.isExpanded(deviceID: deviceID) },
+            set: { if searchText.isEmpty { store.hubExpansion.setExpanded($0, for: deviceID) } }
         )
     }
 }
@@ -227,6 +231,11 @@ struct DevicesPlaceholderView: View {
         }
         .sheet(item: $passwordEntryEntry) { entry in
             EnterPasswordSheet(entry: entry)
+        }
+        .overlay {
+            if !store.cameras.isEmpty, store.orderedCameras(matching: searchText).isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            }
         }
         .searchable(text: $searchText, placement: .automatic, prompt: "Search cameras")
     }

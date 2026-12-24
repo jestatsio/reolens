@@ -142,4 +142,15 @@ struct NotificationHistoryTests {
         let items = await history.snapshot()
         #expect(items.isEmpty)
     }
+
+    @Test("a log that can't be read isn't taken for an empty one, until it is cleared")
+    func unreadable() async throws {
+        let url = Self.makeFreshURL()
+        #expect(await NotificationHistory(storeURL: url).isUnreadable() == false)
+        try Data("no log".utf8).write(to: url)
+        let history = NotificationHistory(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
+        #expect(await history.isUnreadable())
+        await history.clear()
+        #expect(await history.isUnreadable() == false)
+    }
 }

@@ -14,6 +14,7 @@ public struct NotificationLogView: View {
     @State private var sourceFilter: NotificationRecord.Source? = nil
     @State private var showingClearConfirm: Bool = false
     @State private var loading: Bool = true
+    @State private var isUnreadable = false
 
     public init() {}
 
@@ -21,6 +22,15 @@ public struct NotificationLogView: View {
         Group {
             if loading {
                 ProgressView()
+            } else if isUnreadable {
+                ContentUnavailableView {
+                    Label("Couldn't Read the History", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("New notifications aren't added until it can be read. Try again, or clear it to start over.")
+                } actions: {
+                    Button("Try Again") { Task { await reload() } }
+                    Button("Clear History…", role: .destructive) { showingClearConfirm = true }
+                }
             } else if filteredRecords.isEmpty {
                 emptyState
             } else {
@@ -156,6 +166,7 @@ public struct NotificationLogView: View {
         loading = true
         defer { loading = false }
         records = await NotificationHistory.shared.snapshot()
+        isUnreadable = await NotificationHistory.shared.isUnreadable()
     }
 
     private var filteredRecords: [NotificationRecord] {

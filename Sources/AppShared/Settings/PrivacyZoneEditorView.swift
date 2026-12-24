@@ -48,7 +48,9 @@ public struct PrivacyZoneEditorView: View {
             .contentShape(.rect)
             .gesture(drawGesture(proxy: proxy))
         }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        // The shape of the whole picture. Cut to another shape, a zone would
+        // cover a different part of it than the one it was drawn on.
+        .aspectRatio(backgroundImage?.aspectRatio ?? 16.0 / 9.0, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
@@ -184,6 +186,7 @@ public struct PrivacyZoneBackgroundImage: Sendable {
     public let nsImage: NSImage
     public init(nsImage: NSImage) { self.nsImage = nsImage }
     public var swiftUIImage: Image { Image(nsImage: nsImage) }
+    var aspectRatio: CGFloat? { nsImage.size.height > 0 ? nsImage.size.width / nsImage.size.height : nil }
 }
 #elseif canImport(UIKit)
 import UIKit
@@ -191,5 +194,6 @@ public struct PrivacyZoneBackgroundImage: Sendable {
     public let uiImage: UIImage
     public init(uiImage: UIImage) { self.uiImage = uiImage }
     public var swiftUIImage: Image { Image(uiImage: uiImage) }
+    var aspectRatio: CGFloat? { uiImage.size.height > 0 ? uiImage.size.width / uiImage.size.height : nil }
 }
 #endif

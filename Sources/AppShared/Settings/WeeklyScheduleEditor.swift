@@ -106,7 +106,7 @@ public struct WeeklyScheduleEditor: View {
             .accessibilityLabel("\(Self.weekdayLabel(day)) \(String(format: "%02d:00", hour))")
             .accessibilityValue(isOn ? "On" : "Off")
             .accessibilityHint(readOnlyReason == nil
-                               ? "Double-tap to toggle."
+                               ? "Turns this hour on or off."
                                : "Read-only on this firmware.")
             .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     }
@@ -172,7 +172,10 @@ public struct WeeklyScheduleEditor: View {
 public enum SchedulePhase: Equatable, Sendable {
     case loading
     case ready
+    /// The schedule is known, but the camera refused a change to it.
     case unsupported
+    /// The camera doesn't tell its schedule.
+    case unavailable
     case error(String)
 }
 

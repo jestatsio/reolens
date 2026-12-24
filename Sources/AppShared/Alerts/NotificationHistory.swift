@@ -146,6 +146,9 @@ public actor NotificationHistory {
         return cache
     }
 
+    /// Whether there is a saved log that can't be read. `snapshot()` is empty then.
+    public func isUnreadable() -> Bool { !ensureLoaded() }
+
     /// Snapshot filtered + sorted for the UI. Reverse-chronological by
     /// timestamp (newest first), with optional camera / tag / status
     /// filters applied before paging.

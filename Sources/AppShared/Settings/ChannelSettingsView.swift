@@ -37,6 +37,12 @@ public struct ChannelSettingsView: View {
     /// it's battery-powered, mirroring `CameraPreviewImage.refresh`).
     @State private var privacyBackground: PrivacyZoneBackgroundImage?
     @State private var isLoadingPrivacyBackground = false
+    @State private var openSchedule: Schedule?
+
+    private enum Schedule: String, Identifiable {
+        case recording = "Recording Schedule", motion = "Motion Schedule"
+        var id: Self { self }
+    }
 
     public init(session: CameraSession, channel: ChannelStatus) {
         self.session = session
@@ -74,7 +80,7 @@ public struct ChannelSettingsView: View {
             }
             Section("Channel") {
                 LabeledContent("Name", value: channel.name ?? "—")
-                LabeledContent("Type", value: channel.typeInfo ?? "—")
+                if let type = channel.typeInfo, !type.isEmpty { LabeledContent("Type", value: type) }
                 LabeledContent("Status", value: channel.isOnline ? (channel.isAsleep ? "Sleeping" : "Online") : "Offline")
                 LabeledContent("Battery powered", value: session.isBatteryPowered(channel: channel.channel) ? "Yes" : "No")
                 if store.developerMode {
@@ -102,7 +108,7 @@ public struct ChannelSettingsView: View {
                 }
             }
             Section("Motion privacy zones") {
-                Text("Drag on the preview to mask regions from motion detection. Drag a zone to move it; tap the × to remove. Up to \(PrivacyZoneEditorModel.maxZones) zones per camera.")
+                Text("Drag on the preview to mask regions from motion detection. Drag a zone to move it; choose × to remove it. Up to \(PrivacyZoneEditorModel.maxZones) zones per camera.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 ZStack(alignment: .topTrailing) {
@@ -156,23 +162,13 @@ public struct ChannelSettingsView: View {
                 }
             }
             Section("Recording schedule") {
-                NavigationLink {
-                    RecordingScheduleView(session: session, channel: channel)
-                        .navigationTitle("Recording schedule")
-                } label: {
-                    Label("Edit weekly recording schedule", systemImage: "calendar")
-                }
+                Button("Edit weekly recording schedule…", systemImage: "calendar") { openSchedule = .recording }
                 Text("Set the hours when this camera writes recordings to the hub or SD card. Some firmware (battery-powered cameras paired through a Home Hub, older NVRs) reports the schedule as read-only — the editor reflects that.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             Section("Motion-detection schedule") {
-                NavigationLink {
-                    MotionScheduleView(session: session, channel: channel)
-                        .navigationTitle("Motion schedule")
-                } label: {
-                    Label("Edit weekly motion schedule", systemImage: "bell.badge")
-                }
+                Button("Edit weekly motion schedule…", systemImage: "bell.badge") { openSchedule = .motion }
                 Text("Set the hours when motion and AI events on this camera fire alarms. Per-tag overrides let you quiet a specific tag (e.g. ignore vehicles overnight while still alerting on people).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -229,21 +225,46 @@ public struct ChannelSettingsView: View {
             await loadPrivacyZonesFromCamera()       // camera truth (if supported)
             _ = await backgroundLoad.value
         }
+        // Sheets, because this screen isn't always in a navigation stack. On the
+        // Mac a pushed page had no way back.
+        .sheet(item: $openSchedule) { schedule in
+            NavigationStack {
+                ScrollView {
+                    switch schedule {
+                    case .recording: RecordingScheduleView(session: session, channel: channel)
+                    case .motion: MotionScheduleView(session: session, channel: channel)
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .navigationTitle(schedule.rawValue)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { openSchedule = nil } }
+                }
+            }
+            #if os(macOS)
+            .frame(width: 560, height: 560)
+            #endif
+        }
     }
 
-    /// 0.5.1 — Provide the privacy-zone editor with a real backdrop
-    /// to draw on top of. Fast path reads from the
-    /// `CameraPreviewService` JPEG cache (populated by the live
-    /// player, the periodic prefetcher, or a previous render of
-    /// `CameraPreviewImage`). Slow path falls back to a fresh
-    /// `cmd=Snap` fetch, waking battery cameras first so the JPEG
-    /// endpoint actually has a live camera to respond from.
+    /// The saved picture, for the privacy-zone editor. Nil when the user turned
+    /// this camera's video: the saved picture may be turned too, and a zone drawn
+    /// on it would cover another part of what the camera sees.
+    private var savedBackground: PrivacyZoneBackgroundImage? {
+        guard StreamKind.allCases.allSatisfy({
+            store.rotation(for: session.entry.id, channel: channel.channel, stream: $0) == 0
+        }) else { return nil }
+        return CameraPreviewService.shared.cachedData(cameraID: session.entry.id, channel: channel.channel)
+            .flatMap(Self.makeBackground)
+    }
+
+    /// The picture that zones are drawn on. A new one from the camera itself,
+    /// because only that is sure to be as the camera sees it. Waking a battery
+    /// camera costs battery, so for those the saved one comes first.
     private func loadPrivacyBackground() async {
-        if let cached = CameraPreviewService.shared.cachedData(
-            cameraID: session.entry.id,
-            channel: channel.channel
-        ), let image = Self.makeBackground(from: cached) {
-            privacyBackground = image
+        if session.isBatteryPoweredOrAsleep(channel: channel.channel), let savedBackground {
+            privacyBackground = savedBackground
             return
         }
         isLoadingPrivacyBackground = true
@@ -266,14 +287,13 @@ public struct ChannelSettingsView: View {
                 )
             }
         }
-        guard let url = await session.snapshotURL(channel: channel.channel) else { return }
-        let bytes = await CameraPreviewService.shared.refresh(
-            snapshotURL: url,
-            cameraID: session.entry.id,
-            channel: channel.channel
-        )
-        guard let bytes, let image = Self.makeBackground(from: bytes) else { return }
-        privacyBackground = image
+        var bytes: Data?
+        if let url = await session.snapshotURL(channel: channel.channel) {
+            bytes = await CameraPreviewService.shared.refresh(
+                snapshotURL: url, cameraID: session.entry.id, channel: channel.channel
+            )
+        }
+        privacyBackground = bytes.flatMap(Self.makeBackground) ?? savedBackground
     }
 
     /// Decode raw JPEG bytes into the cross-platform

@@ -53,7 +53,7 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
     /// Per-(channel, stream) rotation in degrees (90 / 180 / 270). Defaults
     /// to 0 when unset. Stored per stream because dual-lens Reolink cameras
     /// can encode the main and sub stream in different native orientations
-    /// (e.g. sub rotated 90° CCW, main rotated 90° CW) — a single shared
+    /// (sub rotated 90° CCW, main rotated 90° CW, see `uprightTurn`) — a single shared
     /// rotation would only correct one of them. Key format: `"{channel}:{stream}"`,
     /// e.g. `"0:main"`, `"0:sub"`.
     public var channelStreamRotations: [String: Int] = [:]
@@ -404,16 +404,34 @@ public final class CameraStore {
 
     /// Filter the ordered camera list by a free-text search query. Empty
     /// query returns the full ordered list (same as `orderedCameras()`).
-    /// Matches on display name OR host (case-insensitive, diacritic-
-    /// insensitive). Useful when a user has many devices and wants to
-    /// jump to one without scrolling.
+    /// Matches the device's name or address, or the name of one of a hub's
+    /// cameras, ignoring case and accents.
     public func orderedCameras(matching query: String) -> [CameraEntry] {
         let ordered = orderedCameras()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ordered }
         return ordered.filter { entry in
-            entry.displayName.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-                || entry.host.range(of: trimmed, options: [.caseInsensitive]) != nil
+            entry.displayName.matches(search: trimmed) || entry.host.matches(search: trimmed)
+                || (sessions[entry.id]?.liveChannels ?? []).contains { $0.title.matches(search: trimmed) }
+        }
+    }
+
+    /// The cameras to show under a hub found by `orderedCameras(matching:)`.
+    /// All of them when only the hub itself matches.
+    public func channels(of deviceID: UUID, matching query: String) -> [ChannelStatus] {
+        let all = sessions[deviceID]?.liveChannels ?? []
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = all.filter { $0.title.matches(search: trimmed) }
+        return found.isEmpty ? all : found
+    }
+
+    /// Every camera in the order of the sidebar, those on a hub one by one.
+    public var allCameras: [SidebarSelection] {
+        orderedCameras().flatMap { entry in
+            let channels = sessions[entry.id]?.liveChannels ?? []
+            return channels.count > 1
+                ? channels.map { .channel(deviceID: entry.id, channel: $0.channel) }
+                : [.device(entry.id)]
         }
     }
 
@@ -1084,5 +1102,11 @@ public final class CameraStore {
             selection = stored.first.map { .device($0.id) }
         }
         show(stored)
+    }
+}
+
+private extension String {
+    func matches(search: String) -> Bool {
+        range(of: search, options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }
 }

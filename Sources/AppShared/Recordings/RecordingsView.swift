@@ -195,7 +195,7 @@ public struct RecordingsView: View {
                 ContentUnavailableView(
                     "No matching recordings",
                     systemImage: "line.3.horizontal.decrease.circle",
-                    description: Text("No recordings match the selected AI filter. Tap chips above to remove filters.")
+                    description: Text("No recordings match the selected AI filter. Turn off a filter above to see more.")
                 )
             }
         } else {
@@ -326,7 +326,7 @@ public struct RecordingsView: View {
                 id: "\(channel.channel):\(file.name)",
                 displayName: file.name,
                 cameraID: session.entry.id,
-                cameraName: session.entry.displayName,
+                cameraName: channel.title,
                 channel: channel.channel,
                 startDate: file.startDate,
                 endDate: file.endDate,
@@ -402,7 +402,7 @@ public struct RecordingsView: View {
                     showingBookmarks = false
                     nowPlaying = PlayableRecording(
                         bookmark: bookmark,
-                        cameraName: session.entry.displayName,
+                        cameraName: channel.title,
                         url: BookmarkAutoDownloader.localFileURL(for: bookmark)
                     )
                 case .goneFromCamera: bookmarksStatus = Self.goneFromCamera
@@ -597,8 +597,9 @@ private struct RecordingRow: View {
     private var metaLabel: String {
         var parts: [String] = []
         if let type = file.type { parts.append(type.capitalized) }
-        if let width = file.width, let height = file.height { parts.append("\(width)×\(height)") }
-        if let rate = file.frameRate { parts.append("\(rate) fps") }
+        // Hubs send zeros.
+        if let width = file.width, let height = file.height, width > 0, height > 0 { parts.append("\(width)×\(height)") }
+        if let rate = file.frameRate, rate > 0 { parts.append("\(rate) fps") }
         return parts.joined(separator: " · ")
     }
 
