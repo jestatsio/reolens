@@ -196,7 +196,7 @@ struct LiveVideoPlayerTests {
         "A camera that doesn't come back gets five tries",
         .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture"),
         arguments: [
-            ("OPTIONS", 5, ["1"], noAnswerText),
+            ("OPTIONS", 5, ["1"], "The camera didn't answer. It may be off, or RTSP may be off in its port settings."),
             ("PLAY", 6, ["1", "2"], "The connection to the camera broke off.")
         ]
     )
