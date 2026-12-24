@@ -17,7 +17,16 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-let SIZE: CGFloat = 1024
+// With four arguments it draws one piece at any size, for the Apple TV and
+// Watch icons (see build-tv-watch-icons.sh):
+//
+//     swift Scripts/make-icon.swift <width> <height> <back|lens|flat> <output.png>
+
+let args = CommandLine.arguments
+let piece = args.count == 5 ? args[3] : "master"
+let WIDTH = args.count == 5 ? CGFloat(Double(args[1])!) : 1024
+let HEIGHT = args.count == 5 ? CGFloat(Double(args[2])!) : 1024
+let SIZE = min(WIDTH, HEIGHT)
 
 // MARK: - Output path (Resources/icon-master.png at repo root)
 
@@ -26,7 +35,9 @@ let scriptDir = scriptURL.deletingLastPathComponent()
 let repoRoot = scriptDir.deletingLastPathComponent()
 let outputDir = repoRoot.appendingPathComponent("Resources", isDirectory: true)
 try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
-let outputURL = outputDir.appendingPathComponent("icon-master.png")
+let outputURL = args.count == 5
+    ? URL(fileURLWithPath: args[4])
+    : outputDir.appendingPathComponent("icon-master.png")
 
 // MARK: - Drawing helpers
 
@@ -39,12 +50,15 @@ func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColo
 func makeContext() -> CGContext {
     guard let ctx = CGContext(
         data: nil,
-        width: Int(SIZE),
-        height: Int(SIZE),
+        width: Int(WIDTH),
+        height: Int(HEIGHT),
         bitsPerComponent: 8,
-        bytesPerRow: Int(SIZE) * 4,
+        bytesPerRow: Int(WIDTH) * 4,
         space: space,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        // The opaque pieces carry no alpha channel.
+        bitmapInfo: (piece == "back" || piece == "flat"
+            ? CGImageAlphaInfo.noneSkipLast
+            : CGImageAlphaInfo.premultipliedLast).rawValue
     ) else {
         FileHandle.standardError.write(Data("failed to allocate bitmap context\n".utf8))
         exit(1)
@@ -56,77 +70,82 @@ let ctx = makeContext()
 
 // Transparent backdrop — the squircle handles its own shape.
 ctx.setFillColor(color(0, 0, 0, 0))
-ctx.fill(CGRect(x: 0, y: 0, width: SIZE, height: SIZE))
+ctx.fill(CGRect(x: 0, y: 0, width: WIDTH, height: HEIGHT))
 
 // MARK: - Background squircle (gradient-filled)
 
-let inset = SIZE * 0.045
-let bgRect = CGRect(x: inset, y: inset, width: SIZE - 2 * inset, height: SIZE - 2 * inset)
-let bgRadius = SIZE * 0.225  // matches macOS Big Sur+ squircle curvature
+if piece != "lens" {
+    // Apple TV and Watch cut the corners themselves.
+    let inset = piece == "master" ? SIZE * 0.045 : 0
+    let bgRect = CGRect(x: inset, y: inset, width: WIDTH - 2 * inset, height: HEIGHT - 2 * inset)
+    let bgRadius = piece == "master" ? SIZE * 0.225 : 0  // matches macOS Big Sur+ squircle curvature
 
-ctx.saveGState()
-let bgPath = CGPath(roundedRect: bgRect, cornerWidth: bgRadius, cornerHeight: bgRadius, transform: nil)
-ctx.addPath(bgPath)
-ctx.clip()
+    ctx.saveGState()
+    let bgPath = CGPath(roundedRect: bgRect, cornerWidth: bgRadius, cornerHeight: bgRadius, transform: nil)
+    ctx.addPath(bgPath)
+    ctx.clip()
 
-let topColor = color(0.16, 0.34, 0.55)   // slate blue
-let bottomColor = color(0.07, 0.13, 0.24) // deep indigo
-let gradient = CGGradient(
-    colorsSpace: space,
-    colors: [topColor, bottomColor] as CFArray,
-    locations: [0.0, 1.0]
-)!
-ctx.drawLinearGradient(
-    gradient,
-    start: CGPoint(x: SIZE / 2, y: SIZE - inset),
-    end:   CGPoint(x: SIZE / 2, y: inset),
-    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-)
-ctx.restoreGState()
+    let topColor = color(0.16, 0.34, 0.55)   // slate blue
+    let bottomColor = color(0.07, 0.13, 0.24) // deep indigo
+    let gradient = CGGradient(
+        colorsSpace: space,
+        colors: [topColor, bottomColor] as CFArray,
+        locations: [0.0, 1.0]
+    )!
+    ctx.drawLinearGradient(
+        gradient,
+        start: CGPoint(x: WIDTH / 2, y: HEIGHT - inset),
+        end:   CGPoint(x: WIDTH / 2, y: inset),
+        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+    )
+    ctx.restoreGState()
+}
 
 // MARK: - Lens body
 
-let cx = SIZE / 2
-let cy = SIZE / 2
-let outerR = SIZE * 0.30
-let ringW = SIZE * 0.045
+if piece != "back" {
+    let cx = WIDTH / 2
+    let cy = HEIGHT / 2
+    let outerR = SIZE * 0.30
+    let ringW = SIZE * 0.045
 
-ctx.saveGState()
-ctx.setStrokeColor(color(0.95, 0.97, 1.0, 0.95))
-ctx.setLineWidth(ringW)
-ctx.beginPath()
-ctx.addArc(center: CGPoint(x: cx, y: cy), radius: outerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-ctx.strokePath()
-ctx.restoreGState()
+    ctx.saveGState()
+    ctx.setStrokeColor(color(0.95, 0.97, 1.0, 0.95))
+    ctx.setLineWidth(ringW)
+    ctx.beginPath()
+    ctx.addArc(center: CGPoint(x: cx, y: cy), radius: outerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+    ctx.strokePath()
+    ctx.restoreGState()
 
-// Iris (cyan disc)
-let irisR = outerR * 0.62
-ctx.saveGState()
-ctx.setFillColor(color(0.10, 0.65, 0.85))
-ctx.beginPath()
-ctx.addArc(center: CGPoint(x: cx, y: cy), radius: irisR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-ctx.fillPath()
-ctx.restoreGState()
+    // Iris (cyan disc)
+    let irisR = outerR * 0.62
+    ctx.saveGState()
+    ctx.setFillColor(color(0.10, 0.65, 0.85))
+    ctx.beginPath()
+    ctx.addArc(center: CGPoint(x: cx, y: cy), radius: irisR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+    ctx.fillPath()
+    ctx.restoreGState()
 
-// Pupil
-let pupilR = irisR * 0.45
-ctx.saveGState()
-ctx.setFillColor(color(0.05, 0.08, 0.16))
-ctx.beginPath()
-ctx.addArc(center: CGPoint(x: cx, y: cy), radius: pupilR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-ctx.fillPath()
-ctx.restoreGState()
+    // Pupil
+    let pupilR = irisR * 0.45
+    ctx.saveGState()
+    ctx.setFillColor(color(0.05, 0.08, 0.16))
+    ctx.beginPath()
+    ctx.addArc(center: CGPoint(x: cx, y: cy), radius: pupilR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+    ctx.fillPath()
+    ctx.restoreGState()
 
-// Specular highlight
-let hiR = pupilR * 0.42
-let hx = cx - pupilR * 0.35
-let hy = cy + pupilR * 0.35
-ctx.saveGState()
-ctx.setFillColor(color(1.0, 1.0, 1.0, 0.92))
-ctx.beginPath()
-ctx.addArc(center: CGPoint(x: hx, y: hy), radius: hiR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-ctx.fillPath()
-ctx.restoreGState()
+    // Specular highlight
+    let hiR = pupilR * 0.42
+    let hx = cx - pupilR * 0.35
+    let hy = cy + pupilR * 0.35
+    ctx.saveGState()
+    ctx.setFillColor(color(1.0, 1.0, 1.0, 0.92))
+    ctx.beginPath()
+    ctx.addArc(center: CGPoint(x: hx, y: hy), radius: hiR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+    ctx.fillPath()
+    ctx.restoreGState()
+}
 
 // MARK: - Write PNG
 

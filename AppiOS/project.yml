@@ -346,6 +346,9 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: TVOS
+        excludes: [Assets.xcassets]
+      - path: TVOS/Assets.xcassets
+        buildPhase: resources
     info:
       path: TVOS/Info.plist
       properties:
@@ -364,6 +367,7 @@ targets:
           - CloudKit
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.tvOS
         PRODUCT_NAME: Reolens
         MARKETING_VERSION: "0.10.3"
@@ -387,6 +391,9 @@ targets:
     deploymentTarget: "11.0"
     sources:
       - path: Watch
+        excludes: [Assets.xcassets]
+      - path: Watch/Assets.xcassets
+        buildPhase: resources
     info:
       path: Watch/Info.plist
       properties:
@@ -397,6 +404,7 @@ targets:
         WKCompanionAppBundleIdentifier: com.reolens.Reolens
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.watchkitapp
         PRODUCT_NAME: Reolens
         MARKETING_VERSION: "0.10.3"
