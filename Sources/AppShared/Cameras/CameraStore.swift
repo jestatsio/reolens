@@ -345,10 +345,25 @@ public final class CameraStore {
     public var camerasAreMissing: Bool { listIsUnreadable && cameras.isEmpty }
     /// Drives the alert for a change that couldn't be saved and was undone.
     public var listSaveFailed = false
-    /// No list at launch: one that shows up later must not cost the cameras added here.
-    private var startedWithoutList = false
+    /// The list as it was last read or saved, nil until it could be read. A save
+    /// compares with it to tell what changed here from what another device changed.
+    private var saved: [CameraEntry]?
+    private var hasNoList: Bool { saved?.isEmpty ?? true }
     /// `cameras` without a change that isn't saved yet: what a failed one goes back to.
     private var committed: [CameraEntry] = []
+    /// This device found no list and started one, so one that shows up later
+    /// must not cost the cameras added here. Kept across launches, until a list
+    /// joined ours or came back with a change from another device.
+    private var startedList: Bool {
+        get { preferences.defaults.bool(forKey: Self.startedListKey) }
+        set { preferences.defaults.set(newValue, forKey: Self.startedListKey) }
+    }
+    static let startedListKey = "com.reolens.startedCameraList"
+
+    /// Tests replace it: the shared service creates a folder in the user's caches.
+    @ObservationIgnored package var purgePreviews: @Sendable (UUID) async -> Void = {
+        await CameraPreviewService.shared.purge(cameraID: $0)
+    }
 
     public init(
         listPersistence: CameraListPersistence = .shared,
@@ -519,8 +534,7 @@ public final class CameraStore {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let i = cameras.firstIndex(where: { $0.id == id }) else { return }
         cameras[i].displayName = trimmed
-        guard save() else { return }
-        sessions[id]?.entry.displayName = trimmed
+        save()
     }
 
     public func remove(_ id: CameraEntry.ID) {
@@ -530,7 +544,7 @@ public final class CameraStore {
             Task { await session.disconnect() }
         }
         keychainStore.deletePassword(for: id)
-        Task { await CameraPreviewService.shared.purge(cameraID: id) }
+        Task { [purgePreviews] in await purgePreviews(id) }
         if selection?.deviceID == id {
             selection = cameras.first.map { .device($0.id) }
         }
@@ -720,6 +734,14 @@ public final class CameraStore {
             cameras[i].dualLensOverrides.remove(channel)
         }
         save()
+    }
+
+    /// The app saw two lenses in the picture. Like the other `record…` calls,
+    /// it doesn't alarm anybody if that can't be saved.
+    public func recordDualLens(deviceID: UUID, channel: Int) {
+        guard let i = cameras.firstIndex(where: { $0.id == deviceID }) else { return }
+        guard cameras[i].dualLensOverrides.insert(channel).inserted else { return }
+        saveQuietly()
     }
 
     // MARK: - Grid layout
@@ -935,11 +957,8 @@ public final class CameraStore {
     /// stay here because they touch CameraStore's observable surface.
     private func load() {
         do {
-            let stored = try listPersistence.load(adoptingLegacy: true)
-            startedWithoutList = stored == nil
-            show(stored ?? [])
+            show(try listPersistence.load(adoptingLegacy: true) ?? [])
         } catch {
-            startedWithoutList = true
             listIsUnreadable = true
         }
         if selection == nil {
@@ -947,27 +966,50 @@ public final class CameraStore {
         }
     }
 
+    /// Takes over a list that was just read or saved.
     private func show(_ entries: [CameraEntry]) {
         cameras = entries
+        saved = entries
         committed = entries
+        for entry in entries {
+            sessions[entry.id]?.entry.displayName = entry.displayName
+        }
     }
 
     /// Whether `stored` was made without the cameras that were added here.
     /// One that has any of them came from our own list, so what it lacks was removed.
     private func isLateList(_ stored: [CameraEntry]) -> Bool {
-        startedWithoutList && Set(stored.map(\.id)).isDisjoint(with: committed.map(\.id))
+        guard startedList, let saved, !saved.isEmpty else { return false }
+        return Set(stored.map(\.id)).isDisjoint(with: saved.map(\.id))
+    }
+
+    /// `stored` with what changed here since we last read it. If both sides
+    /// changed a camera, ours wins; one that either side removed stays removed.
+    private func merged(into stored: [CameraEntry]) -> [CameraEntry] {
+        let base = isLateList(stored) ? [] : saved ?? []
+        return stored.compactMap { theirs in
+            let old = base.first { $0.id == theirs.id }
+            guard let ours = cameras.first(where: { $0.id == theirs.id }) else { return old == nil ? theirs : nil }
+            return ours == old ? theirs : ours
+        } + cameras.filter { ours in !(stored + base).contains { $0.id == ours.id } }
     }
 
     private func write() throws {
-        var joined = false
-        if startedWithoutList, let stored = try listPersistence.load(adoptingLegacy: true), isLateList(stored) {
-            cameras = stored + cameras.filter { mine in !stored.contains { $0.id == mine.id } }
-            joined = true
+        var wasRead = false
+        // Without `saved` the cameras aren't on screen yet, so "no cameras" would be wrong.
+        defer { listIsUnreadable = !wasRead || saved == nil }
+        var changedElsewhere = false
+        let list = try listPersistence.update(adoptingLegacy: hasNoList) { stored in
+            wasRead = true
+            guard let stored else {
+                startedList = true
+                return cameras
+            }
+            changedElsewhere = saved != nil && stored != saved
+            return merged(into: stored)
         }
-        try listPersistence.save(cameras)
-        committed = cameras
-        listIsUnreadable = false
-        if joined { startedWithoutList = false }
+        show(list)
+        if changedElsewhere { startedList = false }
     }
 
     /// Saves a change the person made. If that fails, undoes and reports it.
@@ -991,7 +1033,7 @@ public final class CameraStore {
     }
 
     /// Pull the latest JSON from storage and rebuild the in-memory model
-    /// only if the on-disk contents differ from what we have. Called by
+    /// only if it isn't what we last read or saved. Called by
     /// the iCloud metadata-query handler when another device pushes a
     /// change, and to try again when the list couldn't be read. Preserves
     /// the user's current `selection` so a remote update doesn't yank the
@@ -999,24 +1041,22 @@ public final class CameraStore {
     public func reloadFromStorageIfChanged() {
         let stored: [CameraEntry]?
         do {
-            stored = try listPersistence.load(adoptingLegacy: startedWithoutList)
+            stored = try listPersistence.load(adoptingLegacy: hasNoList)
         } catch {
             listIsUnreadable = true
             return
         }
         listIsUnreadable = false
-        guard let stored, stored != cameras else { return }
-        if !cameras.isEmpty, isLateList(stored) {
-            save()
+        guard let stored, stored != saved else { return }
+        if isLateList(stored) {
+            saveQuietly()
             return
         }
-        show(stored)
-        if startedWithoutList, selection == nil {
+        // The first list read after launch can be our own, so it proves nothing.
+        if saved != nil { startedList = false }
+        if hasNoList, selection == nil {
             selection = stored.first.map { .device($0.id) }
         }
-        startedWithoutList = false
-        for entry in stored {
-            sessions[entry.id]?.entry.displayName = entry.displayName
-        }
+        show(stored)
     }
 }

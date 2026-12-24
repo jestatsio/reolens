@@ -41,7 +41,7 @@ struct CameraStoreNavigationTests {
 
     func makeStore() -> CameraStore {
         let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
-        try! persistence.save([porch, yard])
+        try! persistence.update { _ in [porch, yard] }
         return CameraStore(listPersistence: persistence, preferences: preferences)
     }
 
@@ -124,7 +124,7 @@ struct CameraStoreNavigationTests {
         let session = openSession(yard, in: store)
         var renamed = yard
         renamed.displayName = "Garden"
-        try! CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).save([porch, renamed])
+        try! CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).update { _ in [porch, renamed] }
         store.reloadFromStorageIfChanged()
         #expect(store.cameras.last?.displayName == "Garden")
         #expect(session.entry.displayName == "Garden")

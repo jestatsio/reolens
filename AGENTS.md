@@ -169,6 +169,10 @@ When you bump the schema, write the migration in the PR description.
 - No `cameras.json` change. The CLI/MCP release deliberately adds no synced state: CLI configuration is process environment only (`REOLENS_API_URL`, `REOLENS_API_TOKEN`, `REOLENS_CAMERA` — device-local by nature, never persisted by the app).
 - `CameraDiagnostics.connectionStatus` / `.controlTransport` tightened from `String` to the `CameraConnectionStatus` / `CameraControlTransport` enums with identical raw values — the `/v1` wire shape is unchanged (and now matches `docs/api/openapi.yaml`, which already declared the enums); only the Swift type broke, pre-1.0.
 
+**0.11.0 introductions:**
+
+- No `cameras.json` change. `com.reolens.startedCameraList` (`UserDefaults` key), bool, default false. **Device-local only.** True once this device found no camera list and saved a new one, until another list was joined with it or it came back with a change from another device. While it's true, a list that names none of our cameras is joined instead of taken over (`CameraStore`).
+
 Bump the suffix on any breaking field change in a future minor release; never overload an existing `_v1` field's semantics.
 
 ## 8. Swift 6 concurrency

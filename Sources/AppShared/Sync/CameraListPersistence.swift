@@ -25,7 +25,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "camera-list-pe
 /// actor. Tests can construct an instance from any context and
 /// dispatch through `MainActor.run`.
 @MainActor
-public struct CameraListPersistence {
+public final class CameraListPersistence {
 
     /// Storage surface. Production conformance is
     /// `ICloudCameraStorageBackend` which forwards to the existing
@@ -37,6 +37,8 @@ public struct CameraListPersistence {
         @MainActor func write(_ data: Data) throws
         /// False while iCloud may still have a list that `read` doesn't see. Default: true.
         @MainActor var iCloudHasAnswered: Bool { get }
+        /// Whether a new list may be saved when `read` finds none. Default: once iCloud has answered.
+        @MainActor var mayStartList: Bool { get }
         /// The list from before iCloud. Default: none.
         @MainActor func legacyList() throws -> Data?
         /// Call `handler` when another device changes the list, and once when
@@ -49,6 +51,9 @@ public struct CameraListPersistence {
 
     private let backend: any Backend
     private let errors: AppErrorRecorder
+    /// Whether the last try to read failed. The hub tries every minute, and the
+    /// error log has room for 500 entries.
+    private var readFailed = false
 
     public init(backend: any Backend, errors: AppErrorRecorder = .shared) {
         self.backend = backend
@@ -67,30 +72,49 @@ public struct CameraListPersistence {
     /// before iCloud, but only once iCloud has said that it has none.
     public func load(adoptingLegacy: Bool = false) throws -> [CameraEntry]? {
         do {
-            if let data = try backend.read() { return try decode(data) }
-            guard adoptingLegacy, let old = try backend.legacyList() else { return nil }
-            guard backend.iCloudHasAnswered else { throw CocoaError(.ubiquitousFileUnavailable) }
-            let entries = try decode(old)
-            try backend.write(old)
+            let entries = try backend.read().map(decode) ?? (adoptingLegacy ? adoptLegacyList() : nil)
+            readFailed = false
             return entries
         } catch {
             log.error("Couldn't read the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-            errors.recordUnreadable(URL(filePath: "cameras.json"), error, context: "cameraList.load")
+            if !readFailed {
+                errors.recordUnreadable(URL(filePath: "cameras.json"), error, context: "cameraList.load")
+            }
+            readFailed = true
             throw error
         }
+    }
+
+    private func adoptLegacyList() throws -> [CameraEntry]? {
+        guard let old = try backend.legacyList() else { return nil }
+        guard backend.iCloudHasAnswered else { throw CocoaError(.ubiquitousFileUnavailable) }
+        let entries: [CameraEntry]
+        do {
+            entries = try decode(old)
+        } catch {
+            // Nothing will repair it, so it must not keep the person from starting anew.
+            log.error("Ignoring the old local list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            return nil
+        }
+        try backend.write(old)
+        return entries
     }
 
     private func decode(_ data: Data) throws -> [CameraEntry] {
         try JSONDecoder().decode([CameraEntry].self, from: data)
     }
 
-    /// Save the list. Throws, and leaves the saved one alone, when that one
-    /// can't be read, may still be on its way, or can't be written.
-    public func save(_ entries: [CameraEntry]) throws {
-        let stored = try load()
+    /// Builds the new list from the saved one and saves it. Throws, and leaves
+    /// the saved one alone, when that one can't be read, may still be on its
+    /// way, or can't be written. `change` runs only when it could be read.
+    @discardableResult
+    func update(adoptingLegacy: Bool = false, _ change: ([CameraEntry]?) -> [CameraEntry]) throws -> [CameraEntry] {
+        let stored = try load(adoptingLegacy: adoptingLegacy)
         do {
-            guard stored != nil || backend.iCloudHasAnswered else { throw CocoaError(.ubiquitousFileUnavailable) }
+            let entries = change(stored)
+            guard stored != nil || backend.mayStartList else { throw CocoaError(.ubiquitousFileUnavailable) }
             try backend.write(JSONEncoder().encode(entries))
+            return entries
         } catch {
             log.error("Couldn't save the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             Task { await errors.record(.persistence(.write(path: "cameras.json")), context: "cameraList.save") }
@@ -101,6 +125,7 @@ public struct CameraListPersistence {
 
 public extension CameraListPersistence.Backend {
     var iCloudHasAnswered: Bool { true }
+    @MainActor var mayStartList: Bool { iCloudHasAnswered }
     func legacyList() -> Data? { nil }
     func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {}
 }
@@ -116,6 +141,7 @@ public struct ICloudCameraStorageBackend: CameraListPersistence.Backend {
     public func read() throws -> Data? { try ICloudCameraStorage.shared.read() }
     public func write(_ data: Data) throws { try ICloudCameraStorage.shared.write(data) }
     public var iCloudHasAnswered: Bool { ICloudCameraStorage.shared.iCloudHasAnswered }
+    public var mayStartList: Bool { ICloudCameraStorage.shared.mayStartList() }
     public func legacyList() throws -> Data? { try ICloudCameraStorage.shared.legacyList() }
     public func observeRemoteChanges(_ handler: @escaping @MainActor () -> Void) {
         ICloudCameraStorage.shared.observeRemoteChanges(handler)

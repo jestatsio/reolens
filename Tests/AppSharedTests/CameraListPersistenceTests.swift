@@ -34,13 +34,13 @@ struct CameraListPersistenceTests {
 
     // MARK: - Round trips
 
-    @Test("save → load round-trips a one-entry list")
+    @Test("update → load round-trips a one-entry list")
     func roundTripSingle() throws {
         let backend = InMemoryBackend()
         let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
         let entry = makeEntry(name: "Front Door")
 
-        try persistence.save([entry])
+        try persistence.update { _ in [entry] }
         let loaded = try persistence.load()
         try? #require(loaded != nil)
         #expect(loaded?.count == 1)
@@ -48,7 +48,7 @@ struct CameraListPersistenceTests {
         #expect(loaded?.first?.displayName == "Front Door")
     }
 
-    @Test("save → load round-trips a multi-entry list and preserves order")
+    @Test("update → load round-trips a multi-entry list and preserves order")
     func roundTripMulti() throws {
         let backend = InMemoryBackend()
         let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
@@ -56,7 +56,7 @@ struct CameraListPersistenceTests {
         let b = makeEntry(name: "B")
         let c = makeEntry(name: "C")
 
-        try persistence.save([a, b, c])
+        try persistence.update { _ in [a, b, c] }
         let loaded = try persistence.load() ?? []
         #expect(loaded.map(\.id) == [a.id, b.id, c.id])
     }
