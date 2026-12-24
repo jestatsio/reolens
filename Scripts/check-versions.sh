@@ -4,7 +4,9 @@
 # marketing version before tagging. Every other committed Info.plist with
 # a version of its own and every xcodegen MARKETING_VERSION must match
 # `App/Info.plist`. `AppiOS/MacResources/Info.plist` isn't listed: it takes
-# its version from MARKETING_VERSION in `AppiOS/project.yml`.
+# its version from MARKETING_VERSION in `AppiOS/project.yml`. The literal
+# CFBundleShortVersionString values in that spec must match too: xcodegen
+# writes them back into the plists.
 #
 # History: 0.5.0 checked only macOS vs iOS MARKETING_VERSION. That let
 # 0.7.0 ship with the iOS app + both widget extensions + the watch app
@@ -67,8 +69,8 @@ do
     check "$p" "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$p" 2>/dev/null || true)"
 done
 
-# Every MARKETING_VERSION in the xcodegen spec (iOS app, Widgets,
-# Notification Service, tvOS, Mac, Watch). Splitting on the double-quote
+# Every MARKETING_VERSION and literal CFBundleShortVersionString in the
+# xcodegen spec (iOS app, Widgets, Notification Service, tvOS, Mac, Watch). Splitting on the double-quote
 # yields the quoted value as field 2. Portable on bash 3.2 (macOS system
 # bash).
 ios_yml="AppiOS/project.yml"
@@ -77,8 +79,8 @@ if ! grep -q '^[[:space:]]*MARKETING_VERSION:' "$ios_yml"; then
     exit 2
 fi
 while IFS= read -r v; do
-    check "$ios_yml MARKETING_VERSION" "$v"
-done < <(awk -F'"' '/^[[:space:]]*MARKETING_VERSION:/ {print $2}' "$ios_yml")
+    check "$ios_yml version" "$v"
+done < <(awk -F'"' '/^[[:space:]]*(MARKETING_VERSION:|CFBundleShortVersionString: "[0-9])/ {print $2}' "$ios_yml")
 
 echo
 if [[ "$mismatch" -ne 0 ]]; then
@@ -86,7 +88,8 @@ if [[ "$mismatch" -ne 0 ]]; then
 ERROR: version drift. Every shipping bundle must declare $mac_version.
 Bump ALL of these together before tagging (AGENTS.md §13):
   - App/Info.plist (macOS)
-  - AppiOS/project.yml MARKETING_VERSIONs (then re-run xcodegen generate)
+  - AppiOS/project.yml MARKETING_VERSIONs and CFBundleShortVersionStrings
+    (then re-run xcodegen generate)
   - AppiOS/Resources|Widgets|NotificationService|TVOS|Watch/Info.plist
 EOF
     exit 1

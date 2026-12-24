@@ -1,0 +1,39 @@
+name: Website
+
+# Builds docs/ the way GitHub Pages does and checks the result. Publishes
+# nothing: the built pages are attached to the run as a file.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'Scripts/check-site.py'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: python3 Scripts/check-site.py --self-test
+
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - run: python3 Scripts/check-site.py _site
+
+      - name: Attach the built pages
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: website
+          path: _site
+          if-no-files-found: ignore

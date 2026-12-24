@@ -4,18 +4,28 @@ import ReolinkAPI
 @testable import AppShared
 
 /// A `UserDefaults` suite removed when its test ends. Its name is a path in the
-/// temporary folder: removing a plain name leaves an empty file in
-/// `~/Library/Preferences`.
+/// temporary folder: a plain name leaves a file in `~/Library/Preferences`,
+/// even after the suite is removed.
 final class ThrowawayDefaults {
     private let name: String
     let defaults: UserDefaults
 
     init(_ prefix: String) {
-        name = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString)").path
+        name = Self.path(prefix)
         defaults = UserDefaults(suiteName: name)!
     }
 
-    deinit { defaults.removePersistentDomain(forName: name) }
+    deinit { Self.remove(name) }
+
+    /// A suite name for a test that makes its own `UserDefaults`.
+    static func path(_ prefix: String) -> String {
+        FileManager.default.temporaryDirectory.appending(path: "\(prefix)-\(UUID().uuidString)").path
+    }
+
+    static func remove(_ path: String) {
+        UserDefaults.standard.removePersistentDomain(forName: path)
+        try? FileManager.default.removeItem(atPath: path + ".plist")
+    }
 }
 
 @MainActor

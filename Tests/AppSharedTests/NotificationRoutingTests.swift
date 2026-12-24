@@ -79,9 +79,9 @@ struct NotificationRoutingTests {
     func consumePendingDrainsOnce() async {
         // Run under an ephemeral suite name so we don't disturb the
         // default UserDefaults the app uses on the same machine.
-        let suiteName = "com.reolens.tests.routing.\(UUID().uuidString)"
+        let suiteName = ThrowawayDefaults.path("routing")
         let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer { ThrowawayDefaults.remove(suiteName) }
 
         // We can't easily inject UserDefaults into AppIntentFocus
         // (it reads `.standard`), so this test just pins the

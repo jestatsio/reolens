@@ -168,9 +168,9 @@ one. Short version:
    [`CHANGELOG.md`](CHANGELOG.md).
 4. Tag and push: `git tag v0.6.0 && git push --tags`.
 
-The `release.yml` workflow handles signing, notarization, DMG
-packaging, appcast regeneration, and publishing the GitHub Release
-automatically from the tag.
+The `release.yml` workflow signs and uploads the apps to App Store Connect and
+creates a draft GitHub Release from the tag.
+[`docs/RELEASE.md`](docs/RELEASE.md) has the details.
 
 ## Code of conduct
 

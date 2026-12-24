@@ -72,7 +72,7 @@ public enum SnapshotSaver {
         guard CGImageDestinationFinalize(dest) else {
             return .failed("PNG encode failed")
         }
-        log.info("Saved snapshot to \(url.path, privacy: .public)")
+        log.info("Saved snapshot to \(url.path, privacy: .private)")  // holds the camera's name
         return .saved(url)
     }
     #endif
