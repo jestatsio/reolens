@@ -109,11 +109,14 @@ public final class CameraListPersistence {
     /// cameras on the caller's screen, but not saved: the list itself may still
     /// come. When there is nothing at all, on screen either, the list from
     /// before iCloud is used, but only once iCloud has said that it has none.
-    public func load(known: [CameraEntry] = []) throws -> [CameraEntry]? {
+    /// It is saved as the new list only with `savesOldList`: the file may be
+    /// missing just for a moment, and only the store knows what is on screen.
+    public func load(known: [CameraEntry] = [], savesOldList: Bool = false) throws -> [CameraEntry]? {
         let saved = try read(known: known)
-        guard saved.isSettled, saved.list != saved.file || !saved.joined.isEmpty else { return saved.list }
+        func maySave(_ saved: Saved) -> Bool { saved.isSettled && (saved.file != nil || savesOldList) }
+        guard maySave(saved), saved.list != saved.file || !saved.joined.isEmpty else { return saved.list }
         do {
-            return try save(known: known, isChange: false) { $0.isSettled ? $0.list : nil } ?? saved.list
+            return try save(known: known, isChange: false) { maySave($0) ? $0.list : nil } ?? saved.list
         } catch where saved.file != nil {
             // The versions are still there, so the next try joins them again.
             return saved.list
@@ -145,19 +148,15 @@ public final class CameraListPersistence {
     /// Adds every camera that is in a version but not in the file. Of two
     /// states of one camera, the one from the list that was saved last wins.
     ///
-    /// Leaves out cameras that were probably removed or replaced on purpose:
-    /// - A version that shares a camera with the file but is more than 30 days
-    ///   older is an old state of it. It isn't joined or marked. One that shares
-    ///   none is a different list, whatever its age.
-    /// - A camera that is in the list under another ID was added a second time.
+    /// The age of a version doesn't matter, because the file can be the outdated
+    /// one. So a camera that was removed may come back once. Only a camera that is
+    /// in the list under another ID is left out: it was added a second time.
     private func join(_ conflict: Conflict, to file: [CameraEntry], _ fileData: Data?, in saved: inout Saved) {
         var lists: [(date: Date, data: Data, cameras: [CameraEntry])] = []
         for version in conflict.versions {
             do {
                 let data = try version.read()
                 let cameras = try decode(data)
-                if let date = version.date, let fileDate = conflict.fileDate, fileDate.timeIntervalSince(date) > 30 * 86_400,
-                   cameras.contains(where: { camera in file.contains { $0.id == camera.id } }) { continue }
                 lists.append((version.date ?? .distantPast, data, cameras))
                 saved.joined.append(version)
             } catch {

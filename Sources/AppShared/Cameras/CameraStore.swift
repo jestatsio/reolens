@@ -959,7 +959,7 @@ public final class CameraStore {
     /// stay here because they touch CameraStore's observable surface.
     private func load() {
         do {
-            show(try listPersistence.load() ?? [])
+            show(try listPersistence.load(savesOldList: true) ?? [])
         } catch {
             listIsUnreadable = true
         }
@@ -987,13 +987,18 @@ public final class CameraStore {
 
     /// `stored` with what changed here since we last read it. If both sides
     /// changed a camera, ours wins; one that either side removed stays removed.
+    /// Cameras entered again here while a late list was on its way aren't added twice.
     private func merged(into stored: [CameraEntry]) -> [CameraEntry] {
-        let base = isLateList(stored) ? [] : saved ?? []
+        let isLate = isLateList(stored)
+        let base = isLate ? [] : saved ?? []
         return stored.compactMap { theirs in
             let old = base.first { $0.id == theirs.id }
             guard let ours = cameras.first(where: { $0.id == theirs.id }) else { return old == nil ? theirs : nil }
             return ours == old ? theirs : ours
-        } + cameras.filter { ours in !(stored + base).contains { $0.id == ours.id } }
+        } + cameras.filter { ours in
+            !(stored + base).contains { $0.id == ours.id }
+                && !(isLate && stored.contains { $0.isAt(host: ours.host, port: ours.port, username: ours.username) })
+        }
     }
 
     private func write() throws {
@@ -1045,7 +1050,7 @@ public final class CameraStore {
     public func reloadFromStorageIfChanged() {
         let stored: [CameraEntry]?
         do {
-            stored = try listPersistence.load(known: saved ?? [])
+            stored = try listPersistence.load(known: saved ?? [], savesOldList: true)
         } catch {
             listIsUnreadable = true
             return
