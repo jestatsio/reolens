@@ -20,6 +20,9 @@ final class WatchReceiver: NSObject {
 
 extension WatchReceiver: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?) {
+        if let error {
+            log.error("Can't connect to the iPhone: \(error.localizedDescription, privacy: .public)")
+        }
         deliver(session.receivedApplicationContext)
     }
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {

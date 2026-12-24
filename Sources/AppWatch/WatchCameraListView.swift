@@ -68,10 +68,9 @@ private struct WatchCameraRow: View {
                     .font(.headline)
                     .lineLimit(2)
                 if let motion = camera.lastMotionAt {
-                    Text(motion, style: .relative)
+                    Text("Motion \(motion, style: .relative) ago")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .accessibilityHint("Time since the last motion")
                 }
             }
         }
