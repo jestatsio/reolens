@@ -833,6 +833,13 @@ public final class CameraSession {
         return try await recordingURL(source: file.name, length: length ?? 0)
     }
 
+    /// The address of a recording to take its picture from. That is background work,
+    /// so it never logs in: nil without a login, and in Baichuan control mode.
+    func clipPictureURL(of file: SearchFile) async -> URL? {
+        guard !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
+        return streamURLs.recordingDownload(source: file.name, token: token)
+    }
+
     /// Temporarily stop low-priority background CGI polling while a
     /// user-initiated request runs. Recording searches, OSD writes,
     /// and similar foreground actions should not sit behind per-

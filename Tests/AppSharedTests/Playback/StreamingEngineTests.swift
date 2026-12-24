@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import Testing
 @testable import AppShared
 
@@ -287,6 +288,20 @@ struct LoopbackCamera {
         guard let range else { return ("200 OK", clip) }
         let body = clip[range.clamped(to: 0...clip.count - 1)].prefix(limit ?? clip.count)
         return ("206 Partial Content\r\nContent-Range: bytes \(body.startIndex)-\(body.endIndex - 1)/\(size)", body)
+    }
+
+    /// A camera with one clip, and the parts of it that were asked for. `instead` can give
+    /// another answer than the part that starts there.
+    static func serve(_ clip: Data, instead: @escaping @Sendable (_ start: Int) -> Data? = { _ in nil }) throws
+        -> (camera: LoopbackCamera, asked: OSAllocatedUnfairLock<[ClosedRange<Int>]>) {
+        let asked = OSAllocatedUnfairLock(initialState: [ClosedRange<Int>]())
+        let camera = try LoopbackCamera { range in
+            guard let range = range?.clamped(to: 0...clip.count - 1) else { return ("200 OK", clip) }
+            asked.withLock { $0.append(range) }
+            if let other = instead(range.lowerBound) { return ("200 OK", other) }
+            return ("206 Partial Content\r\nContent-Range: bytes \(range.lowerBound)-\(range.upperBound)/\(clip.count)", clip[range])
+        }
+        return (camera, asked)
     }
 
     init(answer: Answer? = nil) throws {
