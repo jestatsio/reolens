@@ -14,6 +14,25 @@ struct TVCameraStoreTests {
         var channels: [UUID: [ChannelStatus]] = [:]
     }
 
+    /// Holds each call until the test answers it, so answers can come late.
+    @MainActor
+    final class Held<Value: Sendable> {
+        private var calls: [CheckedContinuation<Value, Never>] = []
+
+        func call() async -> Value {
+            await withCheckedContinuation { calls.append($0) }
+        }
+
+        func wait(for count: Int) async throws {
+            while calls.count < count, !Task.isCancelled { await Task.yield() }
+            try #require(calls.count >= count)
+        }
+
+        func answer(_ call: Int, _ value: Value) {
+            calls[call].resume(returning: value)
+        }
+    }
+
     private let fake = Fake()
     private let hub = UUID()
     private let porch = UUID()
@@ -160,5 +179,55 @@ struct TVCameraStoreTests {
         load.cancel()
         await load.value
         #expect(store.state == .loading)
+    }
+
+    @Test("An older load that finishes last doesn't replace a newer one", .timeLimit(.minutes(1)))
+    func overlappingLoads() async throws {
+        let icloud = Held<[CameraCredential]>()
+        let store = TVCameraStore(accountStatus: { .available }, fetch: { await icloud.call() }, channels: { _ in [] })
+        let older = Task { await store.load() }
+        try await icloud.wait(for: 1)
+        let newer = Task { await store.load() }
+        try await icloud.wait(for: 2)
+
+        icloud.answer(1, [shared(porch, "Garden")])
+        await newer.value
+        icloud.answer(0, [shared(porch, "Porch"), shared(hub, "Removed")])
+        await older.value
+        #expect(store.tiles.map(\.name) == ["Garden"])
+    }
+
+    @Test("An older hub answer doesn't replace a newer one", .timeLimit(.minutes(1)))
+    func overlappingHubAnswers() async throws {
+        let answers = Held<[ChannelStatus]>()
+        let credentials = [shared(hub, "Home Hub")]
+        let store = TVCameraStore(accountStatus: { .available }, fetch: { credentials }, channels: { _ in await answers.call() })
+        let older = Task { await store.load() }
+        try await answers.wait(for: 1)
+        let newer = Task { await store.load() }
+        try await answers.wait(for: 2)
+
+        answers.answer(1, [channel(0, "Garden")])
+        await newer.value
+        answers.answer(0, [channel(0, "Porch")])
+        await older.value
+        #expect(store.tiles.map(\.name) == ["Garden"])
+    }
+
+    @Test("A late answer after signing out doesn't bring cameras back", .timeLimit(.minutes(1)))
+    func lateAnswerAfterSignOut() async throws {
+        let fake = fake
+        let icloud = Held<[CameraCredential]>()
+        let store = TVCameraStore(accountStatus: { fake.account }, fetch: { await icloud.call() }, channels: { _ in [] })
+        let load = Task { await store.load() }
+        try await icloud.wait(for: 1)
+        fake.account = .noAccount
+        await store.load()
+
+        icloud.answer(0, [shared(porch, "Porch")])
+        await load.value
+        #expect(store.state == .noAccount)
+        #expect(store.tiles.isEmpty)
+        #expect(store.credential(for: porch) == nil)
     }
 }

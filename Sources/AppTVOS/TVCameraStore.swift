@@ -29,6 +29,10 @@ final class TVCameraStore {
     /// Each hub's cameras, from the last time it answered.
     private var hubChannels: [UUID: [ChannelStatus]] = [:]
 
+    /// Goes up with every load. A load whose number is no longer the latest
+    /// drops its answers.
+    @ObservationIgnored private var latestLoad = 0
+
     @ObservationIgnored private let accountStatus: @Sendable () async -> CKAccountStatus
     @ObservationIgnored private let fetch: @Sendable () async throws -> [CameraCredential]
     @ObservationIgnored private let channels: @Sendable (CameraCredential) async -> [ChannelStatus]
@@ -53,19 +57,26 @@ final class TVCameraStore {
     /// its channels at the same time, so one that is off doesn't hold up the
     /// others.
     func load() async {
-        if await accountStatus() == .noAccount {
+        latestLoad += 1
+        let thisLoad = latestLoad
+
+        let account = await accountStatus()
+        guard thisLoad == latestLoad else { return }
+        if account == .noAccount {
             shared = []
             hubChannels = [:]
             state = .noAccount
             return
         }
         do {
-            shared = try await fetch()
+            let fetched = try await fetch()
+            guard thisLoad == latestLoad else { return }
+            shared = fetched
                 .filter { $0.camera != nil }
                 .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
         } catch {
             // Leaving the app cancels a load. That isn't a problem to show.
-            guard !Task.isCancelled else { return }
+            guard thisLoad == latestLoad, !Task.isCancelled else { return }
             log.warning("Camera list fetch failed: \(error.localizedDescription, privacy: .public)")
             if shared.isEmpty { state = .failed }
             return
@@ -76,7 +87,7 @@ final class TVCameraStore {
             for credential in shared {
                 group.addTask { [channels] in (credential.cameraID, await channels(credential)) }
             }
-            for await (id, answer) in group where !answer.isEmpty {
+            for await (id, answer) in group where !answer.isEmpty && thisLoad == latestLoad {
                 // Hubs report empty slots too, with no name and no type.
                 hubChannels[id] = answer.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
             }
