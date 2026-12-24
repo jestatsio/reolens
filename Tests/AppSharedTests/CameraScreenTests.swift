@@ -13,6 +13,15 @@ struct CameraScreenTests {
         #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [0, 1], focused: 9) == .grid)
     }
 
+    @Test("a camera that is gone from its hub opens the hub's grid, never the only camera left", arguments: [0, 1])
+    func goneFromHub(asked: Int) {
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3], focused: asked) == .grid)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3, 4], focused: asked) == .grid)
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3], focused: 3) == .channel(3))
+        #expect(CameraScreen.resolve(status: .connected, stage: .connected, channels: [3], focused: nil) == .channel(3))
+        #expect(CameraScreen.resolve(status: .connecting, stage: .loggingIn(attempt: 1), channels: [], focused: asked) == .connecting)
+    }
+
     @Test("a failed connection always shows its reason, even with channels already loaded")
     func failure() {
         #expect(CameraScreen.resolve(status: .error("short"), stage: .failed(reason: "Wrong password"), channels: [0], focused: 0) == .failed("Wrong password"))

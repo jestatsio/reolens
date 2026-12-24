@@ -142,7 +142,8 @@ enum CameraScreen: Equatable {
             return .failed(message)
         }
         if let focused, channels.contains(focused) { return .channel(focused) }
-        if channels.count > 1 { return .grid }
+        // Not the only camera left: an old alert would open another camera's clip.
+        if channels.count > 1 || (focused != nil && !channels.isEmpty) { return .grid }
         return channels.first.map(CameraScreen.channel) ?? .connecting
     }
 }
