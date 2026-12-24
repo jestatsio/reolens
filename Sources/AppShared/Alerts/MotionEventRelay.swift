@@ -26,7 +26,8 @@ import os
 /// credentials. AGENTS.md §5 is satisfied. The data we write is the
 /// minimum needed to compose a useful notification on the receiving
 /// device: a camera UUID, a channel index, a detection-type string,
-/// a timestamp, and an optional snapshot JPEG attachment.
+/// a timestamp, an optional snapshot JPEG attachment, and, with AI
+/// descriptions on, one encrypted sentence about that picture.
 
 /// The data we relay per event. Sized to fit inside CloudKit's
 /// free-tier silent-push payload (≤ 4 KB metadata; the snapshot
@@ -51,6 +52,8 @@ public struct MotionEvent: Sendable, Equatable {
     /// row; if absent (legacy records pre-`cameraName`-field deploy),
     /// callers fall back to "Channel <n+1>".
     public let cameraName: String?
+    /// The AI description of the picture. Never log it.
+    public let aiDescription: String?
 
     public init(
         id: UUID = UUID(),
@@ -59,7 +62,8 @@ public struct MotionEvent: Sendable, Equatable {
         detection: String,
         timestamp: Date,
         snapshotFileURL: URL? = nil,
-        cameraName: String? = nil
+        cameraName: String? = nil,
+        aiDescription: String? = nil
     ) {
         self.id = id
         self.cameraID = cameraID
@@ -68,6 +72,7 @@ public struct MotionEvent: Sendable, Equatable {
         self.timestamp = timestamp
         self.snapshotFileURL = snapshotFileURL
         self.cameraName = cameraName
+        self.aiDescription = aiDescription
     }
 
     // MARK: CloudKit record bridge
@@ -86,6 +91,8 @@ public struct MotionEvent: Sendable, Equatable {
         /// "Front Door" instead of "Channel 14". Optional — legacy
         /// records before this field was deployed still decode.
         public static let cameraName = "cameraName"
+        /// Stored via `record.encryptedValues`, never as a plain field.
+        public static let aiDescription = "aiDescription"
     }
 
     /// The picture for the record, or nil when its file is gone: CloudKit
@@ -97,12 +104,12 @@ public struct MotionEvent: Sendable, Equatable {
         return CKAsset(fileURL: snapshotFileURL)
     }
 
-    /// Build a `CKRecord` for publication. Record name is the
-    /// event's UUID string so re-publication of the same event
+    /// Build a `CKRecord` for publication. Without a `recordName` it is
+    /// the event's UUID string so re-publication of the same event
     /// (rare but possible under retries) replaces rather than
     /// duplicates.
-    public func toRecord(in zone: CKRecordZone.ID = .default) -> CKRecord {
-        let recordID = CKRecord.ID(recordName: id.uuidString, zoneID: zone)
+    public func toRecord(in zone: CKRecordZone.ID = .default, recordName: String? = nil) -> CKRecord {
+        let recordID = CKRecord.ID(recordName: recordName ?? id.uuidString, zoneID: zone)
         let record = CKRecord(recordType: Self.recordType, recordID: recordID)
         record[RecordKey.cameraID] = cameraID.uuidString as NSString
         record[RecordKey.channel] = channel as NSNumber
@@ -111,6 +118,9 @@ public struct MotionEvent: Sendable, Equatable {
         record[RecordKey.snapshot] = snapshotAsset
         if let cameraName, !cameraName.isEmpty {
             record[RecordKey.cameraName] = cameraName as NSString
+        }
+        if let aiDescription {
+            record.encryptedValues[RecordKey.aiDescription] = aiDescription as NSString
         }
         return record
     }
@@ -171,8 +181,25 @@ public struct MotionEvent: Sendable, Equatable {
                 detection: detection,
                 timestamp: timestamp,
                 snapshotFileURL: asset?.fileURL,
-                cameraName: cameraName
+                cameraName: cameraName,
+                aiDescription: record.encryptedValues[RecordKey.aiDescription] as? String
             )
+        )
+    }
+}
+
+extension EventDescription {
+    /// What a device keeps of a relayed event, or nil when it has no description.
+    public init?(_ event: MotionEvent) {
+        guard let text = event.aiDescription,
+              let detection = DetectionType.fromReolinkString(event.detection) else { return nil }
+        self.init(
+            cameraID: event.cameraID,
+            channel: event.channel,
+            cameraName: event.cameraName ?? "Channel \(event.channel + 1)",
+            detection: detection,
+            time: event.timestamp,
+            text: text
         )
     }
 }
@@ -252,6 +279,13 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
     }
 
     public func publish(_ event: MotionEvent) async {
+        await publish(event, lateDescription: nil)
+    }
+
+    /// Sends the alert at once. If `lateDescription` then brings a text, it
+    /// is added to the record, which sends no second alert: the subscription
+    /// fires only when a record is created.
+    public func publish(_ event: MotionEvent, lateDescription: Task<String?, Never>?) async {
         // Hard-block when the running binary doesn't carry the
         // iCloud-container entitlement. `CKContainer(identifier:)`
         // calls `__cxa_throw_bad_array_new_length`-style EXC_BREAKPOINT
@@ -311,12 +345,15 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         let container = CKContainer(identifier: containerID)
         let db = container.privateCloudDatabase
         do {
-            _ = try await db.save(recordToSave)
+            let saved = try await db.save(recordToSave)
             log.info("Relayed motion event for channel \(event.channel) (detection \(event.detection, privacy: .public))")
             if let enrolledHash {
                 CloudKitAccountIdentityGuard.enroll(hash: enrolledHash)
             }
             await RelayDiagnostics.shared.recordPublisherSave(outcome: outcomeOnSuccess)
+            if decision == .allow {
+                await Self.addLate(lateDescription, to: saved) { _ = try await db.save($0) }
+            }
         } catch let error as CKError where error.code == .serverRecordChanged {
             // Already published (e.g. retry after partial success or
             // a dedup hash collision because two events fell in the
@@ -337,6 +374,19 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         }
     }
 
+    /// Adds a text that came after the alert. `saved` must be the record iCloud
+    /// returned: its change tag makes this an update and not a duplicate.
+    static func addLate(
+        _ description: Task<String?, Never>?,
+        to saved: CKRecord,
+        save: (CKRecord) async throws -> Void
+    ) async {
+        guard let text = await description?.value else { return }
+        saved.encryptedValues[MotionEvent.RecordKey.aiDescription] = text as NSString
+        // The alert is already out, so a refused update only loses the text.
+        try? await save(saved)
+    }
+
     /// Build a content-addressed `CKRecord` so duplicates collapse on
     /// `serverRecordChanged`. Replaces the 0.4.1 UUID-per-event scheme.
     static func makeDedupedRecord(for event: MotionEvent) -> CKRecord {
@@ -346,17 +396,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
             detection: event.detection,
             timestamp: event.timestamp
         )
-        let recordID = CKRecord.ID(recordName: recordName, zoneID: .default)
-        let record = CKRecord(recordType: MotionEvent.recordType, recordID: recordID)
-        record[MotionEvent.RecordKey.cameraID] = event.cameraID.uuidString as NSString
-        record[MotionEvent.RecordKey.channel] = event.channel as NSNumber
-        record[MotionEvent.RecordKey.detection] = event.detection as NSString
-        record[MotionEvent.RecordKey.timestamp] = event.timestamp as NSDate
-        record[MotionEvent.RecordKey.snapshot] = event.snapshotAsset
-        if let cameraName = event.cameraName, !cameraName.isEmpty {
-            record[MotionEvent.RecordKey.cameraName] = cameraName as NSString
-        }
-        return record
+        return event.toRecord(recordName: recordName)
     }
 
     /// Build a "burst" summary record. `detection` is suffixed with
@@ -383,6 +423,26 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
             record[MotionEvent.RecordKey.cameraName] = cameraName as NSString
         }
         return record
+    }
+}
+
+extension CKDatabase {
+    /// Alert records, newest first, one page at a time. A record that can't be
+    /// read is left out, and an error from `page` stops the rest. Nil `keys`
+    /// loads every field, the picture too.
+    func motionEvents(
+        _ predicate: NSPredicate,
+        keys: [CKRecord.FieldKey]?,
+        page: @Sendable ([CKRecord]) async throws -> Void
+    ) async throws {
+        let query = CKQuery(recordType: MotionEvent.recordType, predicate: predicate)
+        query.sortDescriptors = [NSSortDescriptor(key: MotionEvent.RecordKey.timestamp, ascending: false)]
+        var (results, cursor) = try await records(matching: query, desiredKeys: keys)
+        try await page(results.compactMap { try? $0.1.get() })
+        while let next = cursor {
+            (results, cursor) = try await records(continuingMatchFrom: next, desiredKeys: keys)
+            try await page(results.compactMap { try? $0.1.get() })
+        }
     }
 }
 

@@ -302,6 +302,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await RelayDiagnostics.shared.recordSilentPushReceived()
             let subscriber = CloudKitMotionEventSubscriber()
             if let motionEvent = await subscriber.fetch(recordID: recordID) {
+                if let description = EventDescription(motionEvent) {
+                    await EventDescriptions.shared.add([description])
+                }
                 await postLocalNotification(for: motionEvent, recordName: recordID.recordName)
                 completionHandler(.newData)
             } else {
@@ -423,6 +426,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
         var postError: (any Error)?
         if !RelayedAlert.wasEnriched(recordName, in: enriched) {
+            // Here and not above, so turning it off during the wait counts.
+            if DescriptionSwitch.isOnNow {
+                content.body = AlertDescription.body(cameraName: cameraName, description: event.aiDescription)
+            }
             if let picture, let attachment = EventNotifier.snapshotAttachment(for: picture) {
                 content.attachments = [attachment]
             }

@@ -39,6 +39,12 @@ So the committed snapshot lands the first time a maintainer runs
 | `timestamp` | Date/Time | |
 | `snapshot` | Asset | trigger frame (optional) |
 | `cameraName` | String | optional (0.6.9) |
+| `aiDescription` | String — **ENCRYPTED** ⚠️ | optional (0.11): the AI description of the picture, written via `record.encryptedValues`; must be an encrypted field |
+
+- ⚠️ Add `aiDescription` in the Console with "Encrypt" ticked **before** any
+  build writes it. A field's encrypted attribute is fixed at creation. Deploy
+  it to Production before a TestFlight build can write it: Production refuses
+  a whole record with a field it doesn't know, so the alert would be lost.
 
 ### `HubStatus` — Hub-offline heartbeat (0.7.0)
 Record name = the Hub's stable `hubDeviceID`. Code:
@@ -50,6 +56,7 @@ Record name = the Hub's stable `hubDeviceID`. Code:
 | `lastSeen` | Date/Time | display only; staleness uses the server mod-time |
 | `appVersion` | String | optional |
 | `relayPublisherEnabled` | Int64 | 0/1 |
+| `canDescribe` | Int64 | 0/1, optional (0.11): whether this Mac can write AI descriptions. Not encrypted |
 
 - **Index:** `recordName` → **Queryable** (the receiver fetches all
   records via a true-predicate query).
