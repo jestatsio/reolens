@@ -62,6 +62,7 @@ struct ReolensiOSApp: App {
                     // `UNCalendarNotificationTrigger(repeats: true)`
                     // handles the daily fire.
                     await DigestScheduler.shared.reconcileSchedule()
+                    DescriptionSwitch.shared.start()
 
                     // CloudKit motion-event subscription (0.4.1).
                     // Installs idempotently on every launch — CloudKit

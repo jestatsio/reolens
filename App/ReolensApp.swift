@@ -58,6 +58,7 @@ struct ReolensApp: App {
                     // fires at the configured hour without needing
                     // any background mode.
                     Task { await DigestScheduler.shared.reconcileSchedule() }
+                    DescriptionSwitch.shared.start()
                     // 0.5.1 — proactively fetch a snapshot for every
                     // non-battery camera in the background so first-
                     // open tiles aren't stuck on "No preview yet".
