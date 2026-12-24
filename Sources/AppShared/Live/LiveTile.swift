@@ -30,12 +30,13 @@ public struct LiveTile: View {
 
     @Environment(CameraStore.self) private var store
     @State private var player: LiveVideoPlayer?
-    @State private var didStart = false
+    /// The start this tile is waiting on or showing. Stopping clears it, so
+    /// a start still waiting its turn finds out it isn't wanted any more.
+    /// `preferPreview` and `paused` can't tell it: it holds the values from
+    /// when it began.
+    @State private var startID: UUID?
     @State private var isVisible = false
     @State private var snapshotMessage: SnapshotMessage?
-    /// Waking takes a few seconds before there is a player to show. Without
-    /// a sign of it, people tap again.
-    @State private var isWaking = false
 
     /// - Parameters:
     ///   - paused: Stops the stream. Set while the same camera is open
@@ -103,8 +104,8 @@ public struct LiveTile: View {
         .onTapGesture {
             if let onTap {
                 onTap()
-            } else if isBatteryIdle, !isWaking {
-                Task { await wakeAndStart() }
+            } else if isBatteryIdle {
+                Task { await startPlayer(mayWake: true) }
             }
         }
         .contextMenu { menu }
@@ -125,14 +126,10 @@ public struct LiveTile: View {
             isVisible = true
         }
         .task(id: channel.channel) {
-            guard !didStart, LiveTileRules.startsOnItsOwn(
+            guard LiveTileRules.startsOnItsOwn(
                 showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
             ) else { return }
-            if needsWake {
-                await wakeAndStart()
-            } else {
-                await startPlayer()
-            }
+            await startPlayer(mayWake: onTap == nil)
         }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
@@ -180,52 +177,43 @@ public struct LiveTile: View {
     private func stopPlayer() {
         player?.stop()
         player = nil
-        didStart = false
+        startID = nil
     }
 
     /// After a pause, or a switch from stills to live. Unlike opening the
     /// camera, this never wakes one.
     private func resume() {
-        guard !needsWake, !didStart, LiveTileRules.startsOnItsOwn(
+        guard !needsWake, LiveTileRules.startsOnItsOwn(
             showsStill: preferPreview, paused: paused, needsWake: false, opensOnTap: onTap != nil
         ) else { return }
-        Task { await startPlayer() }
+        Task { await startPlayer(mayWake: false) }
     }
 
-    private func wakeAndStart() async {
-        guard !isWaking else { return }
-        isWaking = true
-        await startPlayer()
-        isWaking = false
-    }
-
-    private func startPlayer() async {
+    /// - Parameter mayWake: False in a grid and after a pause. A tile can
+    ///   learn that its camera runs on a battery while it waits its turn.
+    private func startPlayer(mayWake: Bool) async {
         // A tile that shows a still or is off screen must not open a stream.
         if preferPreview || !isVisible { return }
-        if player != nil {
-            didStart = true
-            return
-        }
-        guard !didStart else { return }
-        didStart = true
+        guard startID == nil else { return }
+        let id = UUID()
+        startID = id
         // A hub drops streams when too many open at once, so tiles take turns.
         guard await LivePlayerStartGate.shared.acquire() else {
-            didStart = false
+            if startID == id { startID = nil }
             return
         }
-        if preferPreview || !isVisible {
-            didStart = false
-            return
-        }
+        if startID != id || preferPreview || !isVisible { return }
         // A sleeping camera is off the network and doesn't answer RTSP.
         if needsWake {
+            guard mayWake else {
+                startID = nil
+                return
+            }
             await wakeCamera(context: "liveTile.startPlayer")
         }
         let credentials = await session.client.credentials
-        if preferPreview || !isVisible {
-            didStart = false
-            return
-        }
+        // Waking took seconds, so ask again.
+        if startID != id || preferPreview || !isVisible { return }
         let urls = StreamURLs(credentials: credentials).candidatesForLive(
             channel: channel.channel,
             stream: stream,
@@ -318,7 +306,7 @@ public struct LiveTile: View {
                 .foregroundStyle(.white)
             Button {
                 stopPlayer()
-                Task { await startPlayer() }
+                Task { await startPlayer(mayWake: true) }
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .foregroundStyle(.white)
@@ -337,7 +325,8 @@ public struct LiveTile: View {
     private var sleepingOverlay: some View {
         let isBattery = session.isBatteryPowered(channel: channel.channel)
         return VStack(spacing: 10) {
-            if isWaking {
+            if startID != nil {
+                // Waking takes seconds. Without a sign of it, people tap again.
                 ProgressView().tint(.white)
                 Text("Waking…")
                     .font(.caption.weight(.medium))

@@ -16,6 +16,8 @@ public struct TalkButton: View {
 
     @State private var talk: BaichuanTalkbackSession?
     @State private var isTalking = false
+    /// Connecting takes a few seconds, and the user can let go meanwhile.
+    @State private var isHeld = false
     @State private var error: String?
 
     #if os(macOS)
@@ -44,11 +46,11 @@ public struct TalkButton: View {
                 .accessibilityLabel(isTalking ? "Stop talking" : "Talk")
                 .accessibilityAddTraits(.isButton)
                 // VoiceOver can't press and hold, so it turns talk on and off.
-                .accessibilityAction { Task { if isTalking { await stop() } else { await start() } } }
+                .accessibilityAction { talk == nil ? press() : release() }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { _ in if !isTalking { Task { await start() } } }
-                        .onEnded { _ in if isTalking { Task { await stop() } } }
+                        .onChanged { _ in press() }
+                        .onEnded { _ in release() }
                 )
 
             Text(isTalking ? "Talking…" : "Hold to talk")
@@ -69,13 +71,23 @@ public struct TalkButton: View {
             .impact(weight: talking ? .medium : .light)
         }
         // Never leave the microphone on behind a closed screen.
-        .onDisappear { if isTalking { Task { await stop() } } }
+        .onDisappear { release() }
     }
 
     private var color: Color { isTalking ? .red : .accentColor }
 
+    private func press() {
+        isHeld = true
+        Task { await start() }
+    }
+
+    private func release() {
+        isHeld = false
+        if isTalking { Task { await stop() } }
+    }
+
     private func start() async {
-        guard !isTalking else { return }
+        guard talk == nil else { return }
         guard let client = session.baichuanClient else {
             error = "Baichuan not connected yet"
             return
@@ -92,22 +104,25 @@ public struct TalkButton: View {
         talk = talkSession
         do {
             try await talkSession.start()
+            // The microphone is on from here.
+            guard isHeld else { return await stop() }
             isTalking = true
             error = nil
         } catch {
             // Private: a network error can hold the camera's address.
             log.error("Talkback start failed: \(error.localizedDescription, privacy: .private)")
             self.error = error.localizedDescription
+            await stop()
         }
     }
 
     private func stop() async {
+        isTalking = false
         await talk?.stop()
         talk = nil
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         #endif
-        isTalking = false
     }
 
     #if os(iOS)
