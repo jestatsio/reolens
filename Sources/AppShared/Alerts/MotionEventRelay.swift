@@ -88,6 +88,15 @@ public struct MotionEvent: Sendable, Equatable {
         public static let cameraName = "cameraName"
     }
 
+    /// The picture for the record, or nil when its file is gone: CloudKit
+    /// refuses the whole record then, and an alert without a picture beats
+    /// no alert.
+    var snapshotAsset: CKAsset? {
+        guard let snapshotFileURL,
+              FileManager.default.fileExists(atPath: snapshotFileURL.path) else { return nil }
+        return CKAsset(fileURL: snapshotFileURL)
+    }
+
     /// Build a `CKRecord` for publication. Record name is the
     /// event's UUID string so re-publication of the same event
     /// (rare but possible under retries) replaces rather than
@@ -99,9 +108,7 @@ public struct MotionEvent: Sendable, Equatable {
         record[RecordKey.channel] = channel as NSNumber
         record[RecordKey.detection] = detection as NSString
         record[RecordKey.timestamp] = timestamp as NSDate
-        if let snapshotFileURL {
-            record[RecordKey.snapshot] = CKAsset(fileURL: snapshotFileURL)
-        }
+        record[RecordKey.snapshot] = snapshotAsset
         if let cameraName, !cameraName.isEmpty {
             record[RecordKey.cameraName] = cameraName as NSString
         }
@@ -289,14 +296,14 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         let outcomeOnSuccess: RelayPublisherOutcome
         switch decision {
         case .allow:
-            recordToSave = makeDedupedRecord(for: event)
+            recordToSave = Self.makeDedupedRecord(for: event)
             outcomeOnSuccess = .saved
         case .suppress:
             log.debug("Rate-limited motion event suppressed (channel \(event.channel))")
             await RelayDiagnostics.shared.recordPublisherSave(outcome: .rateLimitedSuppressed)
             return
         case .burstSummary(let suppressed):
-            recordToSave = makeBurstRecord(for: event, suppressed: suppressed)
+            recordToSave = Self.makeBurstRecord(for: event, suppressed: suppressed)
             outcomeOnSuccess = .burstSummary
             log.info("Emitting burst summary for channel \(event.channel) (suppressed: \(suppressed))")
         }
@@ -332,7 +339,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
 
     /// Build a content-addressed `CKRecord` so duplicates collapse on
     /// `serverRecordChanged`. Replaces the 0.4.1 UUID-per-event scheme.
-    private func makeDedupedRecord(for event: MotionEvent) -> CKRecord {
+    static func makeDedupedRecord(for event: MotionEvent) -> CKRecord {
         let recordName = MotionEventRecordID.recordName(
             cameraID: event.cameraID,
             channel: event.channel,
@@ -345,9 +352,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         record[MotionEvent.RecordKey.channel] = event.channel as NSNumber
         record[MotionEvent.RecordKey.detection] = event.detection as NSString
         record[MotionEvent.RecordKey.timestamp] = event.timestamp as NSDate
-        if let snapshotFileURL = event.snapshotFileURL {
-            record[MotionEvent.RecordKey.snapshot] = CKAsset(fileURL: snapshotFileURL)
-        }
+        record[MotionEvent.RecordKey.snapshot] = event.snapshotAsset
         if let cameraName = event.cameraName, !cameraName.isEmpty {
             record[MotionEvent.RecordKey.cameraName] = cameraName as NSString
         }
@@ -358,7 +363,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
     /// `.burst` and a `suppressed` count is included so the receiver
     /// can show "Front Door · +12 events (rain?)" instead of an
     /// individual frame for each.
-    private func makeBurstRecord(for event: MotionEvent, suppressed: Int) -> CKRecord {
+    static func makeBurstRecord(for event: MotionEvent, suppressed: Int) -> CKRecord {
         let burstDetection = "\(event.detection).burst"
         let recordName = MotionEventRecordID.recordName(
             cameraID: event.cameraID,
@@ -373,9 +378,7 @@ public actor CloudKitMotionEventPublisher: MotionEventPublisher {
         record[MotionEvent.RecordKey.detection] = burstDetection as NSString
         record[MotionEvent.RecordKey.timestamp] = event.timestamp as NSDate
         record["suppressedSinceLast"] = suppressed as NSNumber
-        if let snapshotFileURL = event.snapshotFileURL {
-            record[MotionEvent.RecordKey.snapshot] = CKAsset(fileURL: snapshotFileURL)
-        }
+        record[MotionEvent.RecordKey.snapshot] = event.snapshotAsset
         if let cameraName = event.cameraName, !cameraName.isEmpty {
             record[MotionEvent.RecordKey.cameraName] = cameraName as NSString
         }

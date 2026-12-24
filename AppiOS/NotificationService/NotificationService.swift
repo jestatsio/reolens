@@ -74,6 +74,14 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     private static let telemetryKeyLastOutcome = "nse.lastOutcome"
     private static let telemetryKeyLastDate = "nse.lastInvocationDate"
 
+    /// Record names this extension filled in, newest last. The host app
+    /// posts its own alert for a record that isn't here. Mirror of
+    /// `RelayedAlert.enrichedRecordNamesKey` in AppShared.
+    private static let enrichedRecordNamesKey = "nse.enrichedRecordNames"
+    private static let enrichedRecordNamesLimit = 50
+    /// Pushes can overlap in this process.
+    private static let enrichedRecordNamesLock = NSLock()
+
     private let log = Logger(
         subsystem: "com.reolens.Reolens",
         category: "NotificationService"
@@ -199,6 +207,11 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
                    let assetURL = asset.fileURL {
                     Self.attach(snapshotURL: assetURL, to: bestAttempt, log: self.log)
                 }
+                // After `serviceExtensionTimeWillExpire` the plain banner is
+                // already out, so the host app still has to post.
+                if self.contentHandler != nil {
+                    Self.rememberEnriched(recordID.recordName)
+                }
                 Self.recordOutcome("success")
             } else {
                 Self.recordOutcome("noRecord")
@@ -227,9 +240,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         // the subscription's default "Motion detected" banner.
         log.info("NSE time will expire; flushing best-effort content")
         Self.recordOutcome("timeExpired")
-        if let handler = contentHandler, let content = bestAttemptContent {
-            handler(content)
-            contentHandler = nil
+        // `deliver` clears the handler before it calls it, so a fetch that
+        // finishes meanwhile doesn't list the record as enriched.
+        if let content = bestAttemptContent {
+            deliver(content)
         }
     }
 
@@ -252,6 +266,18 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
         defaults.set(outcome, forKey: telemetryKeyLastOutcome)
         defaults.set(Date().timeIntervalSince1970, forKey: telemetryKeyLastDate)
+    }
+
+    /// Tell the host app that this record's banner is complete.
+    /// shortcut: the lock covers this process only. If iOS ever ran two
+    /// extension processes at once, one name could be lost and the app would
+    /// post a second alert. Use one key per record if that shows up.
+    private static func rememberEnriched(_ recordName: String) {
+        guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
+        enrichedRecordNamesLock.withLock {
+            let names = (defaults.stringArray(forKey: enrichedRecordNamesKey) ?? []) + [recordName]
+            defaults.set(Array(names.suffix(enrichedRecordNamesLimit)), forKey: enrichedRecordNamesKey)
+        }
     }
 
     /// Compact a CKError for inclusion in the outcome string. We avoid
@@ -317,9 +343,6 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         } else if let channel {
             content.body = "Channel \(channel + 1)"
         }
-        if let channel {
-            content.threadIdentifier = "ch-\(channel)"
-        }
         // Carry the camera UUID + channel + event time forward in
         // userInfo so a tap can route into the right camera. The
         // tap delegate in AppShared reads `cameraID` / `channelID` /
@@ -327,6 +350,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         var enrichedUserInfo = content.userInfo
         if let cameraIDString = record[Self.recordKeyCameraID] as? String {
             enrichedUserInfo["cameraID"] = cameraIDString
+            if let channel {
+                // Mirror of `EventNotifier.threadIdentifier` in AppShared.
+                content.threadIdentifier = "\(cameraIDString)-ch-\(channel)"
+            }
         }
         if let channel {
             enrichedUserInfo["channelID"] = channel
@@ -352,6 +379,12 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         let dest = FileManager.default.temporaryDirectory
             .appendingPathComponent("reolens-nse-\(UUID().uuidString).jpg")
         do {
+            // Same check as `EventNotifier.isPicture`: a Mac on an older
+            // version can relay a camera's error text as the picture.
+            guard try Data(contentsOf: snapshotURL, options: .mappedIfSafe).starts(with: [0xFF, 0xD8]) else {
+                log.warning("Relayed snapshot is no JPEG; skipping attachment")
+                return
+            }
             try FileManager.default.copyItem(at: snapshotURL, to: dest)
             let attachment = try UNNotificationAttachment(
                 identifier: dest.lastPathComponent,

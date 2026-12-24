@@ -46,7 +46,7 @@ public protocol MotionEventLiveActivityBridge: Sendable {
 ///   1. Honors a user-toggleable "enabled" preference plus the OS
 ///      authorization state (we never show a notification the user hasn't
 ///      consented to).
-///   2. Throttles per `(channel, kind)` pair on a 30 s cooldown so a
+///   2. Throttles per `(camera, channel, kind)` on a 30 s cooldown so a
 ///      sustained motion event doesn't fire dozens of identical
 ///      notifications.
 ///   3. Downloads a fresh still from the camera's `cmd=Snap` endpoint and
@@ -116,7 +116,6 @@ public final class EventNotifier {
     private static func perTagKey(_ tag: DetectionType) -> String {
         "com.reolens.notifications.tag.\(tag.rawValue)"
     }
-    private static let cooldown: TimeInterval = 30
 
     // userInfo dictionary keys used to carry the routing payload from a
     // posted notification back into the app on tap. Public so the
@@ -146,30 +145,20 @@ public final class EventNotifier {
     /// is more useful than the (already-stopped) live feed.
     nonisolated static let liveTapThreshold: TimeInterval = 60
 
-    /// Per-(channel, kind) timestamp of the last delivered notification.
-    /// Used to throttle sustained alarm streams.
-    private var lastNotifiedAt: [String: Date] = [:]
+    /// Throttles sustained alarm streams on this device.
+    private var localCooldown = AlertCooldown()
     /// Same throttle, but for the macOS CloudKit relay path. Relay is
     /// deliberately independent from local notification authorization,
     /// yet it must not download a snapshot for every repeated push in a
     /// motion burst.
-    private var lastRelayedAt: [String: Date] = [:]
-    /// 0.6.11 — per-channel "last AI relay" timestamp. A Reolink camera
-    /// typically fires a `motionStart` event AND an `ai:<tag>` event
-    /// within ~1 s of each other for the same physical motion. Before
-    /// this guard both relayed as separate CKRecords and iOS users got
-    /// two banners for one event ("Motion detected" + "Person detected").
-    /// We collapse to the AI event when one is available.
-    private var lastAIRelayAt: [Int: Date] = [:]
-    /// In-flight deferred motion relays keyed by channel. A motion event
-    /// is delayed by `aiCoFireWindow` so a follow-up AI event can cancel
-    /// it (AI wins — it's the richer classification). If no AI arrives,
-    /// the deferred task fires the motion relay normally.
-    private var pendingMotionRelay: [Int: Task<Void, Never>] = [:]
-    /// How long to wait after a motion event before relaying. Long
-    /// enough to catch the AI follow-up that Reolink hubs send a beat
-    /// later, short enough that the iPhone push isn't perceptibly late.
-    private static let aiCoFireWindow: TimeInterval = 2.5
+    private var relayCooldown = AlertCooldown()
+    /// 0.6.11 — a Reolink camera typically fires a `motionStart` event
+    /// AND an `ai:<tag>` event within ~1 s of each other for the same
+    /// physical motion. Before this guard both relayed as separate
+    /// CKRecords and iOS users got two banners for one event ("Motion
+    /// detected" + "Person detected"). We collapse to the AI event when
+    /// one is available.
+    private var relayMerge = MotionRelayMerge()
 
     private init() {
         // Default `enabled` to true; the OS permission state is what
@@ -321,15 +310,11 @@ public final class EventNotifier {
             return
         }
 
-        // Stable throttle key derived from event kind. Used for both
-        // the local-notification and CloudKit-relay cooldown maps so
-        // that a category mute on this device (which lands the event
-        // in `.suppressedForLog`) still produces a usable key for the
-        // relay branch below — the original code only computed the
-        // throttle key inside `.composed`, which meant any locally
-        // muted event silently lost its key and never reached the
-        // relay.
-        guard let throttleKey = Self.throttleKey(for: event) else { return }
+        // The device ID and the channel: neither names a camera on its own.
+        let camera = CameraNotificationPreferences.ChannelKey(
+            deviceID: cameraID,
+            channel: Int(event.channelID)
+        )
 
         // Pull title/body/tag out of the classification so every
         // early-exit log entry below uses the same strings the user
@@ -340,7 +325,7 @@ public final class EventNotifier {
         let body: String
         let tag: String?
         switch classification {
-        case .composed(let t, let b, _, let tg):
+        case .composed(let t, let b, let tg):
             title = t
             body = b
             tag = tg
@@ -415,11 +400,11 @@ public final class EventNotifier {
         // The relay stays INDEPENDENT of this Mac's OS permission and
         // master-enable state — those gate only the local banner, so a
         // Mac with notifications muted at the OS level keeps relaying.
-        // The shared throttle key still prevents a sustained motion
-        // burst from flooding the relay.
+        // The relay's own cooldown still prevents a sustained motion
+        // burst from flooding it.
         relayAllowed = Self.relayEligible(classification: classification)
             && MotionEventRelaySettings.publisherEnabled
-            && consumeRelayCooldown(for: throttleKey)
+            && relayCooldown.consume(event.kind, from: camera, at: Date())
         #else
         relayAllowed = false
         #endif
@@ -436,7 +421,7 @@ public final class EventNotifier {
         let permissionGranted = permissionStatus == .authorized
         let throttleOK: Bool
         if locallySuppressedReason == nil {
-            throttleOK = consumeLocalNotificationCooldown(for: throttleKey)
+            throttleOK = localCooldown.consume(event.kind, from: camera, at: Date())
         } else {
             throttleOK = false
         }
@@ -482,15 +467,17 @@ public final class EventNotifier {
             return
         }
 
-        // Download once and reuse the temp file for both CloudKit relay
-        // and the local notification. Reolink snapshot requests are
-        // expensive on busy hubs; doing this before throttle checks was
-        // the source of the macOS timeout storm seen in unified logs.
-        let attachment: UNNotificationAttachment?
+        // Download once and reuse the data for the CloudKit relay, the
+        // local notification and the Live Activity. Reolink snapshot
+        // requests are expensive on busy hubs; doing this before throttle
+        // checks was the source of the macOS timeout storm seen in unified
+        // logs. Pass the data on, never the notification's file: the system
+        // moves that file away when the notification is posted.
+        let snapshot: Data?
         if let snapshotURL {
-            attachment = await downloadSnapshotAttachment(from: snapshotURL)
+            snapshot = await downloadSnapshot(from: snapshotURL)
         } else {
-            attachment = nil
+            snapshot = nil
         }
 
         #if os(macOS)
@@ -499,7 +486,7 @@ public final class EventNotifier {
                 event: event,
                 cameraID: cameraID,
                 cameraName: cameraName,
-                snapshotFileURL: attachment?.url
+                snapshot: snapshot
             )
         }
         #endif
@@ -510,7 +497,7 @@ public final class EventNotifier {
         content.title = title
         content.body = body
         content.sound = .default
-        content.threadIdentifier = "ch-\(event.channelID)"
+        content.threadIdentifier = Self.threadIdentifier(cameraID: cameraID, channel: Int(event.channelID))
         content.categoryIdentifier = "reolens.alarm"
         // userInfo lets the tap handler route to live view (when fresh)
         // or the recording browser (when older). Stored as primitives —
@@ -527,7 +514,7 @@ public final class EventNotifier {
         // under a second, and the user shouldn't have a notification
         // delayed by a slow camera. If we can't get the JPEG, we still
         // post the notification with just the text.
-        if let attachment {
+        if let snapshot, let attachment = Self.snapshotAttachment(for: snapshot) {
             content.attachments = [attachment]
         }
 
@@ -541,25 +528,7 @@ public final class EventNotifier {
             content: content,
             trigger: nil
         )
-        // Use the callback API rather than the `async` overload for the
-        // same reason as `refreshPermissionStatus`: `UNNotificationRequest`
-        // is non-Sendable and the `async` overload's parameter crossing
-        // the MainActor → nonisolated boundary trips Swift 6's
-        // strict-concurrency checker. The callback fires on the
-        // notification queue, never inspects the request from another
-        // isolation context, and just hands us back an optional error.
-        // `(any Error)?` because the target uses `ExistentialAny`.
-        //
-        // The handler is explicitly typed `@Sendable` so Swift 6.2
-        // doesn't infer it as inheriting `@MainActor` — see the long
-        // comment on `refreshPermissionStatus` for what goes wrong when
-        // it does.
-        let postError: (any Error)? = await withCheckedContinuation { (cont: CheckedContinuation<(any Error)?, Never>) in
-            let handler: @Sendable ((any Error)?) -> Void = { error in
-                cont.resume(returning: error)
-            }
-            UNUserNotificationCenter.current().add(request, withCompletionHandler: handler)
-        }
+        let postError = await Self.post(request)
         if let postError {
             log.warning("Couldn't post notification: \(postError.localizedDescription, privacy: .public)")
         } else {
@@ -595,8 +564,7 @@ public final class EventNotifier {
         Self.publishToWidgetContainer(
             event: event,
             cameraID: cameraID,
-            cameraName: cameraName,
-            snapshotURL: attachment?.url
+            cameraName: cameraName
         )
 
         // 0.6.0 — refresh the per-camera health badge driver after
@@ -616,9 +584,58 @@ public final class EventNotifier {
             event: event,
             cameraID: cameraID,
             cameraName: cameraName,
-            snapshotURL: attachment?.url
+            snapshot: snapshot
         )
         #endif
+    }
+
+    /// Post an alert. If the system refuses it with its picture, post it
+    /// once more without: an alert without a picture beats no alert.
+    /// Returns the error if the alert didn't go out.
+    public static func post(_ request: UNNotificationRequest) async -> (any Error)? {
+        guard let error = await add(request) else { return nil }
+        guard let retry = withoutPicture(request) else { return error }
+        log.warning("Alert refused with its picture, trying without: \(error.localizedDescription, privacy: .public)")
+        removePictureFiles(of: request)
+        return await add(retry)
+    }
+
+    /// The same alert without its picture, or nil if it had none: a second
+    /// try would fail the same way.
+    nonisolated static func withoutPicture(_ request: UNNotificationRequest) -> UNNotificationRequest? {
+        guard !request.content.attachments.isEmpty,
+              let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        content.attachments = []
+        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+    }
+
+    /// The system only takes over the file of an alert it accepts.
+    nonisolated static func removePictureFiles(of request: UNNotificationRequest) {
+        for attachment in request.content.attachments {
+            try? FileManager.default.removeItem(at: attachment.url)
+        }
+    }
+
+    // Use the callback API rather than the `async` overload for the
+    // same reason as `refreshPermissionStatus`: `UNNotificationRequest`
+    // is non-Sendable and the `async` overload's parameter crossing
+    // the MainActor → nonisolated boundary trips Swift 6's
+    // strict-concurrency checker. The callback fires on the
+    // notification queue, never inspects the request from another
+    // isolation context, and just hands us back an optional error.
+    // `(any Error)?` because the target uses `ExistentialAny`.
+    //
+    // The handler is explicitly typed `@Sendable` so Swift 6.2
+    // doesn't infer it as inheriting `@MainActor` — see the long
+    // comment on `refreshPermissionStatus` for what goes wrong when
+    // it does.
+    private static func add(_ request: UNNotificationRequest) async -> (any Error)? {
+        await withCheckedContinuation { (cont: CheckedContinuation<(any Error)?, Never>) in
+            let handler: @Sendable ((any Error)?) -> Void = { error in
+                cont.resume(returning: error)
+            }
+            UNUserNotificationCenter.current().add(request, withCompletionHandler: handler)
+        }
     }
 
     /// Persist the event to the App-Group container that widgets
@@ -629,23 +646,13 @@ public final class EventNotifier {
     private static func publishToWidgetContainer(
         event: BaichuanEvent,
         cameraID: UUID,
-        cameraName: String,
-        snapshotURL: URL?
+        cameraName: String
     ) {
         let aiTags: [String]
         switch event.kind {
         case .ai(let tag): aiTags = [tag]
         case .motionStart, .motionStop: aiTags = ["motion"]
         case .other: aiTags = []
-        }
-        // Copy the snapshot into the App-Group `activity-assets/`
-        // folder so the widget extension can read it without
-        // re-downloading (it has no network entitlement).
-        var assetRelativePath: String?
-        if let snapshotURL,
-           let jpegData = try? Data(contentsOf: snapshotURL),
-           let assetURL = try? SharedContainer.writeActivityFrame(eventID: UUID(), jpegData: jpegData) {
-            assetRelativePath = assetURL.lastPathComponent
         }
         let record = SharedContainer.RecentMotionEvent(
             id: UUID(),
@@ -654,7 +661,8 @@ public final class EventNotifier {
             cameraName: cameraName,
             timestamp: Date(),
             aiTags: aiTags,
-            triggerFrameRelativePath: assetRelativePath
+            // No widget shows this picture, and a Mac never purges the folder.
+            triggerFrameRelativePath: nil
         )
         try? SharedContainer.appendMotionEvent(record, cap: 50)
 
@@ -687,7 +695,7 @@ public final class EventNotifier {
         event: BaichuanEvent,
         cameraID: UUID,
         cameraName: String,
-        snapshotURL: URL?
+        snapshot: Data?
     ) async {
         let aiTags: [String]
         switch event.kind {
@@ -695,7 +703,6 @@ public final class EventNotifier {
         case .motionStart: aiTags = ["motion"]
         case .motionStop, .other: return
         }
-        let jpegData = snapshotURL.flatMap { try? Data(contentsOf: $0) }
         // The controller lives in `AppiOS/Sources/LiveActivities/` —
         // not built by SPM. EventNotifier hands off via a small
         // protocol-typed bridge so AppShared doesn't import iOS-only
@@ -706,7 +713,7 @@ public final class EventNotifier {
             channel: Int(event.channelID),
             cameraName: cameraName,
             aiTags: aiTags,
-            triggerFrameJPEG: jpegData
+            triggerFrameJPEG: snapshot
         )
     }
 
@@ -717,8 +724,6 @@ public final class EventNotifier {
     nonisolated(unsafe) public static var liveActivityBridge: (any MotionEventLiveActivityBridge)? = nil
     #endif
 
-    /// Build the title/body for an event, plus a stable key for the
-    /// throttle map. `nil`-keyed events return an empty triple so the
     /// macOS-only CloudKit relay hook. Publishes the record via the
     /// shared publisher. Errors are logged but never user-visible —
     /// relay is opportunistic; the local notification is the source
@@ -728,7 +733,7 @@ public final class EventNotifier {
         event: BaichuanEvent,
         cameraID: UUID,
         cameraName: String,
-        snapshotFileURL: URL?
+        snapshot: Data?
     ) async {
         let detection: String
         switch event.kind {
@@ -736,16 +741,17 @@ public final class EventNotifier {
         case .motionStart: detection = "motion"
         case .motionStop, .other: return
         }
-        let payload = MotionEvent(
-            cameraID: cameraID,
-            channel: Int(event.channelID),
-            detection: detection,
-            timestamp: Date(),
-            snapshotFileURL: snapshotFileURL,
-            cameraName: cameraName
-        )
-        let publisher = CloudKitMotionEventPublisher()
-        await publisher.publish(payload)
+        await Self.withSnapshotFile(snapshot) { file in
+            let payload = MotionEvent(
+                cameraID: cameraID,
+                channel: Int(event.channelID),
+                detection: detection,
+                timestamp: Date(),
+                snapshotFileURL: file,
+                cameraName: cameraName
+            )
+            await CloudKitMotionEventPublisher().publish(payload)
+        }
     }
     #endif
 
@@ -754,10 +760,10 @@ public final class EventNotifier {
     ///
     /// Strategy:
     ///   * AI event: relay immediately; cancel any pending deferred
-    ///     motion relay for the same channel; record `lastAIRelayAt`.
-    ///   * Motion event: if AI just relayed for this channel, skip.
-    ///     Otherwise, defer the relay by `aiCoFireWindow`. If an AI
-    ///     event arrives in that window it cancels the deferred task.
+    ///     motion relay for the same camera.
+    ///   * Motion event: if AI just relayed for this camera, skip.
+    ///     Otherwise, defer the relay by `MotionRelayMerge.window`. If an
+    ///     AI event arrives in that window it cancels the deferred task.
     ///
     /// Net effect: the iPhone receiver sees one banner per physical
     /// event ("Person detected" when AI was available, "Motion detected"
@@ -767,45 +773,42 @@ public final class EventNotifier {
         event: BaichuanEvent,
         cameraID: UUID,
         cameraName: String,
-        snapshotFileURL: URL?
+        snapshot: Data?
     ) async {
-        let channel = Int(event.channelID)
+        let camera = CameraNotificationPreferences.ChannelKey(
+            deviceID: cameraID,
+            channel: Int(event.channelID)
+        )
         switch event.kind {
         case .ai:
-            if let pending = pendingMotionRelay[channel] {
-                pending.cancel()
-                pendingMotionRelay.removeValue(forKey: channel)
-            }
-            lastAIRelayAt[channel] = Date()
+            relayMerge.aiRelayed(from: camera, at: Date())
             await relayToCloudKit(
                 event: event,
                 cameraID: cameraID,
                 cameraName: cameraName,
-                snapshotFileURL: snapshotFileURL
+                snapshot: snapshot
             )
         case .motionStart:
-            if let lastAI = lastAIRelayAt[channel],
-               Date().timeIntervalSince(lastAI) < Self.aiCoFireWindow {
-                log.debug("Skipping motion relay on channel \(channel) — AI relayed within co-fire window")
+            if relayMerge.aiCoversMotion(from: camera, at: Date()) {
+                log.debug("Skipping motion relay on channel \(camera.channel) — AI relayed within co-fire window")
                 return
             }
-            pendingMotionRelay[channel]?.cancel()
             let capturedEvent = event
             let capturedCameraID = cameraID
             let capturedCameraName = cameraName
-            let capturedSnapshot = snapshotFileURL
-            let delaySeconds = Self.aiCoFireWindow
-            pendingMotionRelay[channel] = Task { @MainActor [weak self] in
+            let delaySeconds = MotionRelayMerge.window
+            let relay = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
                 if Task.isCancelled { return }
                 await self?.relayToCloudKit(
                     event: capturedEvent,
                     cameraID: capturedCameraID,
                     cameraName: capturedCameraName,
-                    snapshotFileURL: capturedSnapshot
+                    snapshot: snapshot
                 )
-                self?.pendingMotionRelay.removeValue(forKey: channel)
+                self?.relayMerge.motionRelayed(from: camera)
             }
+            relayMerge.holdMotion(relay, from: camera)
         case .motionStop, .other:
             return
         }
@@ -814,9 +817,8 @@ public final class EventNotifier {
     #endif
 
     /// Decision tree for a Baichuan event. Three outcomes:
-    ///   - `.composed` — passed all `format`-level filters; this is
-    ///     the title/body the user should see and the cache key for
-    ///     the throttle.
+    ///   - `.composed` — passed the category filters; this is the
+    ///     title/body the user should see.
     ///   - `.suppressedForLog` — the user has explicitly muted this
     ///     class of event (AI master off, per-tag off, or motion-only
     ///     off). The notification log records it so the user can see
@@ -824,7 +826,7 @@ public final class EventNotifier {
     ///   - `.ignored` — non-notifiable event kind (motion-stop, other)
     ///     that should never appear in the user log.
     enum FormatResult {
-        case composed(title: String, body: String, throttleKey: String, tag: String?)
+        case composed(title: String, body: String, tag: String?)
         case suppressedForLog(syntheticTitle: String, tag: String?, reason: NotificationRecord.DeliveryStatus)
         case ignored
     }
@@ -849,7 +851,6 @@ public final class EventNotifier {
             return .composed(
                 title: synthetic,
                 body: cameraName,
-                throttleKey: "\(event.channelID)-ai-\(tag)",
                 tag: tag
             )
         case .motionStart:
@@ -866,7 +867,6 @@ public final class EventNotifier {
             return .composed(
                 title: "Motion detected",
                 body: cameraName,
-                throttleKey: "\(event.channelID)-motion",
                 tag: nil
             )
         case .motionStop, .other:
@@ -891,47 +891,11 @@ public final class EventNotifier {
         return false
     }
 
-    /// Back-compat shim used by the existing `notify(...)` body until
-    /// the call site is updated. Returns empty strings on every
-    /// non-`.composed` result.
-    func format(event: BaichuanEvent, cameraName: String) -> (title: String, body: String, throttleKey: String) {
-        if case .composed(let title, let body, let key, _) = classify(event: event, cameraName: cameraName) {
-            return (title, body, key)
-        }
-        return ("", "", "")
-    }
-
-    /// Stable throttle key derived purely from `event.kind` and the
-    /// channel ID. Same value `classify(...)` returns inside
-    /// `.composed`, but also valid for events the user has muted
-    /// locally (which `classify` returns as `.suppressedForLog`) so
-    /// the CloudKit relay branch in `notify(...)` can still cooldown-
-    /// gate publication. Returns nil for non-notifiable kinds
-    /// (motion-stop, other).
-    nonisolated public static func throttleKey(for event: BaichuanEvent) -> String? {
-        switch event.kind {
-        case .ai(let tag): return "\(event.channelID)-ai-\(tag)"
-        case .motionStart: return "\(event.channelID)-motion"
-        case .motionStop, .other: return nil
-        }
-    }
-
-    private func consumeLocalNotificationCooldown(for key: String) -> Bool {
-        if let last = lastNotifiedAt[key],
-           Date().timeIntervalSince(last) < Self.cooldown {
-            return false
-        }
-        lastNotifiedAt[key] = Date()
-        return true
-    }
-
-    private func consumeRelayCooldown(for key: String) -> Bool {
-        if let last = lastRelayedAt[key],
-           Date().timeIntervalSince(last) < Self.cooldown {
-            return false
-        }
-        lastRelayedAt[key] = Date()
-        return true
+    /// Groups one camera's alerts into one stack in Notification Center.
+    /// `NotificationService.enrich(...)` builds the same string without
+    /// importing this module; keep them in sync.
+    nonisolated public static func threadIdentifier(cameraID: UUID, channel: Int) -> String {
+        "\(cameraID.uuidString)-ch-\(channel)"
     }
 
     /// Write a dropped-event record into the notification log. Called
@@ -963,11 +927,54 @@ public final class EventNotifier {
         await NotificationHistory.shared.record(record)
     }
 
-    /// Download the snapshot JPEG to a temp file and wrap it in a
-    /// `UNNotificationAttachment`. AppKit auto-moves the file into its
-    /// own storage on `add(request:)`, so we don't need to keep the temp
-    /// path around afterward.
-    private func downloadSnapshotAttachment(from url: URL) async -> UNNotificationAttachment? {
+    /// Save a snapshot to a temp file of its own. The `.jpg` extension is
+    /// what `UNNotificationAttachment` goes by.
+    static func writeSnapshotFile(_ jpeg: Data) throws -> URL {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reolens-snap-\(UUID().uuidString).jpg")
+        try jpeg.write(to: file)
+        return file
+    }
+
+    /// Run `body` with the snapshot in its own temp file, which is removed
+    /// when `body` is done. Without a snapshot, or if it can't be saved,
+    /// `body` runs with nil.
+    static func withSnapshotFile(_ jpeg: Data?, _ body: @MainActor (URL?) async -> Void) async {
+        let file = jpeg.flatMap { try? writeSnapshotFile($0) }
+        defer { if let file { try? FileManager.default.removeItem(at: file) } }
+        await body(file)
+    }
+
+    /// Wrap the snapshot in a `UNNotificationAttachment`. The system moves
+    /// the file into its own storage on `add(request:)`, so nobody else may
+    /// use its path.
+    public static func snapshotAttachment(for jpeg: Data) -> UNNotificationAttachment? {
+        do {
+            let file = try writeSnapshotFile(jpeg)
+            do {
+                return try UNNotificationAttachment(
+                    identifier: file.lastPathComponent,
+                    url: file,
+                    options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
+                )
+            } catch {
+                try? FileManager.default.removeItem(at: file)
+                throw error
+            }
+        } catch {
+            log.warning("Couldn't attach the snapshot: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    /// A camera can answer HTTP 200 with an error text, for example when the
+    /// token is from before its restart. The system refuses an alert with
+    /// such a "picture".
+    nonisolated static func isPicture(_ data: Data) -> Bool {
+        data.starts(with: [0xFF, 0xD8])
+    }
+
+    private func downloadSnapshot(from url: URL) async -> Data? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 2
         config.timeoutIntervalForResource = 4
@@ -978,19 +985,14 @@ public final class EventNotifier {
                 log.warning("Snap returned HTTP \(http.statusCode); skipping attachment")
                 return nil
             }
-            // UNNotificationAttachment requires the file to exist at the
-            // referenced URL with a recognized extension. Save the JPEG to
-            // a uniquely-named file under the temp directory.
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("reolens-snap-\(UUID().uuidString).jpg")
-            try data.write(to: dest)
-            return try UNNotificationAttachment(
-                identifier: dest.lastPathComponent,
-                url: dest,
-                options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
-            )
+            guard Self.isPicture(data) else {
+                log.warning("Snap returned no JPEG (\(data.count) bytes); skipping attachment")
+                return nil
+            }
+            return data
         } catch {
-            log.warning("Snapshot download failed: \(error.localizedDescription, privacy: .public)")
+            // Not `localizedDescription`: for a certificate error it names the host.
+            log.warning("Snapshot download failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return nil
         }
     }

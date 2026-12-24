@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import UserNotifications
 @testable import AppShared
 import ReolinkBaichuan
 import ReolinkAPI
@@ -9,7 +10,7 @@ import ReolinkAPI
 /// but we can exercise:
 ///
 ///   * Per-tag mute logic via the settings persistence
-///   * Throttle-key shape (stable across same-channel + same-detection)
+///   * Alert limits and grouping, which are kept per camera
 ///   * AppGroup write-side via `publishToWidgetContainer` reachable
 ///     through a real motion-event path
 ///
@@ -51,91 +52,192 @@ struct EventNotifierPerTagMuteTests {
     }
 }
 
-/// 0.6.6 — `throttleKey(for:)` underpins the bug fix for
-/// "iOS push notifications don't arrive when the app is minimized".
-/// Before the fix, `notify()` only computed the throttle key inside
-/// `classify`'s `.composed` branch. When a category was locally
-/// muted (notifyAI / notifyMotion / notifyPerTag → `.suppressedForLog`),
-/// `notify()` short-circuited and the CloudKit relay never ran — so
-/// iPhone subscribers never received silent pushes for plain motion
-/// (which defaults to muted on macOS). The static helper guarantees
-/// the relay branch has a stable key regardless of local mute state,
-/// and the receiving device applies its own per-category preferences
-/// when posting the notification from the silent push.
-@Suite("EventNotifier throttle key derivation")
-struct EventNotifierThrottleKeyTests {
+/// One notifier serves every camera, and a camera without a hub is always
+/// channel 0. Limits kept by channel alone made one camera hold back
+/// another camera's alerts.
+@Suite("Alert limits are kept per camera")
+struct AlertLimitsTests {
 
-    @Test("motionStart event yields stable channel-scoped key")
-    func motionStartKey() {
-        let event = BaichuanEvent(channelID: 0, kind: .motionStart, raw: "")
-        #expect(EventNotifier.throttleKey(for: event) == "0-motion")
+    private typealias Camera = CameraNotificationPreferences.ChannelKey
+
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
+    private let frontDoor = Camera(deviceID: UUID(), channel: 0)
+    private let driveway = Camera(deviceID: UUID(), channel: 0)
+
+    @Test("Two cameras on channel 0 both alert for the same detection at the same moment",
+          arguments: [BaichuanEvent.Kind.ai("people"), .motionStart])
+    func camerasDoNotShareACooldown(kind: BaichuanEvent.Kind) {
+        var cooldown = AlertCooldown()
+        let first = cooldown.consume(kind, from: frontDoor, at: now)
+        let second = cooldown.consume(kind, from: driveway, at: now)
+        #expect(first)
+        #expect(second)
     }
 
-    @Test("AI event yields channel-and-tag-scoped key")
-    func aiEventKey() {
-        let event = BaichuanEvent(channelID: 2, kind: .ai("people"), raw: "")
-        #expect(EventNotifier.throttleKey(for: event) == "2-ai-people")
+    @Test("Two channels of one hub don't hold each other back")
+    func hubChannelsDoNotShareACooldown() {
+        let hub = UUID()
+        var cooldown = AlertCooldown()
+        let first = cooldown.consume(.ai("people"), from: Camera(deviceID: hub, channel: 0), at: now)
+        let second = cooldown.consume(.ai("people"), from: Camera(deviceID: hub, channel: 1), at: now)
+        #expect(first)
+        #expect(second)
     }
 
-    @Test("motionStop and other event kinds yield nil")
-    func nonNotifiableKindsYieldNil() {
-        let stop = BaichuanEvent(channelID: 0, kind: .motionStop, raw: "")
-        let other = BaichuanEvent(channelID: 1, kind: .other, raw: "")
-        #expect(EventNotifier.throttleKey(for: stop) == nil)
-        #expect(EventNotifier.throttleKey(for: other) == nil)
-    }
-
-    @Test("throttleKey matches the key embedded in classify's .composed result")
-    @MainActor
-    func matchesComposedClassification() {
-        let notifier = EventNotifier.shared
-        let original = notifier.notifyPerTag
-        defer { notifier.notifyPerTag = original }
-        // Ensure every category is ON so classify returns .composed.
-        notifier.notifyPerTag = Dictionary(
-            uniqueKeysWithValues: DetectionType.allCases.map { ($0, true) }
-        )
-
-        let cases: [(BaichuanEvent, String)] = [
-            (BaichuanEvent(channelID: 0, kind: .motionStart, raw: ""), "0-motion"),
-            (BaichuanEvent(channelID: 3, kind: .motionStart, raw: ""), "3-motion"),
-            (BaichuanEvent(channelID: 1, kind: .ai("vehicle"), raw: ""), "1-ai-vehicle"),
-            (BaichuanEvent(channelID: 4, kind: .ai("dog_cat"), raw: ""), "4-ai-dog_cat"),
-        ]
-        for (event, expectedKey) in cases {
-            #expect(EventNotifier.throttleKey(for: event) == expectedKey)
-            let result = notifier.classify(event: event, cameraName: "Test")
-            if case .composed(_, _, let composedKey, _) = result {
-                #expect(composedKey == expectedKey)
-                #expect(EventNotifier.throttleKey(for: event) == composedKey)
-            } else {
-                Issue.record("Expected .composed for \(event.kind), got \(result)")
-            }
+    @Test("The same camera is held back for 30 seconds, then alerts again")
+    func sameCameraIsHeldBack() {
+        var cooldown = AlertCooldown()
+        let passed = [0, 0, 29.9, 30].map {
+            cooldown.consume(.ai("people"), from: frontDoor, at: now.addingTimeInterval($0))
         }
+        #expect(passed == [true, false, false, true])
     }
 
-    @Test("throttleKey is still computable when category mute would suppress local post")
-    @MainActor
-    func keyAvailableEvenWhenLocallyMuted() {
-        let notifier = EventNotifier.shared
-        let original = notifier.notifyPerTag
-        defer { notifier.notifyPerTag = original }
-        // Mute the Motion category — the default-OFF state that
-        // historically caused real motion events to bypass the relay
-        // entirely. The relay key must still be derivable.
-        var copy = notifier.notifyPerTag
-        copy[.motion] = false
-        notifier.notifyPerTag = copy
-        let event = BaichuanEvent(channelID: 0, kind: .motionStart, raw: "")
-        let result = notifier.classify(event: event, cameraName: "Test")
-        // classify returns suppressedForLog — but the throttle key
-        // helper sidesteps classify and still produces the key the
-        // relay cooldown needs.
-        if case .suppressedForLog = result {
-            #expect(EventNotifier.throttleKey(for: event) == "0-motion")
-        } else {
-            Issue.record("Expected .suppressedForLog when Motion is muted, got \(result)")
+    @Test("A clock set backward doesn't silence a camera")
+    func backwardClockStillAlerts() {
+        var cooldown = AlertCooldown()
+        let passed = [0, -3600, -3590].map {
+            cooldown.consume(.ai("people"), from: frontDoor, at: now.addingTimeInterval($0))
         }
+        // The new cooldown counts from the corrected time.
+        #expect(passed == [true, true, false])
+    }
+
+    @Test("A clock set backward doesn't hide motion behind an earlier AI event")
+    func backwardClockStillRelaysMotion() {
+        var merge = MotionRelayMerge()
+        merge.aiRelayed(from: frontDoor, at: now)
+        #expect(!merge.aiCoversMotion(from: frontDoor, at: now.addingTimeInterval(-3600)))
+    }
+
+    @Test("Different detections on one camera have separate cooldowns")
+    func kindsDoNotShareACooldown() {
+        var cooldown = AlertCooldown()
+        let kinds: [BaichuanEvent.Kind] = [.ai("people"), .ai("vehicle"), .motionStart]
+        let passed = kinds.map { cooldown.consume($0, from: frontDoor, at: now) }
+        #expect(passed == [true, true, true])
+    }
+
+    @Test("An AI event covers motion from its own camera only, for 2.5 seconds")
+    func aiCoversMotionPerCamera() {
+        var merge = MotionRelayMerge()
+        merge.aiRelayed(from: frontDoor, at: now)
+        #expect(merge.aiCoversMotion(from: frontDoor, at: now.addingTimeInterval(2.4)))
+        #expect(!merge.aiCoversMotion(from: frontDoor, at: now.addingTimeInterval(2.5)))
+        #expect(!merge.aiCoversMotion(from: driveway, at: now))
+        #expect(!merge.aiCoversMotion(from: Camera(deviceID: frontDoor.deviceID, channel: 1), at: now))
+    }
+
+    // On the main actor without an `await`, so the held tasks never start.
+    @Test("An AI event cancels its own camera's waiting motion alert only")
+    @MainActor
+    func aiCancelsMotionPerCamera() {
+        let frontDoorMotion = Task { @MainActor in }
+        let drivewayMotion = Task { @MainActor in }
+        var merge = MotionRelayMerge()
+        merge.holdMotion(frontDoorMotion, from: frontDoor)
+        merge.holdMotion(drivewayMotion, from: driveway)
+        #expect(!frontDoorMotion.isCancelled)
+
+        merge.aiRelayed(from: frontDoor, at: now)
+        #expect(frontDoorMotion.isCancelled)
+        #expect(!drivewayMotion.isCancelled)
+    }
+
+    @Test("A new motion alert replaces the one its camera is waiting to send")
+    @MainActor
+    func newMotionReplacesWaitingOne() {
+        let earlier = Task { @MainActor in }
+        let later = Task { @MainActor in }
+        var merge = MotionRelayMerge()
+        merge.holdMotion(earlier, from: frontDoor)
+        merge.holdMotion(later, from: frontDoor)
+        #expect(earlier.isCancelled)
+        #expect(!later.isCancelled)
+    }
+
+    @Test("A motion alert that went out is no longer canceled by an AI event")
+    @MainActor
+    func sentMotionIsNotCanceled() {
+        let frontDoorMotion = Task { @MainActor in }
+        let drivewayMotion = Task { @MainActor in }
+        var merge = MotionRelayMerge()
+        merge.holdMotion(frontDoorMotion, from: frontDoor)
+        merge.holdMotion(drivewayMotion, from: driveway)
+        merge.motionRelayed(from: frontDoor)
+        merge.aiRelayed(from: frontDoor, at: now)
+        merge.aiRelayed(from: driveway, at: now)
+        #expect(!frontDoorMotion.isCancelled)
+        #expect(drivewayMotion.isCancelled)
+    }
+
+    @Test("Notification Center groups alerts by camera, not by channel")
+    func threadsArePerCamera() {
+        func thread(_ camera: Camera) -> String {
+            EventNotifier.threadIdentifier(cameraID: camera.deviceID, channel: camera.channel)
+        }
+        #expect(thread(frontDoor) == thread(frontDoor))
+        #expect(thread(frontDoor) != thread(driveway))
+        #expect(thread(frontDoor) != thread(Camera(deviceID: frontDoor.deviceID, channel: 1)))
+    }
+}
+
+/// The system refuses an alert whose attachment isn't a real picture, so a
+/// bad picture must never cost the alert. Nothing here posts anything.
+@Suite("A bad picture doesn't cost the alert")
+struct AlertPictureTests {
+
+    @Test("A JPEG is a picture")
+    func jpegIsAPicture() {
+        #expect(EventNotifier.isPicture(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])))
+    }
+
+    @Test("A camera's error text or an empty answer is not a picture", arguments: [
+        // What a camera sends with HTTP 200 when the token is from before its restart.
+        #"[{"cmd":"Snap","code":1,"error":{"rspCode":-6,"detail":"please login first"}}]"#,
+        "",
+    ])
+    func errorTextIsNotAPicture(answer: String) {
+        #expect(!EventNotifier.isPicture(Data(answer.utf8)))
+    }
+
+    @Test("A refused alert is tried again as the same alert without its picture")
+    @MainActor
+    func retryDropsOnlyThePicture() throws {
+        let file = try EventNotifier.writeSnapshotFile(Data("not a picture".utf8))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let content = UNMutableNotificationContent()
+        content.title = "Person detected"
+        content.body = "Front Door"
+        content.threadIdentifier = "front-door"
+        content.userInfo = [EventNotifier.userInfoChannelKey: 3]
+        content.attachments = [try UNNotificationAttachment(identifier: "picture", url: file)]
+        let refused = UNNotificationRequest(identifier: "alert", content: content, trigger: nil)
+
+        let retry = try #require(EventNotifier.withoutPicture(refused))
+        #expect(retry.content.attachments.isEmpty)
+        #expect(retry.identifier == "alert")
+        #expect(retry.content.title == "Person detected")
+        #expect(retry.content.body == "Front Door")
+        #expect(retry.content.threadIdentifier == "front-door")
+        #expect(retry.content.userInfo[EventNotifier.userInfoChannelKey] as? Int == 3)
+    }
+
+    @Test("A refused alert that had no picture isn't tried again")
+    func noRetryWithoutPicture() {
+        let refused = UNNotificationRequest(identifier: "alert", content: UNMutableNotificationContent(), trigger: nil)
+        #expect(EventNotifier.withoutPicture(refused) == nil)
+    }
+
+    @Test("A refused alert's picture file is removed")
+    @MainActor
+    func refusedPictureFileIsRemoved() throws {
+        let content = UNMutableNotificationContent()
+        let attachment = try #require(EventNotifier.snapshotAttachment(for: Data([0xFF, 0xD8])))
+        content.attachments = [attachment]
+        #expect(FileManager.default.fileExists(atPath: attachment.url.path))
+        EventNotifier.removePictureFiles(of: UNNotificationRequest(identifier: "alert", content: content, trigger: nil))
+        #expect(!FileManager.default.fileExists(atPath: attachment.url.path))
     }
 }
 

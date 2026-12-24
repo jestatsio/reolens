@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await RelayDiagnostics.shared.recordSilentPushReceived()
             let subscriber = CloudKitMotionEventSubscriber()
             if let motionEvent = await subscriber.fetch(recordID: recordID) {
-                await postLocalNotification(for: motionEvent)
+                await postLocalNotification(for: motionEvent, recordName: recordID.recordName)
                 completionHandler(.newData)
             } else {
                 completionHandler(.failed)
@@ -315,7 +315,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// permission gates so the user's notification preferences (per-
     /// tag mutes, motion-only off, master enable) apply uniformly
     /// to local AND relayed events.
-    private func postLocalNotification(for event: MotionEvent) async {
+    private func postLocalNotification(for event: MotionEvent, recordName: String) async {
         // Honor master + per-tag user preferences before posting.
         let notifier = EventNotifier.shared
         // Prefer the publisher-supplied name embedded in the CKRecord.
@@ -377,28 +377,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         content.title = title
         content.body = cameraName
         content.sound = .default
-        content.threadIdentifier = "ch-\(event.channel)"
+        content.threadIdentifier = EventNotifier.threadIdentifier(
+            cameraID: event.cameraID,
+            channel: event.channel
+        )
         content.categoryIdentifier = "reolens.alarm"
         content.userInfo = [
             EventNotifier.userInfoCameraIDKey: event.cameraID.uuidString,
             EventNotifier.userInfoChannelKey: event.channel,
             EventNotifier.userInfoEventTimeKey: event.timestamp.timeIntervalSince1970,
         ]
-        if let snapshotURL = event.snapshotFileURL {
-            // CloudKit-staged snapshots arrive as local file URLs;
-            // copy into our temp dir with a recognized extension so
-            // UNNotificationAttachment accepts them.
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("reolens-relay-\(UUID().uuidString).jpg")
-            if (try? FileManager.default.copyItem(at: snapshotURL, to: dest)) != nil,
-               let attachment = try? UNNotificationAttachment(
-                identifier: dest.lastPathComponent,
-                url: dest,
-                options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
-               ) {
-                content.attachments = [attachment]
-            }
-        }
+        // Read it before the wait below; CloudKit's file may be gone after it.
+        let picture = RelayedAlert.picture(at: event.snapshotFileURL)
         log.info("Relayed motion received (channel \(event.channel), detection \(event.detection, privacy: .public))")
 
         // 0.6.11 — post the enriched local notification IF the NSE
@@ -416,47 +406,44 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // properly-enriched banner; we just need to detect when the
         // NSE failed and post our own.
         //
-        // Coordination is via the App Group `UserDefaults` keys the
-        // NSE writes for telemetry. After the host fetch returns, we
-        // wait up to ~17 s (the NSE's retry budget plus a small
-        // buffer) for the NSE to settle, then check its outcome:
-        //   * Success in the recent window → skip our local post;
-        //     the user already has an enriched NSE banner.
-        //   * Anything else (failure, timeout, no recent invocation)
-        //     → post the enriched local notification. iOS groups it
-        //     with the NSE's fallback banner via threadIdentifier so
-        //     the user sees one entry in Notification Center.
-        let pushArrivalDate = Date()
+        // Coordination is via a list of record names the NSE keeps in
+        // the App Group `UserDefaults`. After the host fetch returns, we
+        // wait ~17 s (the NSE's retry budget plus a small buffer) for
+        // the NSE to settle, then look for this event's own record:
+        //   * Listed → skip our local post; the user already has an
+        //     enriched NSE banner.
+        //   * Not listed (failure, timeout, no list) → post the enriched
+        //     local notification and pull this record's plain banner. An
+        //     NSE that succeeds after this check adds a second alert,
+        //     which is better than none.
         let waitForNSESeconds: TimeInterval = 17
         try? await Task.sleep(nanoseconds: UInt64(waitForNSESeconds * 1_000_000_000))
-        let nseHandledSuccessfully = AppDelegate.nseHandledRecently(after: pushArrivalDate)
+        let enriched = UserDefaults(suiteName: SharedContainer.groupIdentifier)?
+            .stringArray(forKey: RelayedAlert.enrichedRecordNamesKey)
 
-        if !nseHandledSuccessfully {
-            // Remove any un-enriched NSE banner for this channel so
-            // the user doesn't see two banners stack briefly. The
-            // NSE-delivered notification has the same threadIdentifier
-            // ("ch-N") set in `NotificationService.enrich(...)`, so we
-            // can find and pull it.
-            let threadID = "ch-\(event.channel)"
-            let center = UNUserNotificationCenter.current()
-            let delivered = await center.deliveredNotifications()
-            let staleIDs = delivered
-                .filter { $0.request.content.threadIdentifier == threadID }
-                .map(\.request.identifier)
-            if !staleIDs.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: staleIDs)
+        var postError: (any Error)?
+        if !RelayedAlert.wasEnriched(recordName, in: enriched) {
+            if let picture, let attachment = EventNotifier.snapshotAttachment(for: picture) {
+                content.attachments = [attachment]
             }
-
+            let center = UNUserNotificationCenter.current()
             let request = UNNotificationRequest(
                 identifier: event.id.uuidString,
                 content: content,
                 trigger: nil
             )
-            do {
-                try await center.add(request)
+            postError = await EventNotifier.post(request)
+            if let postError {
+                log.warning("Failed to post enriched local notification: \(postError.localizedDescription, privacy: .public)")
+            } else {
                 log.info("Posted enriched local notification (NSE race fallback)")
-            } catch {
-                log.warning("Failed to post enriched local notification: \(error.localizedDescription, privacy: .public)")
+                // Only now that ours is posted, pull this record's plain
+                // banner. Alerts for other records stay.
+                let delivered = await center.deliveredNotifications()
+                center.removeDeliveredNotifications(withIdentifiers: RelayedAlert.identifiersToReplace(
+                    for: recordName,
+                    in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }
+                ))
             }
         } else {
             log.info("Skipping local post — NSE already delivered enriched banner")
@@ -476,7 +463,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             title: title,
             body: cameraName,
             thumbnailRelativePath: nil,
-            deliveryStatus: .posted
+            deliveryStatus: postError == nil ? .posted : .failed
         )
         await NotificationHistory.shared.record(postedRecord)
 
@@ -504,33 +491,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // server-free "Live Activity relay": the Hub already published
         // the MotionEvent; we update the activity locally here (a true
         // ActivityKit push would need a provider server — AGENTS.md §5).
-        await LiveActivityRelayUpdater.apply(event)
-    }
-
-    /// 0.6.11 — check whether the Notification Service Extension
-    /// successfully enriched the current push within a recent window.
-    ///
-    /// The NSE writes its outcome telemetry to the shared App Group
-    /// `UserDefaults` (keys mirrored from
-    /// `AppiOS/NotificationService/NotificationService.swift`). If the
-    /// last invocation landed after `cutoff` and reported "success",
-    /// the user already has an enriched NSE-delivered banner and the
-    /// host app should skip its local fallback post.
-    ///
-    /// Returns false when:
-    ///   * The App Group isn't accessible (entitlement misconfig),
-    ///   * No NSE invocation has been recorded after `cutoff`,
-    ///   * The most recent outcome isn't "success".
-    nonisolated static func nseHandledRecently(after cutoff: Date) -> Bool {
-        guard let defaults = UserDefaults(suiteName: "group.com.reolens.Reolens") else {
-            return false
-        }
-        let lastInvocationEpoch = defaults.object(forKey: "nse.lastInvocationDate") as? Double
-        guard let lastInvocationEpoch else { return false }
-        let lastInvocation = Date(timeIntervalSince1970: lastInvocationEpoch)
-        guard lastInvocation >= cutoff else { return false }
-        let outcome = defaults.string(forKey: "nse.lastOutcome")
-        return outcome == "success"
+        await LiveActivityRelayUpdater.apply(event, picture: picture)
     }
 }
 
