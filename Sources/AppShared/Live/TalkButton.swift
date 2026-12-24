@@ -46,7 +46,7 @@ struct TalkButton: View {
             .foregroundStyle(.white)
             .padding(.horizontal, hasLabel ? 18 : 0)
             .frame(minWidth: 52, minHeight: Self.height)
-            .background(talk.isTalking ? Color.red : Color.accentColor, in: .capsule)
+            .modifier(Fill(color: talk.isTalking ? .red : .accentColor, isGlass: isOverVideo))
             .contentShape(.capsule)
             .help(talk.isTalking ? "Release to stop talking." : "Hold to talk through the camera.")
             .accessibilityElement()
@@ -98,6 +98,20 @@ struct TalkButton: View {
         .onChange(of: talk.isHeld || talk.isTalking) { _, isUsed in onUse(isUsed) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { talk.release() }
+        }
+    }
+
+    /// Glass like the other controls over the video, and a plain fill below it.
+    private struct Fill: ViewModifier {
+        let color: Color
+        let isGlass: Bool
+
+        func body(content: Content) -> some View {
+            if isGlass {
+                content.glassEffect(.regular.tint(color).interactive(), in: .capsule)
+            } else {
+                content.background(color, in: .capsule)
+            }
         }
     }
 
