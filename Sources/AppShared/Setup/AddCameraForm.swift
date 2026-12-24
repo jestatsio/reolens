@@ -38,15 +38,25 @@ struct AddCameraForm: View {
             && !draft.username.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    /// A long one leaves no room for the title of the sheet on a small iPhone.
+    private var addTitle: String {
+        #if os(macOS)
+        targets.count > 1 ? "Add \(targets.count) Cameras" : "Add Camera"
+        #else
+        targets.count > 1 ? "Add \(targets.count)" : "Add"
+        #endif
+    }
+
     var body: some View {
         Form {
             Group {
                 scanSection
+                // Next to the cameras it is about, where it can be seen.
+                anywaySection
                 addressSection
                 signInSection
             }
             .disabled(model.isSigningIn)
-            anywaySection
             Section {
                 Text("Passwords are stored on this device's Keychain. Your camera list and grid layout sync across devices via iCloud; passwords do not leave the device they were entered on unless you turn on sharing in Settings.")
                     .font(.footnote)
@@ -56,7 +66,8 @@ struct AddCameraForm: View {
         .formStyle(.grouped)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(targets.count > 1 ? "Add \(targets.count) Cameras" : "Add Camera") { addRequest += 1 }
+                Button(addTitle) { addRequest += 1 }
+                    .accessibilityLabel(targets.count > 1 ? "Add \(targets.count) Cameras" : "Add Camera")
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canAdd)
             }
@@ -128,6 +139,7 @@ struct AddCameraForm: View {
     private var addressSection: some View {
         Section {
             TextField("Host or IP", text: $draft.host)
+                .accessibilityLabel("Host or IP")
                 #if os(iOS)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -141,6 +153,7 @@ struct AddCameraForm: View {
             inlineError(.host)
             if let attempt = model.attempts[.typed] { AttemptLine(attempt: attempt) }
             TextField("Display name (optional)", text: $draft.displayName)
+                .accessibilityLabel("Display name, optional")
                 .textContentType(.name)
                 #if os(iOS)
                 .textInputAutocapitalization(.words)
@@ -148,16 +161,18 @@ struct AddCameraForm: View {
                 // One name for several cameras makes no sense.
                 .disabled(targets.count > 1 && !targets.contains(.typed))
             DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
-                TextField("Port", text: $draft.port)
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .focused($focusedField, equals: .port)
-                    .onChange(of: draft.port) {
-                        fieldErrors[.port] = nil
-                        fieldErrors[.host] = nil
-                        model.typedChanged()
-                    }
+                LabeledField("Port") {
+                    TextField("Port", text: $draft.port)
+                        #if os(iOS)
+                        .keyboardType(.numberPad)
+                        #endif
+                        .focused($focusedField, equals: .port)
+                        .onChange(of: draft.port) {
+                            fieldErrors[.port] = nil
+                            fieldErrors[.host] = nil
+                            model.typedChanged()
+                        }
+                }
                 inlineError(.port)
                 Toggle("Use HTTPS", isOn: $draft.useHTTPS)
                 Picker("Preferred codec", selection: $draft.preferredCodec) {
@@ -174,23 +189,25 @@ struct AddCameraForm: View {
 
     private var signInSection: some View {
         Section {
-            TextField("Username", text: $draft.username)
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                #endif
-                .focused($focusedField, equals: .username)
-                .onChange(of: draft.username) {
-                    fieldErrors[.username] = nil
-                    fieldErrors[.host] = nil
-                }
+            LabeledField("Username") {
+                TextField("Username", text: $draft.username)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    #endif
+                    .focused($focusedField, equals: .username)
+                    .onChange(of: draft.username) {
+                        fieldErrors[.username] = nil
+                        fieldErrors[.host] = nil
+                    }
+            }
             inlineError(.username)
             SecureField("Password", text: $password)
         } header: {
             Text("Sign In")
         } footer: {
             if targets.count > 1 {
-                Text("Reolens uses this for all \(targets.count) cameras. Add cameras with another password separately.")
+                Text("Reolens uses this for \(targets.count == 2 ? "both" : "all \(targets.count)") cameras. Add cameras with another password separately.")
             }
         }
     }
@@ -251,6 +268,30 @@ struct AddCameraForm: View {
     }
 }
 
+/// The Mac shows a field's name beside it. iPhone and iPad show it only while the
+/// field is empty, and these start with a value.
+private struct LabeledField<Field: View>: View {
+    let name: String
+    @ViewBuilder let field: Field
+
+    init(_ name: String, @ViewBuilder field: () -> Field) {
+        self.name = name
+        self.field = field()
+    }
+
+    var body: some View {
+        #if os(macOS)
+        field
+        #else
+        LabeledContent(name) {
+            field
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel(name)
+        }
+        #endif
+    }
+}
+
 /// A camera from the scan. A tap chooses it, or not anymore.
 private struct FoundCameraRow: View {
     let device: DiscoveredDevice
@@ -259,6 +300,8 @@ private struct FoundCameraRow: View {
     let isChosen: Bool
     let attempt: AddCameras.Attempt?
     let toggle: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var name: String? { saved?.displayName ?? device.name }
 
@@ -273,12 +316,18 @@ private struct FoundCameraRow: View {
     }
 
     private var content: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .frame(minWidth: 24)
-                .accessibilityHidden(true)
+        // Side by side, the largest text would have room for a few letters only.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if !textSize.isAccessibilitySize {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                    .frame(minWidth: 24)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name ?? device.host)
                 Text(name == nil ? device.kindHint : "\(device.kindHint) · \(device.host)")
@@ -291,7 +340,7 @@ private struct FoundCameraRow: View {
                 }
                 if let attempt { AttemptLine(attempt: attempt) }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if saved != nil {
                 Text("Added")
                     .font(.callout)
@@ -330,9 +379,14 @@ private struct AttemptLine: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         case .failed(let reason):
-            Label(reason.shortText, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
-                .foregroundStyle(.red)
+            // A label would get the wide gap of a list row.
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .accessibilityHidden(true)
+                Text(reason.shortText)
+            }
+            .font(.caption)
+            .foregroundStyle(.red)
         }
     }
 }
