@@ -15,13 +15,23 @@ public enum ReolinkClientError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .transport(let e): return "Transport error: \(e)"
+        // Codes only: a URLError prints its URL, with the address and the token.
+        case .transport(let e): return "Transport error: \(ConnectErrorDetail.codes(for: e))"
         case .malformedResponse(let s): return "Malformed response: \(s)"
-        case .http(let status, let body): return "HTTP \(status): \(body ?? "<no body>")"
+        case .http(let status, _): return "HTTP \(status)"
         case .loginFailed(let e): return "Login failed: \(e?.description ?? "unknown")"
         case .notLoggedIn: return "Not logged in"
         case .commandFailed(let cmd, let e): return "Command \(cmd) failed: \(e.description)"
         case .emptyResponse: return "Empty response"
+        }
+    }
+
+    /// The camera refuses the account or its password. See `CGIError.refusesLogin`.
+    public var refusesLogin: Bool {
+        switch self {
+        case .loginFailed(let error?), .commandFailed(_, let error): return error.refusesLogin
+        case .http(let status, _): return status == 401 || status == 403
+        default: return false
         }
     }
 }
@@ -37,6 +47,10 @@ public actor CGIClient {
     private let decoder: JSONDecoder
     private var token: Token?
     private var loginTask: Task<Token, any Error>?
+    private var loginFailedOnce = false
+    /// Set when the camera refuses the password. From then on `login()` fails
+    /// without asking the camera, so nothing in the background locks the account.
+    public private(set) var loginRefusal: ReolinkClientError?
     private var turnTaken = false
     private var turnWaiters: [CheckedContinuation<Void, any Error>] = []
     private var transportBusy = false
@@ -79,19 +93,26 @@ public actor CGIClient {
         if let token, !token.isExpiring() {
             return token
         }
+        if let loginRefusal { throw loginRefusal }
         if let existing = loginTask {
             return try await existing.value
         }
         let task = Task<Token, any Error> { [credentials] in
-            let cmd = Commands.login(username: credentials.username, password: credentials.password)
-            let raw = try await self.postRaw(commands: [AnyEncodable(cmd)], token: nil)
-            let responses = try self.decodeAny(raw, as: LoginResult.self)
-            guard let first = responses.first else { throw ReolinkClientError.emptyResponse }
-            if let err = first.error { throw ReolinkClientError.loginFailed(err) }
-            guard let value = first.value else { throw ReolinkClientError.loginFailed(nil) }
-            let issued = Date()
-            let token = Token(name: value.Token.name, issuedAt: issued, leaseTime: TimeInterval(value.Token.leaseTime))
-            return token
+            do {
+                let cmd = Commands.login(username: credentials.username, password: credentials.password)
+                let raw = try await self.postRaw(commands: [AnyEncodable(cmd)], token: nil)
+                let responses = try self.decodeAny(raw, as: LoginResult.self)
+                guard let first = responses.first else { throw ReolinkClientError.emptyResponse }
+                if let err = first.error { throw ReolinkClientError.loginFailed(err) }
+                guard let value = first.value else { throw ReolinkClientError.loginFailed(nil) }
+                let issued = Date()
+                let token = Token(name: value.Token.name, issuedAt: issued, leaseTime: TimeInterval(value.Token.leaseTime))
+                self.loginFailedOnce = false
+                return token
+            } catch let error as ReolinkClientError {
+                self.noteFailedLogin(error)
+                throw error
+            }
         }
         loginTask = task
         defer { loginTask = nil }
@@ -100,18 +121,46 @@ public actor CGIClient {
         return t
     }
 
+    /// Decides when to stop: at once when the camera refuses the password, and
+    /// at the second "login failed" since the last login that worked. One more
+    /// try is fair, because a hub that is starting up refuses right passwords.
+    private func noteFailedLogin(_ error: ReolinkClientError) {
+        if error.refusesLogin {
+            loginRefusal = error
+        } else if case .loginFailed(let reason?) = error, reason.isLoginFailed {
+            if loginFailedOnce { loginRefusal = error }
+            loginFailedOnce = true
+        }
+    }
+
+    /// The camera refused the same password over Baichuan.
+    public func refuseLogins() {
+        loginRefusal = .http(status: 401, body: nil)
+    }
+
+    /// Only for a person who asks for another try.
+    public func forgetLoginRefusal() {
+        loginRefusal = nil
+        loginFailedOnce = false
+    }
+
     public func logout() async {
         guard token != nil else { return }
         do {
-            _ = try await self.send(Commands.logout(), as: EmptyResult.self)
+            try await waitForTurn()
+            defer { endTurn() }
+            // Straight to the camera: `send` could log in just to log out.
+            if let token, !token.isExpiring() {
+                _ = try await postRaw(commands: [AnyEncodable(Commands.logout())], token: token.name)
+            }
+            token = nil
         } catch {
             // Best-effort: the camera will GC the session on its own once
             // the lease expires, so a network/credential blip here isn't
             // user-visible. We log it so a regression that breaks logout
             // for every call doesn't disappear silently (0.5.0 hardening
             // pass: replace try? swallows with logged catches).
-            // Not `String(describing:)`: a URLError lists the address and token.
-            log.notice("Logout best-effort send failed: \(error.localizedDescription, privacy: .public)")
+            log.notice("Logout best-effort send failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         token = nil
     }
@@ -148,7 +197,16 @@ public actor CGIClient {
     /// identically.
     public func snapshotData(channel: Int) async throws -> Data {
         let activeToken = try await login()
-        let url = StreamURLs(credentials: credentials).snapshot(channel: channel, token: activeToken.name)
+        do {
+            return try await fetchSnapshot(channel: channel, token: activeToken)
+        } catch ReolinkClientError.commandFailed(_, let error) where error.asksForLogin {
+            dropToken(activeToken)
+            return try await fetchSnapshot(channel: channel, token: login())
+        }
+    }
+
+    private func fetchSnapshot(channel: Int, token: Token) async throws -> Data {
+        let url = StreamURLs(credentials: credentials).snapshot(channel: channel, token: token.name)
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         let data: Data
@@ -164,6 +222,13 @@ public actor CGIClient {
         guard (200..<300).contains(http.statusCode) else {
             throw ReolinkClientError.http(status: http.statusCode, body: nil)
         }
+        guard data.isJPEG else {
+            // Cameras answer a refused request with HTTP 200 and the error as text.
+            guard let error = try decodeAny(data, as: EmptyResult.self).first?.error else {
+                throw ReolinkClientError.malformedResponse("not a picture")
+            }
+            throw ReolinkClientError.commandFailed(cmd: "Snap", error: error)
+        }
         return data
     }
 
@@ -172,8 +237,8 @@ public actor CGIClient {
     /// JSON shape — you can inspect/log the actual fields.
     ///
     /// 0.5.0: now mirrors `sendBatchRetrying` — if the response envelope
-    /// signals `rspCode == -10` (loginRequired) we drop the cached token
-    /// and retry once. Before this fix, a stale token caused
+    /// says the login was dropped we drop the cached token and retry
+    /// once. Before this fix, a stale token caused
     /// `RecordingsView.reload()` to surface "Empty response from camera"
     /// because the typed decode of the error envelope returned a `nil`
     /// `value` field and the caller had no idea why.
@@ -200,27 +265,27 @@ public actor CGIClient {
                 log.notice("sendCapturingRaw transient \(urlError.code.rawValue); one retry after 300 ms")
                 continue
             }
-            if attempt == 1, Self.responseSignalsLoginRequired(data) {
-                log.notice("sendCapturingRaw response indicates loginRequired; dropping token and retrying once")
-                self.token = nil
+            if attempt == 1, responseSignalsLoginRequired(data) {
+                log.notice("sendCapturingRaw response indicates a dropped login; dropping token and retrying once")
+                dropToken(activeToken)
                 return try await postRaw(commands: commands, token: loginInTurn().name)
             }
             return data
         }
     }
 
-    /// Inspect a raw response payload for the `rspCode == -10`
-    /// (loginRequired) signal without forcing a typed decode. Used by
-    /// `sendCapturingRaw` to decide whether to drop the token and
-    /// retry. Stays lenient — a parse failure here means "don't
-    /// retry," which keeps behavior conservative.
-    private static func responseSignalsLoginRequired(_ data: Data) -> Bool {
-        // The wire shape is `[{ ..., "error": { "rspCode": -10 } }]`.
-        // A substring check is cheap and accurate; the only `-10`
-        // we'd ever see in a Reolink response with this exact
-        // shape is the loginRequired code.
-        guard let text = String(data: data, encoding: .utf8) else { return false }
-        return text.contains("\"rspCode\":-10") || text.contains("\"rspCode\": -10")
+    /// Whether a raw response says the login was dropped. Stays lenient:
+    /// a parse failure here means "don't retry," which keeps behavior
+    /// conservative.
+    func responseSignalsLoginRequired(_ data: Data) -> Bool {
+        // safe: see above.
+        guard let responses = try? decodeAny(data, as: EmptyResult.self) else { return false }
+        return responses.contains { $0.error?.asksForLogin == true }
+    }
+
+    /// Unless a request beside this one has logged in again already.
+    private func dropToken(_ refused: Token) {
+        if token?.name == refused.name { token = nil }
     }
 
     private static func isTransientTransportError(_ error: URLError) -> Bool {
@@ -251,9 +316,9 @@ public actor CGIClient {
         let activeToken = try await loginInTurn()
         let raw = try await postRaw(commands: commands, token: activeToken.name)
         let responses = try decodeAny(raw, as: T.self)
-        // If any response says login required, drop the token and retry once.
-        if attempt == 0, responses.contains(where: { $0.error?.rspCode == CGIErrorCode.loginRequired.rawValue }) {
-            self.token = nil
+        // If any response says the login was dropped, drop the token and retry once.
+        if attempt == 0, responses.contains(where: { $0.error?.asksForLogin == true }) {
+            dropToken(activeToken)
             return try await sendBatchRetrying(commands: commands, valueType: T.self, attempt: 1)
         }
         return responses
@@ -362,6 +427,11 @@ public actor CGIClient {
             throw ReolinkClientError.malformedResponse("\(error)")
         }
     }
+}
+
+extension Data {
+    /// Whether this is a picture, and not an error that a camera sent in its place.
+    public var isJPEG: Bool { starts(with: [0xFF, 0xD8]) }
 }
 
 public struct EmptyResult: Decodable, Sendable {

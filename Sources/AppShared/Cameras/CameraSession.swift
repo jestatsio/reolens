@@ -382,53 +382,18 @@ public final class CameraSession {
         return .deadlineExceeded(lastError: nil)
     }
 
-    /// "Stop retrying" classifier. 0.5.1: rewritten to inspect the
-    /// **typed** error rather than substring-match
-    /// `"\(error)".lowercased()` — the previous version misclassified
-    /// transient Reolink response codes as auth failures because
-    /// their descriptions all contain the word "login":
+    /// Whether the camera refuses the account or its password, so that trying
+    /// again can't help and may lock the account. `CGIError.refusesLogin` has
+    /// the codes and texts.
     ///
-    ///   -10 loginRequired   → token expired, retry with fresh login
-    ///   -11 loginError      → ambiguous, often transient on cold start
-    ///   -15 loginAlready    → another session is mid-login, retry
-    ///   -16 lockedByOthers  → temporary lock, retry
-    ///   -20 loginFailed     → ambiguous, sometimes hub-busy on boot
-    ///
-    /// Users saw "Authentication failed" on startup and a subsequent
-    /// "Try Again" tap succeeded because the original was just a
-    /// boot-race that should have been retried. We now treat only
-    /// the codes that *unambiguously* mean "wrong credentials" as
-    /// fatal:
-    ///
-    ///   -14 invalidUser     → username genuinely doesn't exist
-    ///   HTTP 401 / 403      → server explicitly rejected the auth
-    ///
-    /// Everything else — including ambiguous Reolink error codes
-    /// and any URL transport error — is treated as transient and
-    /// goes through the normal retry path. Worst case (genuinely
-    /// wrong password producing `-11` / `-20`): we burn through
-    /// `maxAttempts` retries before surfacing the error, which the
-    /// user-facing UI already labels with the actual error string.
-    // `internal` so the regression test can lock the precise mapping
-    // from typed errors to "stop retrying" decisions. `nonisolated`
-    // because the implementation is a pure function over the error
-    // payload — no MainActor state involved.
+    /// "Login failed" (-7) isn't enough by itself: people saw "Authentication
+    /// failed" at startup, and "Try Again" worked, because a hub that is
+    /// starting up refuses right passwords for a moment. `CGIClient` counts
+    /// those and sets `loginRefusal` at the second one. A dropped login, too
+    /// many logins, a camera out of memory, and network errors are all worth
+    /// another try.
     nonisolated static func isAuthFailure(_ error: any Error) -> Bool {
-        // Typed Reolink wrap with an inner CGI error code.
-        if let reolinkErr = error as? ReolinkClientError {
-            switch reolinkErr {
-            case .loginFailed(let cgiError):
-                guard let cgiError else { return false }
-                return cgiError.rspCode == CGIErrorCode.invalidUser.rawValue
-            case .commandFailed(_, let cgiError):
-                return cgiError.rspCode == CGIErrorCode.invalidUser.rawValue
-            case .http(let status, _):
-                return status == 401 || status == 403
-            default:
-                return false
-            }
-        }
-        return false
+        (error as? ReolinkClientError)?.refusesLogin == true
     }
 
     /// Transport-level signal that the camera *answered* but refused the

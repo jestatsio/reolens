@@ -3,96 +3,46 @@ import Foundation
 import ReolinkAPI
 @testable import AppShared
 
-/// 0.5.1 — `CameraSession.isAuthFailure(_:)` decides whether to stop
-/// retrying or keep going on a failed `connect()` attempt. The
-/// previous substring-based heuristic mis-fired on transient Reolink
-/// errors whose descriptions contained "login" (e.g. -10
-/// loginRequired, -15 loginAlready), surfacing "Authentication
-/// failed" on startup when a "Try Again" click would immediately
-/// succeed. Pin the new typed classifier so that regression can't
-/// silently come back.
+/// `CameraSession.isAuthFailure(_:)` decides whether a failed `connect()`
+/// attempt ends the connect at once. Too eager, and a camera that is starting
+/// up looks like a wrong password; too patient, and a wrong password locks the
+/// account. The codes are literals on purpose, so that a mistake in
+/// `CGIErrorCode` can't hide here.
 @Suite("CameraSession.isAuthFailure classifier")
 struct AuthFailureClassifierTests {
 
-    private func cgiError(_ code: CGIErrorCode) -> CGIError {
-        CGIError(rspCode: code.rawValue, detail: nil)
+    /// Every refusal here reads the same from a login and from a command.
+    private func bothWays(_ rspCode: Int, _ detail: String?) -> [ReolinkClientError] {
+        let error = CGIError(rspCode: rspCode, detail: detail)
+        return [.loginFailed(error), .commandFailed(cmd: "GetDevInfo", error: error)]
     }
 
-    // MARK: - Real auth failures (stop retrying)
-
-    @Test("invalidUser (-14) is a real auth failure")
-    func invalidUserStopsRetry() {
-        let err = ReolinkClientError.loginFailed(cgiError(.invalidUser))
-        #expect(CameraSession.isAuthFailure(err))
+    @Test("Stop at once", arguments: [
+        (-27, nil), (-501, nil), (-503, nil), (-504, nil), (-506, nil), (-507, nil),
+        (-1, "invalid user"), (-7, "Password Wrong"), (-7, "Login has been locked for 5 minutes"),
+    ] as [(Int, String?)])
+    func stops(rspCode: Int, detail: String?) {
+        for error in bothWays(rspCode, detail) { #expect(CameraSession.isAuthFailure(error)) }
     }
 
-    @Test("invalidUser on a non-login command is still a real auth failure")
-    func invalidUserOnAnyCommand() {
-        let err = ReolinkClientError.commandFailed(cmd: "GetDevInfo", error: cgiError(.invalidUser))
-        #expect(CameraSession.isAuthFailure(err))
+    @Test("Try again", arguments: [
+        // Not enough by itself; `CGIClient` counts it.
+        (-7, "login failed"),
+        (-6, "please login first"), (-5, nil), (-105, nil), (-10, nil), (-14, nil), (-21, nil), (-77, nil),
+    ] as [(Int, String?)])
+    func retries(rspCode: Int, detail: String?) {
+        for error in bothWays(rspCode, detail) { #expect(!CameraSession.isAuthFailure(error)) }
     }
 
-    @Test("HTTP 401 is a real auth failure")
-    func http401() {
-        let err = ReolinkClientError.http(status: 401, body: nil)
-        #expect(CameraSession.isAuthFailure(err))
+    @Test("HTTP 401 and 403 stop at once, other statuses don't")
+    func http() {
+        for status in [401, 403] { #expect(CameraSession.isAuthFailure(ReolinkClientError.http(status: status, body: nil))) }
+        for status in [404, 503] { #expect(!CameraSession.isAuthFailure(ReolinkClientError.http(status: status, body: nil))) }
     }
 
-    @Test("HTTP 403 is a real auth failure")
-    func http403() {
-        let err = ReolinkClientError.http(status: 403, body: nil)
-        #expect(CameraSession.isAuthFailure(err))
-    }
-
-    // MARK: - Transient errors (keep retrying) — the bug regressions
-
-    @Test("loginRequired (-10) is transient — token expired, retry")
-    func loginRequiredIsTransient() {
-        let err = ReolinkClientError.loginFailed(cgiError(.loginRequired))
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    @Test("loginError (-11) is transient — ambiguous, often hub-busy on boot")
-    func loginErrorIsTransient() {
-        let err = ReolinkClientError.loginFailed(cgiError(.loginError))
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    @Test("loginAlready (-15) is transient — race with another session")
-    func loginAlreadyIsTransient() {
-        let err = ReolinkClientError.loginFailed(cgiError(.loginAlready))
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    @Test("lockedByOthers (-16) is transient — temporary lock, retry")
-    func lockedByOthersIsTransient() {
-        let err = ReolinkClientError.loginFailed(cgiError(.lockedByOthers))
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    @Test("loginFailed (-20) is transient — ambiguous, prefer retry")
-    func loginFailedIsTransient() {
-        let err = ReolinkClientError.loginFailed(cgiError(.loginFailed))
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    @Test("loginFailed with no inner CGI error is transient")
-    func loginFailedNoInnerError() {
-        let err = ReolinkClientError.loginFailed(nil)
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    // MARK: - Non-Reolink errors
-
-    @Test("URLError transport failures are never auth failures")
-    func urlErrorIsNotAuth() {
-        let err = URLError(.timedOut)
-        #expect(!CameraSession.isAuthFailure(err))
-    }
-
-    @Test("Random Reolink HTTP failures (5xx) are not auth failures")
-    func http5xxIsNotAuth() {
-        let err = ReolinkClientError.http(status: 503, body: "service unavailable")
-        #expect(!CameraSession.isAuthFailure(err))
+    @Test("A login answer without a reason, and network errors, are tried again")
+    func otherErrors() {
+        #expect(!CameraSession.isAuthFailure(ReolinkClientError.loginFailed(nil)))
+        #expect(!CameraSession.isAuthFailure(URLError(.timedOut)))
     }
 }

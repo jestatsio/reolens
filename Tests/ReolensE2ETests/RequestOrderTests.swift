@@ -82,7 +82,7 @@ struct RequestOrderTests {
                 Issue.record("expected loginFailed, got \(String(describing: error))")
                 continue
             }
-            #expect(reason?.rspCode == CGIErrorCode.loginFailed.rawValue)
+            #expect(reason?.rspCode == -7)
         }
         // One attempt, not one per request: cameras lock out repeated failures.
         await expectRequests(["Login"])
@@ -239,7 +239,7 @@ struct RequestOrderTests {
 
 /// Grants T1, T2, … and accepts only the latest one.
 private actor StubCamera {
-    enum Reply { case json(String), drop }
+    enum Reply { case data(Data), drop }
 
     private(set) var requests: [String] = []
     private var loginCount = 0
@@ -272,19 +272,20 @@ private actor StubCamera {
         }
         if toDrop.remove(request) != nil { return .drop }
         if request == "Login" {
-            guard !refusesLogins else { return error(.loginFailed) }
+            guard !refusesLogins else { return refusal(-7, "login failed") }
             loginCount += 1
             let token = "T\(loginCount)"
             validToken = token
-            return .json(#"[{"cmd":"Login","code":0,"value":{"Token":{"leaseTime":3600,"name":"\#(token)"}}}]"#)
+            return .data(Data(#"[{"cmd":"Login","code":0,"value":{"Token":{"leaseTime":3600,"name":"\#(token)"}}}]"#.utf8))
         }
-        guard token == validToken else { return error(.loginRequired) }
+        guard token == validToken else { return refusal(-6, "please login first") }
         if request.hasPrefix("Logout") { validToken = nil }
-        return .json(#"[{"cmd":"Any","code":0,"value":{"rspCode":200}}]"#)
+        if request.hasPrefix("Snap") { return .data(MockReolinkServer.jpeg) }
+        return .data(Data(#"[{"cmd":"Any","code":0,"value":{"rspCode":200}}]"#.utf8))
     }
 
-    private func error(_ code: CGIErrorCode) -> Reply {
-        .json(#"[{"cmd":"Any","code":1,"error":{"rspCode":\#(code.rawValue),"detail":"stub"}}]"#)
+    private func refusal(_ rspCode: Int, _ detail: String) -> Reply {
+        .data(MockReolinkServer.Reply.refused("Any", rspCode, detail).body)
     }
 }
 
@@ -315,10 +316,10 @@ private final class StubCameraProtocol: URLProtocol, @unchecked Sendable {
 
     private func finish(with reply: StubCamera.Reply) {
         switch reply {
-        case .json(let body):
+        case .data(let body):
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocol(self, didLoad: body)
             client?.urlProtocolDidFinishLoading(self)
         case .drop:
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
