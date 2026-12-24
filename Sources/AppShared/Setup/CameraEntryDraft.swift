@@ -106,8 +106,10 @@ public struct CameraEntryDraft: Sendable {
             let isDuplicate = existing.contains { entry in
                 entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
                     .caseInsensitiveCompare(trimmedHost) == .orderedSame
-                    // Older Mac versions saved HTTPS cameras from a scan as port 80.
-                    && (entry.port == portValue || (entry.controlTransport == .https && portValue == 443))
+                    // `.https` on a draft means the scan, which tries HTTP first, got no
+                    // Reolink answer on port 80, so a port 80 entry is this camera (saved
+                    // by hand or by an older Mac before the fallback to HTTPS).
+                    && (entry.port == portValue || (controlTransport == .https && entry.port == 80))
                     && entry.username.caseInsensitiveCompare(trimmedUser) == .orderedSame
             }
             if isDuplicate {

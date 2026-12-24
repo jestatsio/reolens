@@ -165,25 +165,34 @@ struct CameraEntryDraftTests {
         #expect(!form.useHTTPS)
     }
 
-    @Test("an HTTPS camera an older Mac saved as port 80 is still a duplicate")
-    func oldHTTPSEntryIsDuplicate() {
+    @Test(
+        "a scanned HTTPS camera matches the same address saved as port 80",
+        arguments: [ControlTransport.https, nil]
+    )
+    func savedPort80IsDuplicate(saved: ControlTransport?) {
         let existing = [CameraEntry(
             displayName: "Existing", host: "10.0.0.5", port: 80,
-            username: "admin", controlTransport: .https
+            username: "admin", controlTransport: saved
         )]
         var form = draft(host: "")
         form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
         #expect(errors(form.validate(existing: existing))?[.host] != nil)
-        // The port it was saved with still counts.
-        let typed = draft(host: "10.0.0.5", port: "80").validate(existing: existing)
-        #expect(errors(typed)?[.host] != nil)
     }
 
-    @Test("ports 80 and 443 are different cameras without a saved HTTPS type")
-    func plainPort80EntryIsNotDuplicate() {
+    @Test("typed ports 80 and 443 are different cameras")
+    func typedPort443IsNotPort80() {
         let existing = [CameraEntry(displayName: "Existing", host: "10.0.0.5", port: 80, username: "admin")]
-        var form = draft(host: "")
-        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
-        #expect(errors(form.validate(existing: existing)) == nil)
+        let typed = draft(host: "10.0.0.5", port: "443").validate(existing: existing)
+        #expect(errors(typed) == nil)
+    }
+
+    @Test("typing the saved port of an older HTTPS camera is still a duplicate")
+    func typedSavedPortIsDuplicate() {
+        let existing = [CameraEntry(
+            displayName: "Existing", host: "10.0.0.5", port: 80,
+            username: "admin", controlTransport: .https
+        )]
+        let typed = draft(host: "10.0.0.5", port: "80").validate(existing: existing)
+        #expect(errors(typed)?[.host] != nil)
     }
 }

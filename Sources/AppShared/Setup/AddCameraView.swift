@@ -10,6 +10,8 @@ import ReolinkAPI
 ///   (AGENTS.md §3).
 /// - Only iPhone and iPad have address and number keyboards, and an inline title.
 /// - Only the Mac needs a minimum sheet size.
+/// - Only the Mac shows the address as the empty name field's prompt, because
+///   only it has a separate label beside the field.
 ///
 /// The password is handed to the store and nowhere else. Nothing here logs.
 public struct AddCameraView: View {
@@ -19,6 +21,7 @@ public struct AddCameraView: View {
     @State private var draft = CameraEntryDraft(displayName: "", host: "", port: "80", username: "admin")
     @State private var password = ""
     @State private var fieldErrors: [CameraEntryDraft.Field: String] = [:]
+    @FocusState private var focusedField: CameraEntryDraft.Field?
 
     /// Bumped to start a scan. 0 means the user hasn't asked for one.
     #if os(macOS)
@@ -221,13 +224,18 @@ public struct AddCameraView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 #endif
+                .focused($focusedField, equals: .host)
                 .onChange(of: draft.host) { fieldErrors[.host] = nil }
             inlineError(.host)
             TextField("Port", text: $draft.port)
                 #if os(iOS)
                 .keyboardType(.numberPad)
                 #endif
-                .onChange(of: draft.port) { fieldErrors[.port] = nil }
+                .focused($focusedField, equals: .port)
+                .onChange(of: draft.port) {
+                    fieldErrors[.port] = nil
+                    fieldErrors[.host] = nil
+                }
             inlineError(.port)
             Toggle("Use HTTPS", isOn: $draft.useHTTPS)
         }
@@ -250,7 +258,11 @@ public struct AddCameraView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 #endif
-                .onChange(of: draft.username) { fieldErrors[.username] = nil }
+                .focused($focusedField, equals: .username)
+                .onChange(of: draft.username) {
+                    fieldErrors[.username] = nil
+                    fieldErrors[.host] = nil
+                }
             inlineError(.username)
             SecureField("Password", text: $password)
         }
@@ -269,6 +281,8 @@ public struct AddCameraView: View {
         switch draft.validate(existing: store.cameras) {
         case .invalid(let errors):
             fieldErrors = errors
+            // Scrolls to it: the found cameras can push the fields off screen.
+            focusedField = [.host, .port, .username].first { errors[$0] != nil }
         case .valid(let entry):
             store.add(entry, password: password)
             dismiss()
