@@ -11,6 +11,8 @@ struct TVCameraStoreTests {
     final class Fake: @unchecked Sendable {
         var account = CKAccountStatus.available
         var shared: Result<[CameraCredential], any Error> = .success([])
+        /// Cameras whose records iCloud listed but couldn't send.
+        var failed: [UUID] = []
         var channels: [UUID: [ChannelStatus]] = [:]
     }
 
@@ -41,7 +43,7 @@ struct TVCameraStoreTests {
         let fake = fake
         return TVCameraStore(
             accountStatus: { fake.account },
-            fetch: { try fake.shared.get() },
+            fetch: { (try fake.shared.get(), Set(fake.failed.map(CameraCredential.recordName))) },
             channels: { fake.channels[$0.cameraID] ?? [] }
         )
     }
@@ -147,7 +149,7 @@ struct TVCameraStoreTests {
         let hub = hub
         let store = TVCameraStore(
             accountStatus: { .available },
-            fetch: { credentials },
+            fetch: { (credentials, []) },
             channels: { credential in
                 if credential.cameraID == hub { return answer }
                 for await _ in off {}
@@ -184,7 +186,7 @@ struct TVCameraStoreTests {
     @Test("An older load that finishes last doesn't replace a newer one", .timeLimit(.minutes(1)))
     func overlappingLoads() async throws {
         let icloud = Held<[CameraCredential]>()
-        let store = TVCameraStore(accountStatus: { .available }, fetch: { await icloud.call() }, channels: { _ in [] })
+        let store = TVCameraStore(accountStatus: { .available }, fetch: { (await icloud.call(), []) }, channels: { _ in [] })
         let older = Task { await store.load() }
         try await icloud.wait(for: 1)
         let newer = Task { await store.load() }
@@ -201,7 +203,7 @@ struct TVCameraStoreTests {
     func overlappingHubAnswers() async throws {
         let answers = Held<[ChannelStatus]>()
         let credentials = [shared(hub, "Home Hub")]
-        let store = TVCameraStore(accountStatus: { .available }, fetch: { credentials }, channels: { _ in await answers.call() })
+        let store = TVCameraStore(accountStatus: { .available }, fetch: { (credentials, []) }, channels: { _ in await answers.call() })
         let older = Task { await store.load() }
         try await answers.wait(for: 1)
         let newer = Task { await store.load() }
@@ -218,7 +220,7 @@ struct TVCameraStoreTests {
     func lateAnswerAfterSignOut() async throws {
         let fake = fake
         let icloud = Held<[CameraCredential]>()
-        let store = TVCameraStore(accountStatus: { fake.account }, fetch: { await icloud.call() }, channels: { _ in [] })
+        let store = TVCameraStore(accountStatus: { fake.account }, fetch: { (await icloud.call(), []) }, channels: { _ in [] })
         let load = Task { await store.load() }
         try await icloud.wait(for: 1)
         fake.account = .noAccount
@@ -228,6 +230,111 @@ struct TVCameraStoreTests {
         await load.value
         #expect(store.state == .noAccount)
         #expect(store.tiles.isEmpty)
+        #expect(store.credential(for: porch) == nil)
+    }
+
+    @Test("A record iCloud can't send keeps its camera, and other changes still show")
+    func oneRecordFails() async {
+        fake.shared = .success([shared(porch, "Porch"), shared(hub, "Yard")])
+        let store = makeStore()
+        await store.load()
+
+        fake.shared = .success([shared(hub, "Garden")])
+        fake.failed = [porch]
+        await store.load()
+        #expect(store.tiles.map(\.name) == ["Garden", "Porch"])
+        #expect(store.credential(for: porch)?.password == "pw")
+    }
+
+    @Test("When the records can't be read, the screen doesn't say to turn sharing on")
+    func recordsFail() async {
+        fake.shared = .success([CameraCredential(cameraID: hub, password: "pw")])
+        fake.failed = [porch]
+        let store = makeStore()
+        await store.load()
+        #expect(store.state == .failed)
+    }
+
+    @Test("iCloud asking to sign in clears the cameras")
+    func notAuthenticated() async {
+        fake.shared = .success([shared(porch, "Porch")])
+        let store = makeStore()
+        await store.load()
+
+        fake.shared = .failure(CKError(.notAuthenticated))
+        await store.load()
+        #expect(store.state == .noAccount)
+        #expect(store.credential(for: porch) == nil)
+    }
+
+    @Test("iCloud being away for a moment keeps the cameras")
+    func temporarilyUnavailable() async {
+        fake.account = .temporarilyUnavailable
+        let store = makeStore()
+        await store.load()
+        #expect(store.state == .unavailable)
+
+        fake.account = .available
+        fake.shared = .success([shared(porch, "Porch")])
+        await store.load()
+        fake.account = .temporarilyUnavailable
+        await store.accountChanged()
+        #expect(store.state == .ready)
+        #expect(store.tiles.map(\.name) == ["Porch"])
+    }
+
+    @Test("iCloud going away during a load has the same screen")
+    func unavailableDuringFetch() async {
+        fake.shared = .failure(CKError(.accountTemporarilyUnavailable))
+        let store = makeStore()
+        await store.load()
+        #expect(store.state == .unavailable)
+    }
+
+    @Test("A restricted account has no cameras")
+    func restricted() async {
+        fake.shared = .success([shared(porch, "Porch")])
+        let store = makeStore()
+        await store.load()
+
+        fake.account = .restricted
+        await store.load()
+        #expect(store.state == .unavailable)
+        #expect(store.credential(for: porch) == nil)
+    }
+
+    @Test("Another account never sees the last one's cameras", .timeLimit(.minutes(1)))
+    func accountChanged() async throws {
+        let icloud = Held<[CameraCredential]>()
+        let store = TVCameraStore(accountStatus: { .available }, fetch: { (await icloud.call(), []) }, channels: { _ in [] })
+        let first = Task { await store.load() }
+        try await icloud.wait(for: 1)
+        icloud.answer(0, [shared(porch, "Porch")])
+        await first.value
+        #expect(store.state == .ready)
+
+        let change = Task { await store.accountChanged() }
+        try await icloud.wait(for: 2)
+        #expect(store.state == .loading)
+        #expect(store.tiles.isEmpty)
+        #expect(store.credential(for: porch) == nil)
+        icloud.answer(1, [shared(hub, "Yard")])
+        await change.value
+        #expect(store.tiles.map(\.name) == ["Yard"])
+    }
+
+    @Test("An account change while iCloud is away still counts when it's back")
+    func accountChangedWhileAway() async {
+        fake.shared = .success([shared(porch, "Porch")])
+        let store = makeStore()
+        await store.load()
+
+        fake.account = .temporarilyUnavailable
+        await store.accountChanged()
+        fake.account = .available
+        fake.shared = .failure(CKError(.networkUnavailable))
+        await store.load()
+        #expect(store.state == .failed)
         #expect(store.credential(for: porch) == nil)
     }
 }

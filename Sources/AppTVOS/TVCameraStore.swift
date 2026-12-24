@@ -20,7 +20,9 @@ struct TVTile: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class TVCameraStore {
-    enum State: Equatable { case loading, noAccount, nothingShared, failed, ready }
+    /// `unavailable` is a problem with the iCloud account, `failed` with the
+    /// connection.
+    enum State: Equatable { case loading, noAccount, unavailable, nothingShared, failed, ready }
 
     private(set) var state = State.loading
 
@@ -32,14 +34,16 @@ final class TVCameraStore {
     /// Goes up with every load. A load whose number is no longer the latest
     /// drops its answers.
     @ObservationIgnored private var latestLoad = 0
+    /// Someone else may be signed in, so the cameras go before the next fetch.
+    @ObservationIgnored private var accountMayDiffer = false
 
     @ObservationIgnored private let accountStatus: @Sendable () async -> CKAccountStatus
-    @ObservationIgnored private let fetch: @Sendable () async throws -> [CameraCredential]
+    @ObservationIgnored private let fetch: @Sendable () async throws -> TVCloud.Fetched
     @ObservationIgnored private let channels: @Sendable (CameraCredential) async -> [ChannelStatus]
 
     init(
         accountStatus: @escaping @Sendable () async -> CKAccountStatus = TVCloud.accountStatus,
-        fetch: @escaping @Sendable () async throws -> [CameraCredential] = TVCloud.fetch,
+        fetch: @escaping @Sendable () async throws -> TVCloud.Fetched = TVCloud.fetch,
         channels: @escaping @Sendable (CameraCredential) async -> [ChannelStatus] = TVCloud.channels
     ) {
         self.accountStatus = accountStatus
@@ -62,26 +66,47 @@ final class TVCameraStore {
 
         let account = await accountStatus()
         guard thisLoad == latestLoad else { return }
-        if account == .noAccount {
-            shared = []
-            hubChannels = [:]
-            state = .noAccount
+        switch account {
+        case .noAccount:
+            clear(.noAccount)
             return
+        case .restricted:
+            clear(.unavailable)
+            return
+        case .temporarilyUnavailable:
+            // The same account, not ready yet. Apple says to keep its data.
+            if shared.isEmpty { state = .unavailable }
+            return
+        default:
+            break
         }
+        if accountMayDiffer { clear(.loading) }
+
+        let failed: Set<String>
         do {
             let fetched = try await fetch()
             guard thisLoad == latestLoad else { return }
-            shared = fetched
+            failed = fetched.failed
+            let kept = shared.filter { failed.contains(CameraCredential.recordName(for: $0.cameraID)) }
+            shared = (fetched.credentials + kept)
                 .filter { $0.camera != nil }
                 .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
         } catch {
             // Leaving the app cancels a load. That isn't a problem to show.
             guard thisLoad == latestLoad, !Task.isCancelled else { return }
             log.warning("Camera list fetch failed: \(error.localizedDescription, privacy: .public)")
-            if shared.isEmpty { state = .failed }
+            switch (error as? CKError)?.code {
+            case .notAuthenticated: clear(.noAccount)
+            case .accountTemporarilyUnavailable where shared.isEmpty: state = .unavailable
+            default: if shared.isEmpty { state = .failed }
+            }
             return
         }
-        state = shared.isEmpty ? .nothingShared : .ready
+        guard !shared.isEmpty else {
+            state = failed.isEmpty ? .nothingShared : .failed
+            return
+        }
+        state = .ready
 
         await withTaskGroup(of: (UUID, [ChannelStatus]).self) { group in
             for credential in shared {
@@ -92,6 +117,21 @@ final class TVCameraStore {
                 hubChannels[id] = answer.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
             }
         }
+    }
+
+    /// Clears the cameras and passwords, then loads again. `load()` does the
+    /// clearing, because iCloud also reports a change when the same account is
+    /// only away for a moment.
+    func accountChanged() async {
+        accountMayDiffer = true
+        await load()
+    }
+
+    private func clear(_ newState: State) {
+        shared = []
+        hubChannels = [:]
+        accountMayDiffer = false
+        state = newState
     }
 
     private func name(_ credential: CameraCredential) -> String {

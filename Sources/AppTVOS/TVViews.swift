@@ -54,6 +54,11 @@ struct TVCameraGridView: View {
                 "Sign in to iCloud", icon: "person.crop.circle.badge.exclamationmark",
                 "On this Apple TV, open Settings > Profiles and Accounts and sign in with the Apple Account you use on your iPhone."
             )
+        case .unavailable:
+            problem(
+                "Can't reach iCloud", icon: "icloud.slash",
+                "iCloud isn't available on this Apple TV right now. Try again in a few minutes."
+            )
         case .nothingShared:
             problem(
                 "No cameras yet", icon: "video.slash",

@@ -1,16 +1,24 @@
 import CloudKit
 import Foundation
+import OSLog
 import ReolinkAPI
 
+private let log = Logger(subsystem: "com.reolens.tvOS", category: "cloud")
+
 enum TVCloud {
-    static let container = "iCloud.com.reolens.Reolens"
+    /// Kept for the app's lifetime: iCloud posts `.CKAccountChanged` only
+    /// while a container exists.
+    static let container = CKContainer(identifier: "iCloud.com.reolens.Reolens")
+
+    /// `failed` holds the names of records that iCloud listed but couldn't send.
+    typealias Fetched = (credentials: [CameraCredential], failed: Set<String>)
 
     @Sendable static func accountStatus() async -> CKAccountStatus {
-        (try? await CKContainer(identifier: container).accountStatus()) ?? .couldNotDetermine
+        (try? await container.accountStatus()) ?? .couldNotDetermine
     }
 
-    @Sendable static func fetch() async throws -> [CameraCredential] {
-        let db = CKContainer(identifier: container).privateCloudDatabase
+    @Sendable static func fetch() async throws -> Fetched {
+        let db = container.privateCloudDatabase
         let query = CKQuery(recordType: CameraCredential.recordType, predicate: NSPredicate(value: true))
         do {
             let results = try await allPages {
@@ -18,10 +26,31 @@ enum TVCloud {
             } next: {
                 let p = try await db.records(continuingMatchFrom: $0); return (p.matchResults, p.queryCursor)
             }
-            return results.compactMap { (try? $0.1.get()).flatMap(CameraCredential.decode) }
+            return try decode(results)
         } catch let error as CKError where error.code == .unknownItem {
-            return []
+            return ([], [])
         }
+    }
+
+    /// One record that fails doesn't hide the others. Throws only when
+    /// records failed and none could be read.
+    static func decode(_ results: [(CKRecord.ID, Result<CKRecord, any Error>)]) throws -> Fetched {
+        var fetched: Fetched = ([], [])
+        var lastError: (any Error)?
+        for (id, result) in results {
+            switch result {
+            case .success(let record):
+                if let credential = CameraCredential.decode(record: record) {
+                    fetched.credentials.append(credential)
+                }
+            case .failure(let error):
+                log.warning("Camera record failed: \(error.localizedDescription, privacy: .public)")
+                fetched.failed.insert(id.recordName)
+                lastError = error
+            }
+        }
+        if fetched.credentials.isEmpty, let lastError { throw lastError }
+        return fetched
     }
 
     static func allPages<Item, Cursor>(
