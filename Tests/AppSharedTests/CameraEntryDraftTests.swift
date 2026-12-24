@@ -153,4 +153,34 @@ struct CameraEntryDraftTests {
         form.apply(device("10.0.0.5", port: 8000, name: "Argus", .http))
         #expect(errors(form.validate(existing: existing))?[.host] != nil)
     }
+
+    @Test("HTTPS follows the scan, on and off again", arguments: [ControlTransport.http, .baichuan])
+    func httpsFollowsScan(next: ControlTransport) {
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
+        #expect(form.port == "443")
+        #expect(form.useHTTPS)
+
+        form.apply(device("10.0.0.6", port: 80, name: "Hub", next))
+        #expect(!form.useHTTPS)
+    }
+
+    @Test("an HTTPS camera an older Mac saved as port 80 is still a duplicate")
+    func oldHTTPSEntryIsDuplicate() {
+        let existing = [CameraEntry(
+            displayName: "Existing", host: "10.0.0.5", port: 80,
+            username: "admin", controlTransport: .https
+        )]
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
+        #expect(errors(form.validate(existing: existing))?[.host] != nil)
+    }
+
+    @Test("ports 80 and 443 are different cameras without a saved HTTPS type")
+    func plainPort80EntryIsNotDuplicate() {
+        let existing = [CameraEntry(displayName: "Existing", host: "10.0.0.5", port: 80, username: "admin")]
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
+        #expect(errors(form.validate(existing: existing)) == nil)
+    }
 }

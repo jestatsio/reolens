@@ -61,6 +61,9 @@ public struct CameraEntryDraft: Sendable {
         // `.baichuan` transport already sends the connect there (GitHub #76).
         port = device.controlTransport == .baichuan ? "80" : String(device.port)
         controlTransport = device.controlTransport
+        // The scan knows which one answered. Following it keeps the password
+        // from going out over plain HTTP first.
+        useHTTPS = device.controlTransport == .https
     }
 
     public enum Field: Hashable, Sendable { case host, port, username }
@@ -101,9 +104,11 @@ public struct CameraEntryDraft: Sendable {
         // Duplicate check only when the address fields are otherwise valid.
         if errors[.host] == nil, errors[.username] == nil, let portValue {
             let isDuplicate = existing.contains { entry in
-                entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Older Mac versions saved HTTPS cameras from a scan as port 80.
+                let entryPort = entry.controlTransport == .https ? 443 : entry.port
+                return entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
                     .caseInsensitiveCompare(trimmedHost) == .orderedSame
-                    && entry.port == portValue
+                    && entryPort == portValue
                     && entry.username.caseInsensitiveCompare(trimmedUser) == .orderedSame
             }
             if isDuplicate {

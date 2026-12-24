@@ -114,7 +114,7 @@ public struct AddCameraView: View {
             } else {
                 if devices?.isEmpty == true {
                     Label("No cameras found", systemImage: "antenna.radiowaves.left.and.right.slash")
-                    Text("Reolens couldn't find any Reolink devices on this network. If your camera is on a different VLAN or only reachable by hostname, enter its address below.")
+                    Text("Reolens couldn't find any Reolink devices on this network. If your camera is on a different VLAN or only reachable by hostname, enter its address below. Also check that Reolens is allowed under Local Network in the Privacy & Security settings.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
