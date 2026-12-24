@@ -1,24 +1,25 @@
 import Foundation
 import Network
-import ReolinkAPI
 
 /// Log-safe description of a failed connect request: which request it was, plus
 /// the error domains and codes. `localizedDescription` alone ("The network
 /// connection was lost.") can't tell a reset from a blocked or refused
-/// connection; the underlying codes can.
+/// connection; the underlying codes can. It can also name the camera's
+/// address: for a certificate error it quotes the host.
 ///
 /// Never include the failing URL (it carries the host and `token=`), response
 /// bodies, or any other `userInfo` text. AGENTS.md §3, §11.
-enum ConnectErrorDetail {
+public enum ConnectErrorDetail {
 
     /// e.g. `Login over HTTP, 12 ms: NSURLErrorDomain -1005 caused by
     /// kCFErrorDomainCFNetwork -1005 (stream 1/54), path satisfied`
-    static func text(request: String, useHTTPS: Bool, elapsed: Duration, error: any Error) -> String {
+    public static func text(request: String, useHTTPS: Bool, elapsed: Duration, error: any Error) -> String {
         let milliseconds = Int(elapsed / Duration.milliseconds(1))
         return "\(request) over \(useHTTPS ? "HTTPS" : "HTTP"), \(milliseconds) ms: \(codes(for: error))"
     }
 
-    static func codes(for error: any Error) -> String {
+    /// For any log line about an error that a request to a camera can cause.
+    public static func codes(for error: any Error) -> String {
         if let reolink = error as? ReolinkClientError {
             switch reolink {
             case .transport(let inner): return codes(for: inner)
@@ -47,7 +48,7 @@ enum ConnectErrorDetail {
     /// Whether the OS blocked this request because the user hasn't allowed
     /// Reolens on the local network. macOS 15 added this permission; URLSession
     /// reports it as a plain "offline" error, so only the path tells them apart.
-    static func isLocalNetworkDenied(_ error: any Error) -> Bool {
+    public static func isLocalNetworkDenied(_ error: any Error) -> Bool {
         if let reolink = error as? ReolinkClientError, case .transport(let inner) = reolink {
             return isLocalNetworkDenied(inner)
         }
