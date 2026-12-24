@@ -536,8 +536,14 @@ public final class CameraStore {
             cameras = committed
             return false
         }
-        keychainStore.set(password: password, for: entry.id)
-        selection = .device(entry.id)
+        // Another device can have added the same camera a moment ago. Then theirs is in the list.
+        let isOurs = cameras.contains { $0.id == entry.id }
+        let id = isOurs ? entry.id : cameras.first { $0.isAt(entry) }?.id ?? entry.id
+        if let withoutPassword = sessions.removeValue(forKey: id) {
+            Task { await withoutPassword.disconnect() }
+        }
+        keychainStore.set(password: password, for: id)
+        selection = .device(id)
         return true
     }
 
@@ -973,7 +979,7 @@ public final class CameraStore {
     /// stay here because they touch CameraStore's observable surface.
     private func load() {
         do {
-            let stored = try listPersistence.load(adoptingLegacy: true)
+            let stored = try listPersistence.load(savesOldList: true)
             hasSeenList = stored != nil
             show(stored ?? [])
         } catch {
@@ -1004,13 +1010,20 @@ public final class CameraStore {
 
     /// `stored` with what changed here since we last read it. If both sides
     /// changed a camera, ours wins; one that either side removed stays removed.
+    /// A camera that both sides added isn't there twice: theirs stays.
     private func merged(into stored: [CameraEntry]) -> [CameraEntry] {
         let base = isLateList(stored) ? [] : saved ?? []
-        return stored.compactMap { theirs in
+        let added = cameras.filter { ours in !(stored + base).contains { $0.id == ours.id } }
+        let list = stored.compactMap { theirs -> CameraEntry? in
             let old = base.first { $0.id == theirs.id }
-            guard let ours = cameras.first(where: { $0.id == theirs.id }) else { return old == nil ? theirs : nil }
-            return ours == old ? theirs : ours
-        } + cameras.filter { ours in !(stored + base).contains { $0.id == ours.id } }
+            guard let ours = cameras.first(where: { $0.id == theirs.id }) else {
+                return old == nil ? theirs.trusting(added.first { $0.isAt(theirs) }) : nil
+            }
+            guard ours != old else { return theirs }
+            // Ours has none because the person cleared it, or because we never saw theirs.
+            return old?.tlsFingerprint == nil ? ours.trusting(theirs) : ours
+        }
+        return list + added.filter { ours in !list.contains { $0.isAt(ours) } }
     }
 
     private func write() throws {
@@ -1019,7 +1032,7 @@ public final class CameraStore {
         defer { listIsUnreadable = !wasRead || saved == nil }
         var isNew = false
         var changedElsewhere = false
-        let list = try listPersistence.update(adoptingLegacy: hasNoList) { stored in
+        let list = try listPersistence.update(known: saved ?? []) { stored in
             wasRead = true
             guard let stored else {
                 isNew = true
@@ -1063,7 +1076,7 @@ public final class CameraStore {
     public func reloadFromStorageIfChanged() {
         let stored: [CameraEntry]?
         do {
-            stored = try listPersistence.load(adoptingLegacy: hasNoList)
+            stored = try listPersistence.load(known: saved ?? [], savesOldList: true)
         } catch {
             listIsUnreadable = true
             return
