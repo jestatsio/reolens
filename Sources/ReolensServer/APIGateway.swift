@@ -244,7 +244,8 @@ public struct APIGateway: Sendable {
     /// authenticated, credential-safe snapshot fetch rather than proxying RTSP.
     private func mjpegStream(id: CameraID, channel: Int) -> AsyncStream<Data> {
         let api = self.api
-        return AsyncStream { continuation in
+        // Only the newest frame waits, so a slow reader can't pile them up in memory.
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
                 while !Task.isCancelled {
                     do {

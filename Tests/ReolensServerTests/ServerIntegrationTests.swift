@@ -202,6 +202,18 @@ struct ServerSmokeTests {
         #expect(server.openConnections == 2)
     }
 
+    @Test("a reader that goes away ends its live stream", .timeLimit(.minutes(1)))
+    func goneReader() async throws {
+        let server = ReolensAPIServer(api: FakeCameraAPI.oneCamera, token: "secret", config: ServerConfig(port: 0))
+        try await server.start()
+        defer { server.stop() }
+        let port = try #require(server.boundPort)
+        let reader = try await openStream(port: port)
+        #expect(server.openConnections == 1)
+        reader.cancel()
+        while server.openConnections > 0 { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
     private func connect(port: UInt16) -> NWConnection {
         let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         connection.start(queue: .global())
