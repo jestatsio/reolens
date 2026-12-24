@@ -386,21 +386,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             EventNotifier.userInfoChannelKey: event.channel,
             EventNotifier.userInfoEventTimeKey: event.timestamp.timeIntervalSince1970,
         ]
-        if let snapshotURL = event.snapshotFileURL {
-            // CloudKit-staged snapshots arrive as local file URLs;
-            // copy into our temp dir with a recognized extension so
-            // UNNotificationAttachment accepts them.
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("reolens-relay-\(UUID().uuidString).jpg")
-            if (try? FileManager.default.copyItem(at: snapshotURL, to: dest)) != nil,
-               let attachment = try? UNNotificationAttachment(
-                identifier: dest.lastPathComponent,
-                url: dest,
-                options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
-               ) {
-                content.attachments = [attachment]
-            }
-        }
+        // Read it before the wait below; CloudKit's file may be gone after it.
+        let picture = RelayedAlert.picture(at: event.snapshotFileURL)
         log.info("Relayed motion received (channel \(event.channel), detection \(event.detection, privacy: .public))")
 
         // 0.6.11 — post the enriched local notification IF the NSE
@@ -435,6 +422,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
         var postError: (any Error)?
         if !RelayedAlert.wasEnriched(recordName, in: enriched) {
+            if let picture, let attachment = EventNotifier.snapshotAttachment(for: picture) {
+                content.attachments = [attachment]
+            }
             let center = UNUserNotificationCenter.current()
             let request = UNNotificationRequest(
                 identifier: event.id.uuidString,
@@ -500,7 +490,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // server-free "Live Activity relay": the Hub already published
         // the MotionEvent; we update the activity locally here (a true
         // ActivityKit push would need a provider server — AGENTS.md §5).
-        await LiveActivityRelayUpdater.apply(event)
+        await LiveActivityRelayUpdater.apply(event, picture: picture)
     }
 }
 

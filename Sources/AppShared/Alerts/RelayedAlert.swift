@@ -16,6 +16,14 @@ public enum RelayedAlert {
         enriched?.contains(recordName) ?? false
     }
 
+    /// The relayed picture, or nil if the file is gone or isn't a picture: a
+    /// Mac on an older version can relay a camera's error text. Read it right
+    /// after the fetch, because the system regularly deletes CloudKit's files.
+    public static func picture(at file: URL?) -> Data? {
+        guard let file, let data = try? Data(contentsOf: file), EventNotifier.isPicture(data) else { return nil }
+        return data
+    }
+
     /// The delivered notifications that came from this record's own push.
     public static func identifiersToReplace(
         for recordName: String,

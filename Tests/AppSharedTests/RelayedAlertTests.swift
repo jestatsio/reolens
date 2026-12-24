@@ -51,6 +51,24 @@ struct RelayedAlertTests {
         #expect(RelayedAlert.identifiersToReplace(for: "front-door", in: delivered).isEmpty)
     }
 
+    @Test("Only a JPEG counts as the relayed picture", arguments: [
+        (Data([0xFF, 0xD8, 0xFF, 0xE0]), true),
+        (Data(#"[{"cmd":"Snap","code":1}]"#.utf8), false),
+        (Data(), false),
+    ])
+    func relayedPicture(content: Data, isPicture: Bool) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try content.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(RelayedAlert.picture(at: file) == (isPicture ? content : nil))
+    }
+
+    @Test("A relayed alert without a picture, or with its file gone, has none")
+    func relayedPictureIsMissing() {
+        #expect(RelayedAlert.picture(at: nil) == nil)
+        #expect(RelayedAlert.picture(at: URL(filePath: "/nonexistent/\(UUID().uuidString)")) == nil)
+    }
+
     /// The extension can't import AppShared, so it repeats these strings.
     @Test("The notification extension uses the same list key and grouping")
     func extensionAgrees() throws {

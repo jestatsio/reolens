@@ -514,7 +514,7 @@ public final class EventNotifier {
         // under a second, and the user shouldn't have a notification
         // delayed by a slow camera. If we can't get the JPEG, we still
         // post the notification with just the text.
-        if let snapshot, let attachment = snapshotAttachment(for: snapshot) {
+        if let snapshot, let attachment = Self.snapshotAttachment(for: snapshot) {
             content.attachments = [attachment]
         }
 
@@ -596,6 +596,7 @@ public final class EventNotifier {
         guard let error = await add(request) else { return nil }
         guard let retry = withoutPicture(request) else { return error }
         log.warning("Alert refused with its picture, trying without: \(error.localizedDescription, privacy: .public)")
+        removePictureFiles(of: request)
         return await add(retry)
     }
 
@@ -606,6 +607,13 @@ public final class EventNotifier {
               let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
         content.attachments = []
         return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+    }
+
+    /// The system only takes over the file of an alert it accepts.
+    nonisolated static func removePictureFiles(of request: UNNotificationRequest) {
+        for attachment in request.content.attachments {
+            try? FileManager.default.removeItem(at: attachment.url)
+        }
     }
 
     // Use the callback API rather than the `async` overload for the
@@ -940,14 +948,19 @@ public final class EventNotifier {
     /// Wrap the snapshot in a `UNNotificationAttachment`. The system moves
     /// the file into its own storage on `add(request:)`, so nobody else may
     /// use its path.
-    private func snapshotAttachment(for jpeg: Data) -> UNNotificationAttachment? {
+    public static func snapshotAttachment(for jpeg: Data) -> UNNotificationAttachment? {
         do {
-            let file = try Self.writeSnapshotFile(jpeg)
-            return try UNNotificationAttachment(
-                identifier: file.lastPathComponent,
-                url: file,
-                options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
-            )
+            let file = try writeSnapshotFile(jpeg)
+            do {
+                return try UNNotificationAttachment(
+                    identifier: file.lastPathComponent,
+                    url: file,
+                    options: [UNNotificationAttachmentOptionsTypeHintKey: "public.jpeg"]
+                )
+            } catch {
+                try? FileManager.default.removeItem(at: file)
+                throw error
+            }
         } catch {
             log.warning("Couldn't attach the snapshot: \(error.localizedDescription, privacy: .public)")
             return nil
@@ -978,7 +991,8 @@ public final class EventNotifier {
             }
             return data
         } catch {
-            log.warning("Snapshot download failed: \(error.localizedDescription, privacy: .public)")
+            // Not `localizedDescription`: for a certificate error it names the host.
+            log.warning("Snapshot download failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return nil
         }
     }

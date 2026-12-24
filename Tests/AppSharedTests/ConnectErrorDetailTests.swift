@@ -51,6 +51,10 @@ struct ConnectErrorDetailTests {
         let errors: [any Error] = [
             Self.connectionLost(),
             ReolinkClientError.transport(Self.connectionLost()),
+            // Apple's text for a camera with its own certificate names the host.
+            URLError(.serverCertificateUntrusted, userInfo: [
+                NSLocalizedDescriptionKey: "You might be connecting to a server that is pretending to be “192.168.178.40”.",
+            ]),
             ReolinkClientError.http(status: 500, body: "admin s3cr3t 192.168.178.40"),
             ReolinkClientError.malformedResponse("token s3cr3t from 192.168.178.40"),
             ReolinkClientError.loginFailed(CGIError(rspCode: -20, detail: "admin s3cr3t")),

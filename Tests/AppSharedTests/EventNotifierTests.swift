@@ -228,6 +228,17 @@ struct AlertPictureTests {
         let refused = UNNotificationRequest(identifier: "alert", content: UNMutableNotificationContent(), trigger: nil)
         #expect(EventNotifier.withoutPicture(refused) == nil)
     }
+
+    @Test("A refused alert's picture file is removed")
+    @MainActor
+    func refusedPictureFileIsRemoved() throws {
+        let content = UNMutableNotificationContent()
+        let attachment = try #require(EventNotifier.snapshotAttachment(for: Data([0xFF, 0xD8])))
+        content.attachments = [attachment]
+        #expect(FileManager.default.fileExists(atPath: attachment.url.path))
+        EventNotifier.removePictureFiles(of: UNNotificationRequest(identifier: "alert", content: content, trigger: nil))
+        #expect(!FileManager.default.fileExists(atPath: attachment.url.path))
+    }
 }
 
 /// Validates that the SharedContainer write path used by the
