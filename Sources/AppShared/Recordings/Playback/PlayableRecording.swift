@@ -1,14 +1,7 @@
 import Foundation
 import ReolinkAPI
 
-/// Unified value type describing a recording the user wants to play.
-///
-/// Pre-rewrite the codebase had two incompatible `PlayableRecording`
-/// shapes — one in `App/Views/RecordingPlayerSheet.swift` (macOS,
-/// rich) and one in `AppiOS/Sources/Views/RecordingsView.swift` (iOS,
-/// thin). Plus the cross-platform `AllRecordingsView` had its own ad-
-/// hoc `PreviewTarget`. This type replaces all three so every
-/// recording-playback entry point flows through one model.
+/// One recording the user wants to play. Every way into the player uses it.
 ///
 /// The struct is content-stable: two recordings with the same `id`
 /// represent the same clip even if their variants resolve at

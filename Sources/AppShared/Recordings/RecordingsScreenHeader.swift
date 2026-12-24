@@ -79,4 +79,20 @@ public enum RecordingsAutoPlay {
             .min { $0.gap < $1.gap }?
             .file
     }
+
+    /// The recording a bookmark was made from. With a file name, only that
+    /// file: a neighboring clip must not be opened or saved in its place.
+    static func recording(for bookmark: RecordingBookmark, in files: [SearchFile]) -> SearchFile? {
+        guard let name = bookmark.sourceFileName else {
+            return bestMatch(for: bookmark.startDate, in: files, within: 90)
+        }
+        return files.first { $0.name == name }
+    }
+
+    /// The alert behind a request to open Recordings. Nil for "Show Today's
+    /// Events", which asks for the day by sending the current time. A real alert
+    /// this fresh opens live video. Ask when the request arrives, not later.
+    static func alert(at target: Date?, now: Date = Date()) -> Date? {
+        target.flatMap { now.timeIntervalSince($0) >= EventNotifier.liveTapThreshold ? $0 : nil }
+    }
 }

@@ -1100,12 +1100,18 @@ public struct AllRecordingsView: View {
                 channel: row.cameraKey.channel,
                 detections: row.file.triggers
               )
-        else { return }
+        else {
+            bookmarkToast = "Couldn't save the bookmark."
+            scheduleBookmarkToastDismiss()
+            return
+        }
         Task {
             do {
                 try RecordingBookmarkStore.add(bookmark)
             } catch {
                 log.warning("Bookmark save failed: \(String(describing: error), privacy: .public)")
+                bookmarkToast = "Couldn't save the bookmark."
+                scheduleBookmarkToastDismiss()
                 return
             }
             // 0.5.1 — auto-download so the clip is available offline.

@@ -29,14 +29,14 @@ public struct RecordingsView: View {
     @State private var nowPlaying: PlayableRecording?
     @State private var aiFilter: Set<DetectionType> = []
     @State private var showingRawResponse = false
+    @State private var bookmarkFailed = false
 
     @State private var bookmarks: [RecordingBookmark] = []
     @State private var showingBookmarks = false
     /// Shown at the bottom of the bookmarks sheet.
     @State private var bookmarksStatus: String?
-    /// The bookmark the save panel should open for. Nil once the sheet closes,
-    /// so a slow download can't open a panel out of nowhere.
-    @State private var savePanelBookmarkID: UUID?
+    /// The bookmark save that is running. Closing the sheet cancels it.
+    @State private var saveTask: Task<Void, Never>?
     @State private var savePanelClip: ExportedClipDocument?
     @State private var showingSavePanel = false
 
@@ -44,12 +44,11 @@ public struct RecordingsView: View {
         self.session = session
         self.channel = channel
         self.scrollTarget = scrollTarget
-        self._pendingTarget = State(wrappedValue: scrollTarget)
+        self._pendingTarget = State(wrappedValue: RecordingsAutoPlay.alert(at: scrollTarget))
         self._loader = State(wrappedValue: RecordingsLoader(
             source: session,
             channel: channel.channel,
             channelUID: channel.uid,
-            captureRawResponses: true,
             initialDate: scrollTarget ?? Date(),
             cameraID: session.entry.id,
             cameraName: session.entry.displayName,
@@ -90,7 +89,7 @@ public struct RecordingsView: View {
                 }
                 .help("Load this day's recordings again.")
             }
-            if store.developerMode, loader.lastRawResponse != nil {
+            if store.developerMode, loader.lastRawResponse?.isEmpty == false {
                 ToolbarItem {
                     Button("Raw JSON", systemImage: "curlybraces") { showingRawResponse = true }
                         .help("Show the raw JSON response from the camera. Useful for diagnosing why detection icons don't match.")
@@ -102,7 +101,7 @@ public struct RecordingsView: View {
         // On iPhone this screen can exist before the alert's time reaches it.
         .onChange(of: scrollTarget) { _, target in
             guard let target else { return }
-            pendingTarget = target
+            pendingTarget = RecordingsAutoPlay.alert(at: target)
             missedTarget = nil
             loader.selectedDate = target
         }
@@ -117,14 +116,17 @@ public struct RecordingsView: View {
         .sheet(isPresented: $showingRawResponse) {
             RawResponseView(text: loader.lastRawResponse ?? "")
         }
-        .sheet(isPresented: $showingBookmarks, onDismiss: { savePanelBookmarkID = nil }) {
+        .sheet(isPresented: $showingBookmarks) {
             bookmarksSheet
+                .onDisappear { saveTask?.cancel() }
         }
     }
 
     // MARK: - Loading
 
     private func reload() async {
+        bookmarkFailed = false
+        loader.captureRawResponses = store.developerMode
         await loader.reload()
         playPendingTarget()
     }
@@ -133,8 +135,6 @@ public struct RecordingsView: View {
     private func playPendingTarget() {
         guard loader.phase == .ready, let target = pendingTarget else { return }
         pendingTarget = nil
-        // "Show Today's Events" asks for the day, not a clip. A real alert this fresh opens live video.
-        guard Date().timeIntervalSince(target) >= EventNotifier.liveTapThreshold else { return }
         if let clip = RecordingsAutoPlay.bestMatch(for: target, in: loader.files) { play(clip) } else { missedTarget = target }
     }
 
@@ -198,7 +198,7 @@ public struct RecordingsView: View {
                 // A refresh can bring in a clip that was still being saved.
                 if let missedTarget, RecordingsAutoPlay.bestMatch(for: missedTarget, in: loader.files) == nil {
                     Label(
-                        "No clip was saved around \(missedTarget.formatted(date: .omitted, time: .shortened)). Here is the rest of the day.",
+                        "No clip found around \(missedTarget.formatted(date: .omitted, time: .shortened)). Here is the rest of the day.",
                         systemImage: "info.circle"
                     )
                     .foregroundStyle(.secondary)
@@ -244,10 +244,14 @@ public struct RecordingsView: View {
         }
     }
 
-    // MARK: - Notes on detections
+    // MARK: - Notes under the list
 
     @ViewBuilder
     private var footer: some View {
+        if bookmarkFailed {
+            Divider()
+            note("Couldn't save the bookmark.", systemImage: "exclamationmark.triangle")
+        }
         if !loader.files.isEmpty {
             if !loader.alarmVideoEntries.isEmpty || !session.aiEventLog.isEmpty {
                 Divider()
@@ -255,23 +259,19 @@ public struct RecordingsView: View {
             } else if loader.eventsUnsupported, !loader.alarmVideoLoading,
                       loader.files.allSatisfy({ loader.effectiveDetections(for: $0).isEmpty }) {
                 Divider()
-                noDetectionsNote
+                note("AI tags aren't being delivered from this camera. CGI Search doesn't expose them, and the Baichuan event channel hasn't reported any events yet for this session — tags will appear here as new motion/AI events are pushed by the hub.", systemImage: "info.circle")
             }
         }
     }
 
-    private var noDetectionsNote: some View {
-        Label {
-            Text("AI tags aren't being delivered from this camera. CGI Search doesn't expose them, and the Baichuan event channel hasn't reported any events yet for this session — tags will appear here as new motion/AI events are pushed by the hub.")
-                .foregroundStyle(.secondary)
-        } icon: {
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
-        }
-        .font(.caption)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .reolensGlassToolbar()
+    private func note(_ text: LocalizedStringKey, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .foregroundStyle(.secondary)
+            .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .reolensGlassToolbar()
     }
 
     private var detectionSourceNote: some View {
@@ -363,14 +363,24 @@ public struct RecordingsView: View {
             cameraID: session.entry.id,
             channel: channel.channel,
             detections: loader.effectiveDetections(for: file)
-        ) else { return }
+        ) else {
+            reportBookmarkFailure()
+            return
+        }
         do {
             try RecordingBookmarkStore.add(bookmark)
+            bookmarkFailed = false
             bookmarks = RecordingBookmarkStore.read(cameraID: session.entry.id)
             Task { await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session) }
         } catch {
             log.warning("Couldn't save bookmark: \(error.localizedDescription, privacy: .public)")
+            reportBookmarkFailure()
         }
+    }
+
+    private func reportBookmarkFailure() {
+        bookmarkFailed = true
+        AccessibilityNotification.Announcement("Couldn't save the bookmark.").post()
     }
 
     private var bookmarksSheet: some View {
@@ -402,33 +412,39 @@ public struct RecordingsView: View {
         .fileExporter(
             isPresented: $showingSavePanel,
             document: savePanelClip,
-            contentType: .mpeg4Movie,
+            contentTypes: [.mpeg4Movie],
             defaultFilename: savePanelClip?.suggestedFilename
         ) { result in
+            savePanelClip = nil   // It holds the whole clip.
             switch result {
             case .success: bookmarksStatus = "Saved."
-            case .failure(let error) where (error as? CocoaError)?.code == .userCancelled: break
             case .failure(let error): bookmarksStatus = "Couldn't save: \(error.localizedDescription)"
             }
+        } onCancellation: {
+            savePanelClip = nil
         }
     }
 
     /// The recording a bookmark was made from, if its day is on screen.
     private func recording(for bookmark: RecordingBookmark) -> SearchFile? {
-        RecordingsAutoPlay.bestMatch(for: bookmark.startDate, in: loader.files, within: 90)
+        RecordingsAutoPlay.recording(for: bookmark, in: loader.files)
     }
 
     /// Cuts the clip to the bookmark, then hands it to Photos or a save panel.
     private func save(_ bookmark: RecordingBookmark, to destination: ClipExportDestination) {
+        // Two saves would write the same cut copy.
+        guard saveTask == nil else { return }
         guard let file = recording(for: bookmark), let fileStart = file.startDate else {
             bookmarksStatus = "Open this recording's day in Recordings to export."
             return
         }
         bookmarksStatus = "Preparing clip…"
-        savePanelBookmarkID = bookmark.id
-        Task {
-            // Nothing else clears the cut copies. Recent ones may still be in use.
-            defer { ClipExportCoordinator.pruneStaging(olderThan: 30) }
+        saveTask = Task {
+            defer {
+                saveTask = nil
+                // Nothing else clears the cut copies. Recent ones may still be in use.
+                ClipExportCoordinator.pruneStaging(olderThan: 30)
+            }
             do {
                 let source = BookmarkAutoDownloader.hasLocalClip(for: bookmark)
                     ? BookmarkAutoDownloader.localFileURL(for: bookmark)
@@ -443,6 +459,7 @@ public struct RecordingsView: View {
                         timeZone: .current
                     )
                 )).stagedURL
+                try Task.checkCancellation()
                 switch destination {
                 case .photos:
                     bookmarksStatus = switch await ClipPhotosSaver.save(videoFileURL: clip) {
@@ -453,7 +470,6 @@ public struct RecordingsView: View {
                     case .failed(let message): "Couldn't save: \(message)"
                     }
                 case .savePanel:
-                    guard savePanelBookmarkID == bookmark.id else { return }
                     savePanelClip = ExportedClipDocument(
                         data: try Data(contentsOf: clip),
                         suggestedFilename: clip.lastPathComponent
@@ -464,7 +480,8 @@ public struct RecordingsView: View {
                     log.warning("Unsupported export destination: \(destination.rawValue, privacy: .public)")
                 }
             } catch {
-                bookmarksStatus = "Export failed: \(error.localizedDescription)"
+                // Checked on the task, because cutting a clip reports a cancellation as its own error.
+                if !Task.isCancelled { bookmarksStatus = "Export failed: \(error.localizedDescription)" }
             }
         }
     }

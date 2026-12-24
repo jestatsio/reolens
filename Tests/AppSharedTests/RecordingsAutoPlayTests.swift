@@ -49,6 +49,26 @@ struct RecordingsAutoPlayTests {
         #expect(RecordingsAutoPlay.bestMatch(for: Self.noon, in: clips, within: 90) == nil)
     }
 
+    @Test("a bookmark with a file name finds that file only, one without goes by time")
+    func bookmarkedRecording() throws {
+        let clips = [try Self.clip("neighbor", start: 0), try Self.clip("saved", start: 60)]
+        func bookmark(_ name: String?) -> RecordingBookmark {
+            let start = Self.noon.addingTimeInterval(10).timeIntervalSince1970
+            return RecordingBookmark(cameraID: UUID(), channel: 0, startEpoch: start, endEpoch: start + 5, sourceFileName: name)
+        }
+        #expect(RecordingsAutoPlay.recording(for: bookmark("saved"), in: clips)?.name == "saved")
+        #expect(RecordingsAutoPlay.recording(for: bookmark("deleted"), in: clips) == nil)
+        #expect(RecordingsAutoPlay.recording(for: bookmark(nil), in: clips)?.name == "neighbor")
+    }
+
+    @Test("a request for the current time asks for the day, an older one is an alert")
+    func requestKind() {
+        let old = Self.noon.addingTimeInterval(-EventNotifier.liveTapThreshold)
+        #expect(RecordingsAutoPlay.alert(at: old, now: Self.noon) == old)
+        #expect(RecordingsAutoPlay.alert(at: Self.noon.addingTimeInterval(-5), now: Self.noon) == nil)
+        #expect(RecordingsAutoPlay.alert(at: nil, now: Self.noon) == nil)
+    }
+
     @Test("a bookmark keeps the file name and every known detection")
     func bookmarkFromFile() throws {
         let file = try Self.clip("Rec_01.mp4", start: 0, seconds: 30)

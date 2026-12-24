@@ -78,7 +78,8 @@ public final class RecordingsLoader {
     private let source: any RecordingsDataSource
     private let channel: Int
     private let channelUID: String?
-    private let captureRawResponses: Bool
+    /// Read by each `reload()`, so it can change while the screen is open.
+    var captureRawResponses = false
     /// 0.6.0 — Identity used by cross-day ingestion. Optional so
     /// existing call sites can adopt the loader without simultaneously
     /// turning on the index; when nil the loader skips index writes.
@@ -110,7 +111,6 @@ public final class RecordingsLoader {
         source: any RecordingsDataSource,
         channel: Int,
         channelUID: String? = nil,
-        captureRawResponses: Bool = false,
         initialDate: Date = Date(),
         cameraID: UUID? = nil,
         cameraName: String = "",
@@ -119,7 +119,6 @@ public final class RecordingsLoader {
         self.source = source
         self.channel = channel
         self.channelUID = channelUID
-        self.captureRawResponses = captureRawResponses
         self.cameraID = cameraID
         self.cameraName = cameraName
         self.index = index

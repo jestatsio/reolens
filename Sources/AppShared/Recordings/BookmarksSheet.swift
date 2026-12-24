@@ -129,6 +129,9 @@ public struct BookmarksSheet: View {
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 360)
         #endif
+        .onChange(of: exportStatus) { _, status in
+            if let status { AccessibilityNotification.Announcement(status).post() }
+        }
         .confirmationDialog(
             "Remove bookmark?",
             isPresented: Binding(

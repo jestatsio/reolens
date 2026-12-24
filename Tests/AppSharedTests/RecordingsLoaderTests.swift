@@ -322,7 +322,6 @@ struct RecordingsLoaderTests {
             source: source,
             channel: 0,
             channelUID: nil,
-            captureRawResponses: false,
             initialDate: Date()
         )
     }
