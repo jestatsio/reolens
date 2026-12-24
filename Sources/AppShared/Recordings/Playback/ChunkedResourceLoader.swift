@@ -430,12 +430,14 @@ public actor StreamingEngine {
         if http.statusCode >= 400 || (!isProbe && http.statusCode != 206) {
             throw URLError(.badServerResponse, userInfo: ["status": http.statusCode])
         }
-        if http.statusCode == 206, data.isEmpty || data.count > range.count {
-            throw URLError(.badServerResponse)
+        if http.statusCode == 206 {
+            // With fewer bytes per answer, a clip would take thousands of requests.
+            let least = min(Int64(range.count), (totalBytes ?? .max) - range.lowerBound, 64 * 1024)
+            guard http.isPiece(from: range.lowerBound), !data.isEmpty, data.count >= least else { throw MissingPiece() }
         }
 
         try await ensureScratch()
-        guard let scratchURL else {
+        guard let scratchURL, let total = totalBytes else {
             throw URLError(.cannotCreateFile)
         }
 
@@ -446,16 +448,9 @@ public actor StreamingEngine {
         defer { try? handle.close() }
         let offset = range.lowerBound
         try handle.seek(toOffset: UInt64(offset))
-        // If upstream returned 200, `data` is the full body — clamp
-        // to the requested range size so we don't write past the
-        // scratch file's end (truncation should catch it but be safe).
-        let writeable: Data
-        if http.statusCode == 200, totalBytes.map({ Int64(data.count) > $0 - offset }) ?? false {
-            // Shouldn't happen, but defensive.
-            writeable = data.prefix(Int(Int64(data.count)))
-        } else {
-            writeable = data
-        }
+        // Not cut to `range`: a camera that sends the whole clip every time
+        // would start the next piece at 0 again.
+        let writeable = data.prefix(Int(total - offset))
         try handle.write(contentsOf: writeable)
 
         // Record coverage and bump received bytes by the new union.
@@ -467,7 +462,7 @@ public actor StreamingEngine {
         // Promote-to-cache if we've now covered the whole file. Use
         // the existing RecordingDownloader cache layout so the next
         // play (or an Export action) is a zero-fetch hit.
-        if let total = totalBytes, !isComplete, coverage == [0..<total] {
+        if !isComplete, coverage == [0..<total] {
             completePromotion()
         }
 

@@ -175,15 +175,23 @@ struct FullDownloadTests {
     }
 
     /// How a camera can answer other than with exactly the piece it was asked for.
-    enum Habit: CaseIterable { case ignoresRange, shortPieces, shortLaterPieces, hidesSize }
+    enum Habit: CaseIterable {
+        case ignoresRange, wholeClipAsPiece, alwaysFromStart, oneByteLate, shortPieces, shortLaterPieces, fewBytes, hidesSize
+        var downloads: Bool { ![.alwaysFromStart, .shortLaterPieces].contains(self) }
+        var streams: Bool { ![.alwaysFromStart, .oneByteLate, .fewBytes, .hidesSize].contains(self) }
+    }
 
     @Test("a stored clip is the whole clip, or there is none", .timeLimit(.minutes(1)), arguments: Habit.allCases)
     func wholeClipOrNone(habit: Habit) async throws {
         let camera = try LoopbackCamera { range in
             switch habit {
             case .ignoresRange: LoopbackCamera.part(nil)
+            case .wholeClipAsPiece: LoopbackCamera.part(0...Int.max - 1)
+            case .alwaysFromStart: LoopbackCamera.part(range.map { 0...$0.count - 1 })
+            case .oneByteLate: LoopbackCamera.part(range.map { $0.lowerBound + 1...$0.upperBound + 1 })
             case .shortPieces: LoopbackCamera.part(range, limit: 1 << 20)
             case .shortLaterPieces: LoopbackCamera.part(range, limit: range?.lowerBound == 0 ? nil : 1 << 19)
+            case .fewBytes: LoopbackCamera.part(range, limit: 1000)
             case .hidesSize: LoopbackCamera.part(range, namesSize: false)
             }
         }
@@ -191,27 +199,40 @@ struct FullDownloadTests {
         let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "RecM01.mp4")])
 
         let downloaded = UUID()
-        if habit == .shortLaterPieces {
-            await #expect(throws: URLError.self) { try await PlayableRecordingTransferable.fullDownload(from: url, camera: downloaded) }
-            #expect(RecordingDownloader.cachedFile(for: url, camera: downloaded) == nil)
-        } else {
+        if habit.downloads {
             let file = try await PlayableRecordingTransferable.fullDownload(from: url, camera: downloaded)
             #expect(try Data(contentsOf: file) == LoopbackCamera.clip)
             #expect(RecordingDownloader.cachedFile(for: url, camera: downloaded) == file)
+        } else {
+            let error = await #expect(throws: URLError.self) { try await PlayableRecordingTransferable.fullDownload(from: url, camera: downloaded) }
+            #expect(error?.localizedDescription == "The camera sent only part of the clip")
+            #expect(RecordingDownloader.cachedFile(for: url, camera: downloaded) == nil)
         }
 
         let streamed = UUID()
         let engine = StreamingEngine(upstreamURL: url, camera: streamed)
-        if habit == .hidesSize {
-            await #expect(throws: URLError.self) { try await engine.awaitTotalSize() }
-            #expect(RecordingDownloader.cachedFile(for: url, camera: streamed) == nil)
-        } else {
-            let size = try await engine.awaitTotalSize()
-            #expect(try await engine.bytes(in: 0..<size) == LoopbackCamera.clip)
-            let file = try #require(RecordingDownloader.cachedFile(for: url, camera: streamed))
-            #expect(try Data(contentsOf: file) == LoopbackCamera.clip)
-        }
+        let bytes = await Task { try await engine.bytes(in: 0..<engine.awaitTotalSize()) }.result
+        let file = RecordingDownloader.cachedFile(for: url, camera: streamed)
         await engine.cancelAll()
+        if habit.streams {
+            #expect(try bytes.get() == LoopbackCamera.clip)
+            #expect(try Data(contentsOf: #require(file)) == LoopbackCamera.clip)
+        } else {
+            #expect(throws: (any Error).self) { try bytes.get() }
+            #expect(file == nil)
+        }
+    }
+
+    @Test("a clip smaller than the smallest piece plays", .timeLimit(.minutes(1)))
+    func tinyClip() async throws {
+        let clip = Data("\0\0\0 ftyp tiny".utf8)
+        let camera = try LoopbackCamera { _ in ("206 Partial Content\r\nContent-Range: bytes 0-\(clip.count - 1)/\(clip.count)", clip) }
+        defer { camera.listener.cancel() }
+        let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "RecM01.mp4")])
+        let engine = StreamingEngine(upstreamURL: url, camera: UUID())
+        let bytes = await Task { try await engine.bytes(in: 0..<engine.awaitTotalSize()) }.result
+        await engine.cancelAll()
+        #expect(try bytes.get() == clip)
     }
 
     @Test("clips stored under the old names are deleted, and nothing else")

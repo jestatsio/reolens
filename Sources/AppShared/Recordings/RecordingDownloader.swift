@@ -301,7 +301,7 @@ public final class RecordingDownloader {
                 return
             }
             let total = parseContentRangeTotal(http: http)
-            if http.statusCode == 206, Int64(data.count) != total.map({ min(Self.chunkSize, $0) }) {
+            if http.statusCode == 206, !http.isPiece(from: 0) || Int64(data.count) != total.map({ min(Self.chunkSize, $0) }) {
                 // Cut short, or of unknown total: the pieces wouldn't add up to the clip.
                 // `cancel()` can't stop the fallback if it hasn't started yet.
                 if Task.isCancelled { return }
@@ -476,22 +476,15 @@ public final class RecordingDownloader {
                         // peak memory footprint to a small per-task
                         // I/O buffer.
                         let (asyncBytes, response) = try await session.bytes(for: req)
-                        let http = response as? HTTPURLResponse
-                        // Any other status isn't this piece. With 200 it's an error text.
-                        if let http, http.statusCode != 206 {
-                            throw URLError(.badServerResponse, userInfo: [
-                                "status": http.statusCode,
-                                "range": "\(range.start)-\(range.end)"
-                            ])
-                        }
+                        guard let http = response as? HTTPURLResponse, http.isPiece(from: range.start) else { throw MissingPiece() }
                         let written = try await Self.streamChunkToFile(
                             dest: dest,
                             offset: range.start,
                             bytes: asyncBytes
                         )
-                        guard written == range.end - range.start + 1 else { throw URLError(.badServerResponse) }
+                        guard written == range.end - range.start + 1 else { throw MissingPiece() }
                         let elapsed = Date().timeIntervalSince(started)
-                        log.info("chunk[\(idx)] done bytes=\(range.start)-\(range.end) status=\(http?.statusCode ?? -1) received=\(written) bytes in \(elapsed, format: .fixed(precision: 2))s (\(Double(written) / 1024 / max(elapsed, 0.001), format: .fixed(precision: 0)) KB/s)")
+                        log.info("chunk[\(idx)] done bytes=\(range.start)-\(range.end) status=\(http.statusCode) received=\(written) bytes in \(elapsed, format: .fixed(precision: 2))s (\(Double(written) / 1024 / max(elapsed, 0.001), format: .fixed(precision: 0)) KB/s)")
                         return written
                     }
                 }
@@ -512,6 +505,11 @@ public final class RecordingDownloader {
         } catch is CancellationError {
             try? FileManager.default.removeItem(at: dest)
             localURL = nil
+            return
+        } catch let error as MissingPiece {
+            try? FileManager.default.removeItem(at: dest)
+            localURL = nil
+            await finishWithFailure(error.localizedDescription)
             return
         } catch {
             try? FileManager.default.removeItem(at: dest)
@@ -690,5 +688,18 @@ private actor ProgressCounter {
     }
     func set(_ n: Int64) {
         total = n
+    }
+}
+
+/// The camera answered with something other than the piece of the clip it was asked for.
+struct MissingPiece: LocalizedError {
+    var errorDescription: String? { "The camera sent only part of the clip" }
+}
+
+extension HTTPURLResponse {
+    /// Whether this is a piece of a file that starts at `offset`. With status 200
+    /// it's an error text, and some servers start at 0 whatever they are asked for.
+    func isPiece(from offset: Int64) -> Bool {
+        statusCode == 206 && value(forHTTPHeaderField: "Content-Range")?.firstMatch(of: /\d+/).flatMap { Int64($0.output) } == offset
     }
 }
