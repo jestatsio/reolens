@@ -1031,7 +1031,11 @@ public final class CameraStore {
                 return old == nil ? theirs.trusting(added.first { $0.isAt(theirs) }) : nil
             }
             guard ours != old else { return theirs }
-            if let old, ours.isReached(like: old), !theirs.isReached(like: old) { ours.move(to: theirs) }
+            if let old, ours.isReached(like: old), !theirs.isReached(like: old) {
+                ours.move(to: theirs)
+                // The certificate there, not the one at the old address.
+                ours.tlsFingerprint = theirs.tlsFingerprint ?? ours.tlsFingerprint
+            }
             // Ours has none because the person cleared it, or because we never saw theirs.
             return old?.tlsFingerprint == nil ? ours.trusting(theirs) : ours
         }
