@@ -8,6 +8,12 @@ struct LoopingFile: Sendable {
     let frames: [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>]
     private let length: CMTime
 
+    /// `next()` holds its thread until the system has read on, and the system
+    /// needs a thread for that too. With one file per core on Swift's shared
+    /// threads none is left, and all async work in the app stands still for
+    /// good. So the files are read one after another, on a thread of their own.
+    private static let queue = DispatchQueue(label: "LoopingFile")
+
     /// Reads the compressed frames of `file` once.
     static func samples(of file: URL) async throws -> LoopingFile {
         let asset = AVURLAsset(url: file)
@@ -19,10 +25,12 @@ struct LoopingFile: Sendable {
         let output = reader.outputProvider(for: AVAssetReaderTrackOutput(track: track, outputSettings: nil))
         try reader.start()
         var frames: [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] = []
-        while let sample = try await output.next() {
-            // The reader marks where the video starts and ends with samples
-            // that hold no frame.
-            if sample.contentType != .markerOnly { frames.append(sample) }
+        try await withTaskExecutorPreference(queue) {
+            while let sample = try await output.next() {
+                // The reader marks where the video starts and ends with samples
+                // that hold no frame.
+                if sample.contentType != .markerOnly { frames.append(sample) }
+            }
         }
         // A length that doesn't cover the frames would send the next round
         // back in time.

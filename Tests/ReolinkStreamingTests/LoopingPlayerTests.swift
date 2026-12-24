@@ -89,6 +89,22 @@ struct LoopingPlayerTests {
         }
     }
 
+    /// The system needs a thread to read a file, however many wait for theirs.
+    @Test("Many files can be read at once")
+    func manyFiles() async throws {
+        let clip = try makeClip()
+        defer { try? FileManager.default.removeItem(at: clip) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<(2 * ProcessInfo.processInfo.activeProcessorCount) {
+                group.addTask {
+                    let file = try await LoopingFile.samples(of: clip)
+                    #expect(file.frames.count == 6)
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     @Test("A missing file is a failure, without its path in the message")
     func missing() async throws {
         let player = LiveVideoPlayer(looping: URL(filePath: "/nowhere/demo.mp4"))
