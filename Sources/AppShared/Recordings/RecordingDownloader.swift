@@ -579,16 +579,12 @@ public final class RecordingDownloader {
     // MARK: - Legacy single-stream fallback
 
     private func downloadSingleStream(url: URL) async {
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            let task = session.downloadTask(with: url) { [weak self] tmpURL, response, error in
+        let outcome = await withCheckedContinuation { cont in
+            let task = session.downloadTask(with: url) { tmpURL, response, error in
                 // CRITICAL: URLSession deletes the temp file immediately after
                 // this closure returns. Move it SYNCHRONOUSLY here — do not
                 // hop to MainActor first or the file will already be gone.
-                let outcome = Self.relocateDownload(tmpURL: tmpURL, response: response, error: error)
-                Task { @MainActor [weak self] in
-                    self?.finishSingleStream(outcome: outcome, downloadURL: url)
-                    cont.resume()
-                }
+                cont.resume(returning: Self.relocateDownload(tmpURL: tmpURL, response: response, error: error))
             }
             let recvObs = task.observe(\.countOfBytesReceived, options: [.new]) { [weak self] task, _ in
                 let n = task.countOfBytesReceived
@@ -612,6 +608,7 @@ public final class RecordingDownloader {
             self.legacyObservations = [recvObs, expObs]
             task.resume()
         }
+        finishSingleStream(outcome: outcome, downloadURL: url)
     }
 
     private enum SingleStreamOutcome {

@@ -197,6 +197,7 @@ struct FullDownloadTests {
         } else {
             let file = try await PlayableRecordingTransferable.fullDownload(from: url, camera: downloaded)
             #expect(try Data(contentsOf: file) == LoopbackCamera.clip)
+            #expect(RecordingDownloader.cachedFile(for: url, camera: downloaded) == file)
         }
 
         let streamed = UUID()
