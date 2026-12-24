@@ -21,7 +21,7 @@ enum ActivityFeed {
         let name: String
     }
 
-    struct Filter: Equatable {
+    struct Filter: Hashable {
         var camera: Camera.ID?
         var status: NotificationRecord.DeliveryStatus?
         var source: NotificationRecord.Source?
@@ -60,6 +60,12 @@ enum ActivityFeed {
             selection: .channel(deviceID: record.cameraID, channel: record.channel),
             clipAt: isNew ? nil : record.timestamp
         )
+    }
+
+    /// "now" until the clock moves on, then the time of day. The day is in the list's header.
+    static func time(of record: NotificationRecord, now: Date = Date(), calendar: Calendar = .current) -> String {
+        calendar.isDate(record.timestamp, equalTo: now, toGranularity: .minute)
+            ? "now" : record.timestamp.formatted(date: .omitted, time: .shortened)
     }
 
     /// A whole row for VoiceOver, icons included.

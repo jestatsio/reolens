@@ -98,16 +98,18 @@ struct ActivityFeedTests {
 
     @Test("VoiceOver hears title, camera, time, status and that the notification was opened")
     func spoken() {
-        let plain = ActivityFeed.spoken(record(at: Self.midnight), time: "5 minutes ago")
-        #expect(plain == "Person detected, Porch, 5 minutes ago, Delivered")
+        let plain = ActivityFeed.spoken(record(at: Self.midnight), time: "3:05 PM")
+        #expect(plain == "Person detected, Porch, 3:05 PM, Delivered")
         let opened = ActivityFeed.spoken(
-            record(at: Self.midnight, source: .cloudKitSilentPush, status: .tagMuted, tappedAt: Self.midnight), time: "5 minutes ago")
-        #expect(opened == "Person detected, Porch, 5 minutes ago, AI tag muted in Settings, Relayed, Opened from notification")
+            record(at: Self.midnight, source: .cloudKitSilentPush, status: .tagMuted, tappedAt: Self.midnight), time: "3:05 PM")
+        #expect(opened == "Person detected, Porch, 3:05 PM, AI tag muted in Settings, Relayed, Opened from notification")
     }
 
-    @Test("the reason for a held back alert names the real cooldown")
-    func cooldownText() {
-        #expect(NotificationRecord.DeliveryStatus.throttledCooldown.userLabel == "Throttled, 30-second cooldown")
-        #expect(AlertCooldown.interval == 30)
+    @Test("a row says now until the clock moves on, then the time of day")
+    func time() {
+        let alert = record(at: Self.midnight.addingTimeInterval(50))
+        #expect(ActivityFeed.time(of: alert, now: Self.midnight.addingTimeInterval(59)) == "now")
+        #expect(ActivityFeed.time(of: alert, now: Self.midnight.addingTimeInterval(60))
+            == alert.timestamp.formatted(date: .omitted, time: .shortened))
     }
 }

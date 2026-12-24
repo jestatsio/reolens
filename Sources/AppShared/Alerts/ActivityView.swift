@@ -5,7 +5,8 @@ import SwiftUI
 /// Goes inside a `NavigationStack`.
 ///
 /// One difference on the Mac: rows added on top push a scrolled list down there,
-/// so new alerts wait until it is back at the top. On iPhone and iPad it stays put.
+/// so new alerts wait behind a button until it is back at the top. On iPhone and
+/// iPad it stays put.
 public struct ActivityView: View {
     @Environment(CameraStore.self) private var store
     @State private var records: [NotificationRecord] = []
@@ -16,6 +17,10 @@ public struct ActivityView: View {
     @State private var showingClearConfirm = false
     /// Only ever true on the Mac, while the list is scrolled away from its top.
     @State private var holdsNew = false
+    /// How many alerts that match the filter are held back.
+    @State private var waiting = 0
+    /// A new value starts the list anew, at its top. `ScrollPosition` can't do that on the Mac.
+    @State private var listID = UUID()
 
     private let history = NotificationHistory.shared
 
@@ -23,12 +28,14 @@ public struct ActivityView: View {
 
     public var body: some View {
         let shown = records.filter(filter.matches)
-        // Keeps "5m ago" and "Today" true while the list stays open.
+        // Keeps "now" and "Today" true while the list stays open.
         TimelineView(.everyMinute) { _ in
             List {
                 ForEach(ActivityFeed.days(shown)) { day in
                     Section(header(for: day.day)) {
-                        ForEach(day.records) { row(for: $0) }
+                        // In a stack, because of the `if` in `row`: without one view for
+                        // each alert, the list builds all 1,000 rows at once.
+                        ForEach(day.records) { record in HStack { row(for: record) } }
                     }
                 }
             }
@@ -41,14 +48,19 @@ public struct ActivityView: View {
                 if !away { Task { await reload() } }
             }
             #endif
+            // From the top, or a new filter hides its newest matches above the screen.
+            .id(filter)
+            .id(listID)
         }
+        .overlay(alignment: .top) { if waiting > 0 { showNew } }
         // Over the list, so that pull to refresh works in an empty one too.
         .overlay { if shown.isEmpty { placeholder } }
         .navigationTitle("Activity")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { filterMenu }
-            ToolbarItem(placement: .primaryAction) { moreMenu }
+            // No placement: a Mac sheet shows only the first `.primaryAction`.
+            ToolbarItem { filterMenu }
+            ToolbarItem { moreMenu }
         }
         .refreshable { await reload(all: true) }
         .task {
@@ -79,8 +91,9 @@ public struct ActivityView: View {
 
     @ViewBuilder
     private func row(for record: NotificationRecord) -> some View {
-        let label = ActivityFeed.spoken(record, time: time(of: record, .wide))
-        let row = ActivityRow(record: record, time: time(of: record, .abbreviated))
+        let time = ActivityFeed.time(of: record)
+        let label = ActivityFeed.spoken(record, time: time)
+        let row = ActivityRow(record: record, time: time)
             .frame(maxWidth: .infinity, alignment: .leading)
         if let target = ActivityFeed.target(for: record, cameras: store.cameras) {
             Button {
@@ -97,8 +110,14 @@ public struct ActivityView: View {
         }
     }
 
-    private func time(of record: NotificationRecord, _ units: Date.RelativeFormatStyle.UnitsStyle) -> String {
-        record.timestamp.formatted(.relative(presentation: .named, unitsStyle: units))
+    private var showNew: some View {
+        Button("Show \(waiting) New Alert\(waiting == 1 ? "" : "s")", systemImage: "arrow.up") {
+            // At its top the new list ends the waiting by itself.
+            listID = UUID()
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .padding(8)
     }
 
     private func header(for day: Date) -> String {
@@ -122,7 +141,7 @@ public struct ActivityView: View {
             ContentUnavailableView(
                 "No alerts yet",
                 systemImage: "bell.slash",
-                description: Text("Every alert from your cameras shows up here, including silenced ones.")
+                description: Text("New alerts show up here, including silenced ones.")
             )
         } else {
             ContentUnavailableView {
@@ -178,13 +197,16 @@ public struct ActivityView: View {
 
     private func reload(all: Bool = false) async {
         var loaded = await history.load()
+        var held: [NotificationRecord] = []
         if holdsNew, !all {
             let listed = Set(records.map(\.id))
+            held = loaded?.filter { !listed.contains($0.id) } ?? []
             loaded?.removeAll { !listed.contains($0.id) }
         }
         // Animated, or a scrolled list jumps when the first alert of a day adds a section on top.
         withAnimation(loading ? nil : .default) {
             records = loaded ?? []
+            waiting = held.filter(filter.matches).count
             unreadable = loaded == nil
             loading = false
         }
@@ -221,7 +243,7 @@ struct ActivityRow: View {
                 if record.deliveryStatus != .posted {
                     Text(record.deliveryStatus.userLabel)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(record.deliveryStatus.tint)
+                        .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -262,7 +284,7 @@ extension NotificationRecord.DeliveryStatus {
     var shortLabel: String {
         switch self {
         case .posted: return "Delivered"
-        case .throttledCooldown: return "Throttled"
+        case .throttledCooldown: return "Too soon"
         case .permissionDenied: return "Permission off"
         case .perCameraMuted: return "Camera muted"
         case .tagMuted: return "Tag muted"
@@ -277,7 +299,7 @@ extension NotificationRecord.DeliveryStatus {
     var userLabel: String {
         switch self {
         case .posted: return "Delivered"
-        case .throttledCooldown: return "Throttled, \(Int(AlertCooldown.interval))-second cooldown"
+        case .throttledCooldown: return "Not sent, too soon after the last alert"
         case .permissionDenied: return "System permission off"
         case .perCameraMuted: return "Camera muted in Settings"
         case .tagMuted: return "AI tag muted in Settings"
