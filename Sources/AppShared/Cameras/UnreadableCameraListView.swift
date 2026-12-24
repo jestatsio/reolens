@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shown in place of "add your first camera" while `CameraStore.camerasAreMissing`.
 public struct UnreadableCameraListView: View {
-    static let message = "Your cameras are still there, but the list can't be read right now."
+    nonisolated static let message = "Your cameras are still there, but the list can't be read right now."
 
     @Environment(CameraStore.self) private var store
 

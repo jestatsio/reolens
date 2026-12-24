@@ -171,7 +171,7 @@ When you bump the schema, write the migration in the PR description.
 
 **0.11.0 introductions:**
 
-- No `cameras.json` change. `com.reolens.startedCameraList` (`UserDefaults` key), bool, default false. **Device-local only.** True once this device found no camera list and saved a new one, until another list was joined with it or it came back with a change from another device. While it's true, a list that names none of our cameras is joined instead of taken over (`CameraStore`).
+- No `cameras.json` change. `com.reolens.startedCameraList` (`UserDefaults` key), bool, default false. **Device-local only.** True once this device found no camera list and saved a new one. It ends when another list is joined with ours, or when ours comes back with a change from another device, but only if that arrives while the app is running; a list that is already there at launch doesn't end it. While it's true, a list that names none of our cameras is joined instead of taken over (`CameraStore`).
 
 Bump the suffix on any breaking field change in a future minor release; never overload an existing `_v1` field's semantics.
 

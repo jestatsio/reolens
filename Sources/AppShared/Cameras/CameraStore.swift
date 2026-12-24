@@ -353,7 +353,7 @@ public final class CameraStore {
     private var committed: [CameraEntry] = []
     /// This device found no list and started one, so one that shows up later
     /// must not cost the cameras added here. Kept across launches, until a list
-    /// joined ours or came back with a change from another device.
+    /// joined ours or came back with a change from another device while the app runs.
     private var startedList: Bool {
         get { preferences.defaults.bool(forKey: Self.startedListKey) }
         set { preferences.defaults.set(newValue, forKey: Self.startedListKey) }
@@ -1000,17 +1000,19 @@ public final class CameraStore {
         var wasRead = false
         // Without `saved` the cameras aren't on screen yet, so "no cameras" would be wrong.
         defer { listIsUnreadable = !wasRead || saved == nil }
+        var isNew = false
         var changedElsewhere = false
         let list = try listPersistence.update(adoptingLegacy: hasNoList) { stored in
             wasRead = true
             guard let stored else {
-                startedList = true
+                isNew = true
                 return cameras
             }
             changedElsewhere = saved != nil && stored != saved
             return merged(into: stored)
         }
         show(list)
+        if isNew { startedList = true }
         if changedElsewhere { startedList = false }
     }
 

@@ -412,6 +412,39 @@ struct CameraListSafetyTests {
         #expect(store.cameras.map(\.id) == [porch.id, garage.id])
     }
 
+    @Test("A refused first camera leaves no mark: one replaced elsewhere later stays gone", arguments: [true, false])
+    func refusedFirstCamera(listArrivesWhileRunning: Bool) throws {
+        storage.iCloudHasAnswered = false
+        #expect(!launch().add(garage, password: "secret"))
+        if !listArrivesWhileRunning { try storage.replace(with: [porch]) }
+        let store = launch()
+        try storage.replace(with: [porch])
+        storage.iCloudHasAnswered = true
+        storage.remoteChange()
+        #expect(store.cameras == [porch])
+
+        try storage.replace(with: [yard])
+        storage.remoteChange()
+        #expect(store.cameras == [yard])
+        #expect(try storage.cameras == [yard])
+    }
+
+    // MARK: - Shortcuts
+
+    @Test("Shortcuts says why there are no cameras to pick", arguments: Damage.allCases)
+    func shortcuts(damage: Damage) throws {
+        let list = CameraListPersistence(backend: storage, errors: errors)
+        #expect(try CameraEntityQuery.loadCameras(from: list).isEmpty)  // a person without cameras
+        try storage.replace(with: [porch, yard])
+        try damaging(damage) {
+            let error = #expect(throws: CameraEntityQuery.ListUnavailable.self) {
+                try CameraEntityQuery.loadCameras(from: list)
+            }
+            #expect(error.map { String(localized: $0.localizedStringResource) } == UnreadableCameraListView.message)
+        }
+        #expect(try CameraEntityQuery.loadCameras(from: list).map(\.displayName) == ["Porch", "Yard"])
+    }
+
     // MARK: - The list from before iCloud
 
     @Test("The old local list waits for iCloud, and never replaces its list", arguments: [true, false])
@@ -437,6 +470,20 @@ struct CameraListSafetyTests {
         storage.legacy = try JSONEncoder().encode([yard])
         try storage.replace(with: [porch])
         try damaging(damage) { #expect(launch().camerasAreMissing) }
+    }
+
+    @Test("The old local list never replaces cameras on screen, even if iCloud's file is gone")
+    func legacyListAndMissingFile() throws {
+        storage.legacy = try JSONEncoder().encode([garage])
+        try storage.replace(with: [porch, yard])
+        let store = launch()
+        storage.data = nil
+        storage.remoteChange()
+        #expect(store.cameras == [porch, yard])
+        #expect(storage.data == nil)
+        store.rename(porch.id, to: "Front")
+        #expect(store.cameras.map(\.displayName) == ["Front", "Yard"])
+        #expect(try storage.cameras == store.cameras)
     }
 
     @Test("An old local list that can't be decoded blocks only until iCloud has answered")

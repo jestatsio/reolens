@@ -47,7 +47,7 @@ public struct CameraEntityQuery: EntityQuery {
     /// running app — works even when the app isn't open (Shortcuts may
     /// resolve parameters from a background process).
     public func entities(for identifiers: [UUID]) async throws -> [CameraEntity] {
-        let all = await Self.loadCameras()
+        let all = try await Self.loadCameras()
         let wanted = Set(identifiers)
         return all.filter { wanted.contains($0.id) }
     }
@@ -55,15 +55,21 @@ public struct CameraEntityQuery: EntityQuery {
     /// Suggestions shown to the user when they're picking a camera in
     /// the Shortcuts app or the Siri prompt.
     public func suggestedEntities() async throws -> [CameraEntity] {
-        await Self.loadCameras()
+        try await Self.loadCameras()
+    }
+
+    /// Shortcuts shows its text when a shortcut runs. Its camera picker just stays empty.
+    struct ListUnavailable: Error, CustomLocalizedStringResourceConvertible {
+        var localizedStringResource: LocalizedStringResource { "\(UnreadableCameraListView.message)" }
     }
 
     @MainActor
-    private static func loadCameras() async -> [CameraEntity] {
-        guard let data = try? ICloudCameraStorage.shared.read(),
-              let entries = try? JSONDecoder().decode([CameraEntry].self, from: data)
-        else { return [] }
-        return entries.map { CameraEntity(id: $0.id, displayName: $0.displayName) }
+    static func loadCameras(from list: CameraListPersistence = .shared) throws -> [CameraEntity] {
+        do {
+            return try (list.load() ?? []).map { CameraEntity(id: $0.id, displayName: $0.displayName) }
+        } catch {
+            throw ListUnavailable()  // `load` has logged the reason
+        }
     }
 }
 
