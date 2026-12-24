@@ -173,8 +173,8 @@ actor MockReolinkServer {
 
     /// The next requests for `cmd` get these replies, in order.
     func answer(_ cmd: String, with replies: Reply...) { scripted[cmd, default: []] += replies }
-    /// Every request for `cmd` gets this reply.
-    func alwaysAnswer(_ cmd: String, with reply: Reply) { standing[cmd] = reply }
+    /// Every request for `cmd` gets this reply; nil goes back to the normal one.
+    func alwaysAnswer(_ cmd: String, with reply: Reply?) { standing[cmd] = reply }
 
     func snapshot() -> Snapshot {
         Snapshot(loginCount: loginCount, commandsSeen: commandsSeen, issuedToken: issuedToken)
