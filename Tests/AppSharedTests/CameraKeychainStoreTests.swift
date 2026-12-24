@@ -9,8 +9,8 @@ import Foundation
 /// - The MigrationResult type exposed to clients is a public mirror
 ///   of the package-private `Keychain.MigrationResult` and round-
 ///   trips its counts.
-/// - The iCloud sync toggle round-trips through UserDefaults so a
-///   fresh instance picks up the previous setting.
+/// - Moving passwords also sets the iCloud sync flag in UserDefaults,
+///   so a fresh instance picks up the previous setting.
 /// - `passwordSaveError` is observable and clearable (the existing
 ///   alert-presentation pattern).
 ///
@@ -37,7 +37,7 @@ struct CameraKeychainStoreTests {
         #expect(store.passwordSaveError == nil)
     }
 
-    @Test("iCloudSyncEnabled round-trips through UserDefaults")
+    @Test("migrate sets iCloudSyncEnabled, which round-trips through UserDefaults")
     func iCloudSyncToggle() {
         // Capture and restore the prior value so the test doesn't
         // pollute the developer's real preferences. CameraKeychain
@@ -48,7 +48,8 @@ struct CameraKeychainStoreTests {
         defer { UserDefaults.standard.set(original, forKey: key) }
 
         let store = CameraKeychainStore()
-        store.iCloudSyncEnabled = true
+        // An empty list never touches the system Keychain.
+        store.migrate(accounts: [], toSync: true)
         #expect(UserDefaults.standard.bool(forKey: key))
         #expect(store.iCloudSyncEnabled)
 
@@ -56,14 +57,19 @@ struct CameraKeychainStoreTests {
         let other = CameraKeychainStore()
         #expect(other.iCloudSyncEnabled)
 
-        store.iCloudSyncEnabled = false
+        store.migrate(accounts: [], toSync: false)
         #expect(!UserDefaults.standard.bool(forKey: key))
     }
 
     @Test("MigrationResult mirrors the inner Keychain.MigrationResult counts")
     func migrationResultShape() {
-        // `migrate(accounts:toSync:)` on an empty list is a no-op
-        // that returns 0/0 without touching the system Keychain.
+        // `migrate(accounts:toSync:)` sets the real flag, so put it back.
+        let key = Keychain.syncDefaultsKey
+        let original = UserDefaults.standard.bool(forKey: key)
+        defer { UserDefaults.standard.set(original, forKey: key) }
+
+        // On an empty list it returns 0/0 without touching the system
+        // Keychain.
         let store = CameraKeychainStore()
         let result = store.migrate(accounts: [], toSync: false)
         #expect(result.migrated == 0)

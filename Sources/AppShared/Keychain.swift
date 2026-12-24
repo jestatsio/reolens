@@ -84,10 +84,28 @@ package enum Keychain {
         items.delete(account: id.uuidString, synced: true)
     }
 
-    /// Re-save each known password with the new synchronization side.
-    /// Used when the user toggles the iCloud Keychain Sync setting.
-    /// Accounts with no password stored count as skipped; refused writes
-    /// count as failed.
+    /// Turn sharing on or off: move the passwords, then set the flag.
+    /// Sharing stays off if iCloud refused any password, because with it
+    /// on, reads would prefer an old iCloud copy. Turning it off always
+    /// works: reads fall back to the iCloud copy.
+    @discardableResult
+    package static func setSharing(
+        _ on: Bool,
+        accounts: [UUID],
+        items: any KeychainItems = SystemKeychainItems(),
+        defaults: UserDefaults = .standard
+    ) -> MigrationResult {
+        let result = migrate(accounts: accounts, toSync: on, items: items)
+        defaults.set(on && result.failed == 0, forKey: syncDefaultsKey)
+        return result
+    }
+
+    /// Move each known password to the new synchronization side, without
+    /// setting the flag; `setSharing` does both. Turning sync on keeps the
+    /// newer of two different copies, and removes the local copies only
+    /// once iCloud has refused nothing. Turning it off saves the iCloud
+    /// copy here. Accounts with no password stored count as skipped;
+    /// refused writes count as failed.
     ///
     /// Returns counts for UI feedback. Never throws; OSStatus errors are
     /// logged but don't abort the loop.
@@ -106,14 +124,36 @@ package enum Keychain {
                 skipped += 1
                 continue
             }
-            if set(password: existing, for: id, synchronized: syncOn, items: items) {
+            let account = id.uuidString
+            if (syncOn && keepsICloudCopy(account: account, over: existing, items: items))
+                || items.write(existing, account: account, synced: syncOn) {
                 migrated += 1
             } else {
                 failed += 1
             }
         }
+        if syncOn && failed == 0 {
+            for id in accounts where items.read(account: id.uuidString, synced: true) != nil {
+                items.delete(account: id.uuidString, synced: false)
+            }
+        }
         log.info("Keychain migration toSync=\(syncOn, privacy: .public) migrated=\(migrated, privacy: .public) skipped=\(skipped, privacy: .public) failed=\(failed, privacy: .public)")
         return MigrationResult(migrated: migrated, skipped: skipped, failed: failed)
+    }
+
+    /// Whether iCloud already has the password to keep: the same one, or a
+    /// different one saved later. An unchanged copy isn't rewritten, since
+    /// a new date would make it look newer to the user's other devices.
+    private static func keepsICloudCopy(
+        account: String,
+        over password: String,
+        items: any KeychainItems
+    ) -> Bool {
+        guard let synced = items.read(account: account, synced: true) else { return false }
+        if synced == password { return true }
+        guard let syncedDate = items.modified(account: account, synced: true),
+              let localDate = items.modified(account: account, synced: false) else { return false }
+        return syncedDate > localDate
     }
 
     package struct MigrationResult: Sendable, Equatable {

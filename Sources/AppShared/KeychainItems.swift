@@ -8,6 +8,8 @@ package protocol KeychainItems {
     /// Updates the item if it exists, otherwise adds it. Never deletes first.
     func write(_ password: String, account: String, synced: Bool) -> Bool
     func delete(account: String, synced: Bool)
+    /// When the item was last saved. nil when there is no item or no date.
+    func modified(account: String, synced: Bool) -> Date?
 }
 
 /// The system Keychain. Every `SecItem` call for camera passwords lives here.
@@ -58,6 +60,15 @@ package struct SystemKeychainItems: KeychainItems {
 
     package func delete(account: String, synced: Bool) {
         SecItemDelete(query(account: account, synced: synced) as CFDictionary)
+    }
+
+    package func modified(account: String, synced: Bool) -> Date? {
+        var query = query(account: account, synced: synced)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        SecItemCopyMatching(query as CFDictionary, &result)
+        return (result as? [String: Any])?[kSecAttrModificationDate as String] as? Date
     }
 
     private func query(account: String, synced: Bool) -> [String: Any] {

@@ -72,7 +72,7 @@ Settings → Privacy → "Sync camera passwords to iCloud Keychain" is the only 
 Behavior:
 
 - **Off (default):** writes set `kSecAttrSynchronizable: false`. Reads try the local copy first, then the synced one. Turning sync off copies each password to this device and leaves the iCloud copy, so other devices keep working.
-- **On:** writes set `kSecAttrSynchronizable: true`, then remove the local copy. Reads try the synced copy first. The user's existing local-only passwords are migrated to the synced side via `Keychain.migrate(accounts:toSync:)` so the toggle isn't ambient — it takes effect immediately.
+- **On:** writes set `kSecAttrSynchronizable: true`, then remove the local copy. Reads try the synced copy first. The user's existing local-only passwords are migrated to the synced side via `Keychain.migrate(accounts:toSync:)` so the toggle isn't ambient — it takes effect immediately. When both copies exist and differ, the newer one is kept. A refused switch-on leaves sharing off and the local copies in place.
 - A synced copy is deleted only when its camera is removed. A refused write deletes nothing.
 
 Don't add a third state ("partial" / "per-camera"). The opt-in is one flag for the whole device.
