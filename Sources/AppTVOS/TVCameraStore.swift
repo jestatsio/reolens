@@ -30,6 +30,8 @@ final class TVCameraStore {
     private var shared: [CameraCredential] = []
     /// Each hub's cameras, from the last time it answered.
     private var hubChannels: [UUID: [ChannelStatus]] = [:]
+    /// The cameras that were asked with the details they have now.
+    @ObservationIgnored private var asked: Set<UUID> = []
 
     /// Goes up with every load. A load whose number is no longer the latest
     /// drops its answers.
@@ -59,10 +61,29 @@ final class TVCameraStore {
         shared.first { $0.cameraID == cameraID }
     }
 
-    /// Shows one tile per shared camera at once, then asks every camera for
-    /// its channels at the same time, so one that is off doesn't hold up the
-    /// others.
+    /// Loads the cameras, then looks for changes: about once a minute, and
+    /// every 10 seconds while there are none, so they appear by themselves
+    /// after sharing is turned on.
+    func keepLooking(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+        await load()
+        var waits = 0
+        while (try? await sleep(.seconds(10))) != nil {
+            waits += 1
+            if state != .ready || waits.isMultiple(of: 6) { await refresh() }
+        }
+    }
+
+    /// Looks at the list again, and asks every camera again.
     func load() async {
+        asked = []
+        await refresh()
+    }
+
+    /// Shows one tile per shared camera at once, then asks the cameras for
+    /// their channels at the same time, so one that is off doesn't hold up the
+    /// others. Leaves out the cameras it already asked with the same details:
+    /// they lock an account after a few refused sign-ins.
+    func refresh() async {
         latestLoad += 1
         let thisLoad = latestLoad
         // The cameras may belong to an account that has signed out. `clear`
@@ -104,9 +125,12 @@ final class TVCameraStore {
             guard thisLoad == latestLoad else { return }
             failed = fetched.failed
             let kept = shared.filter { failed.contains(CameraCredential.recordName(for: $0.cameraID)) }
+            let before = shared
             shared = (fetched.credentials + kept)
                 .filter { $0.camera != nil }
                 .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+            // New details, and a camera that was away, need a new answer.
+            asked.formIntersection(before.filter(shared.contains).map(\.cameraID))
         } catch {
             // Leaving the app cancels a load. That isn't a problem to show.
             guard thisLoad == latestLoad, !Task.isCancelled else { return }
@@ -127,10 +151,13 @@ final class TVCameraStore {
 
     private func askCameras(_ thisLoad: Int) async {
         await withTaskGroup(of: (UUID, [ChannelStatus]).self) { group in
-            for credential in shared {
+            for credential in shared where !asked.contains(credential.cameraID) {
                 group.addTask { [channels] in (credential.cameraID, await channels(credential)) }
             }
-            for await (id, answer) in group where !answer.isEmpty && thisLoad == latestLoad {
+            for await (id, answer) in group where thisLoad == latestLoad {
+                // Leaving the app cuts requests off before their answer.
+                if !Task.isCancelled { asked.insert(id) }
+                guard !answer.isEmpty else { continue }
                 // Hubs report empty slots too, with no name and no type.
                 hubChannels[id] = answer.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
             }

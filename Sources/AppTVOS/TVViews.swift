@@ -29,14 +29,9 @@ public struct TVRootView: View {
                 Task { await store.accountChanged() }
             }
         }
-        // Keep looking while there are no cameras, so they appear by
-        // themselves after sharing is turned on.
+        // Also while a picture is open.
         .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            await store.load()
-            while (try? await Task.sleep(for: .seconds(10))) != nil {
-                if store.state != .ready { await store.load() }
-            }
+            if scenePhase == .active { await store.keepLooking() }
         }
     }
 }
