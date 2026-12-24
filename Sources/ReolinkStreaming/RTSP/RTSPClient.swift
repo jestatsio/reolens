@@ -536,10 +536,14 @@ public actor RTSPClient {
             let response: RTSPResponse
             do {
                 response = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: login, extraHeaders: extraHeaders)
-            } catch RTSPError.interrupted where !hasNewTry {
+            } catch RTSPError.interrupted(let cause) where !hasNewTry {
                 // The camera has just turned down a login.
-                if loginAccepted { refusal = .certain }
-                throw loginAccepted ? RTSPError.authenticationFailed : .closedAtLogin
+                if !loginAccepted { throw RTSPError.closedAtLogin }
+                // At SETUP or PLAY, a full hub can do this.
+                guard method == "OPTIONS", Self.canBeRefusal(cause) else { throw RTSPError.interrupted(cause) }
+                loginRefused = true
+                refusal = .certain
+                throw RTSPError.authenticationFailed
             }
             // The camera wants a login for this one, and doesn't get it.
             if keepsLoginBack { return response }
@@ -565,6 +569,15 @@ public actor RTSPClient {
             authChallenge = challenge
             ncCounter = 0
             login = currentAuthorization(for: method, uri: uri)
+        }
+    }
+
+    /// The camera closed the connection or fell silent. Any other cause is the
+    /// network's.
+    private static func canBeRefusal(_ cause: any Error) -> Bool {
+        switch cause {
+        case NWError.posix(.ECONNRESET), POSIXError.ETIMEDOUT: true
+        default: false
         }
     }
 

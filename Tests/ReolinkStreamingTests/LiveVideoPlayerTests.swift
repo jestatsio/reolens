@@ -695,6 +695,10 @@ struct LiveVideoPlayerTests {
 
         player.start()
         try await until { camera.logins.count == 3 + keepalives }
+        // The player has to hear of it before the connection ends.
+        while await player.client?.refusal == nil, player.state == .connecting || player.state == .playing {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         camera.drop()
         #expect(try await failure(of: player) == text)
         #expect(player.state.isPasswordRefused)
@@ -702,6 +706,49 @@ struct LiveVideoPlayerTests {
         #expect(camera.logins == ["DESCRIBE", "SETUP", "PLAY"] + Array(repeating: "OPTIONS", count: keepalives)
             + Array(repeating: "DESCRIBE", count: connections - 1))
         #expect(camera.connectionCount == connections)
+    }
+
+    /// The camera has just turned down a login, so silence at the new one is a
+    /// refusal, too. Takes the client's eight seconds, and three to the next
+    /// keepalive.
+    @Test("After a new try that gets no answer, no more logins are sent")
+    func silentNewTry() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "SETUP", request.login != nil { return .status("200 OK\r\nSession: 1;timeout=9") }
+            if request.method == "OPTIONS", !request.isPlaying { return .ok }
+            guard let login = request.login else { return .status(FakeCamera.challenge()) }
+            guard request.isPlaying else { return .ok }
+            return login.contains("nonce=\"2\"") ? .wait : .status(FakeCamera.challenge(nonce: "2"))
+        }
+        defer { camera.stop() }
+        let client = camera.client()
+        _ = try await client.connect()
+        try await client.setupVideo()
+        _ = try await client.play()
+        while await client.refusal == nil { try await Task.sleep(for: .milliseconds(10)) }
+
+        // What the next keepalive does, too.
+        await client.teardown()
+        #expect(camera.logins == ["DESCRIBE", "SETUP", "PLAY", "OPTIONS", "OPTIONS"])
+        #expect(await client.refusal == .certain)
+    }
+
+    /// Some hubs send a new nonce with every request, and a full one closes.
+    @Test("A close at PLAY's new try isn't taken for a wrong password")
+    func closeAtNewTryOfPlay() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS" { return .ok }
+            guard let login = request.login else { return .status(FakeCamera.challenge()) }
+            guard request.method == "PLAY" else { return .ok }
+            return login.contains("nonce=\"2\"") ? .close : .status(FakeCamera.challenge(nonce: "2"))
+        }
+        defer { camera.stop() }
+        let player = camera.player(["main", "sub"])
+
+        player.start()
+        #expect(try await failure(of: player) == "The connection to the camera broke off.")
+        #expect(!player.state.isPasswordRefused)
+        #expect(camera.saw("PLAY", on: 2))
     }
 
     /// Takes the client's eight seconds twice, and three to the next keepalive.

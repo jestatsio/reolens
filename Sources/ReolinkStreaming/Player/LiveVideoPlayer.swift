@@ -125,7 +125,7 @@ public final class LiveVideoPlayer {
     private let loop: URL?
     private let username: String
     private let password: String
-    private var client: RTSPClient?
+    private(set) var client: RTSPClient?
     /// Readable so a test can wait for a session to end.
     private(set) var task: Task<Void, Never>?
 
