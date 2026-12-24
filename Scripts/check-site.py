@@ -22,7 +22,7 @@ HOST = "reolens.io"
 # Addresses other places link to. They must never disappear.
 ADDRESSES = [
     "/", "/cli-mcp", "/remote-connectivity", "/FEATURES", "/ROADMAP",
-    "/perf-baselines/", "/api/openapi.yaml", "/appcast.xml", "/assets/og.png",
+    "/perf-baselines/", "/privacy", "/support", "/api/openapi.yaml", "/appcast.xml", "/assets/og.png",
 ]
 HOME_ANCHORS = [
     "whats-new", "features", "cli", "screenshots", "download", "testflight",
