@@ -104,7 +104,7 @@ struct LiveVideoPlayerTests {
         let camera = try await FakeCamera.start { request in
             guard request.connection == 1 else { return .ok }
             if request.method == "TEARDOWN" { return .wait }
-            return request.method == "DESCRIBE" && !oldSessionPlayed ? .notFound : .ok
+            return request.method == "DESCRIBE" && !oldSessionPlayed ? .status("404 Not Found") : .ok
         }
         defer { camera.stop() }
         let player = camera.player(["main", "sub"])
@@ -132,42 +132,32 @@ struct LiveVideoPlayerTests {
         #expect(camera.connectionCount == 2)
     }
 
-    @Test("The failure text never holds the user name or password")
-    func failureTextHidesCredentials() async throws {
-        // The last address is cut short, as in a long description.
-        let description = """
-            v=0\r
-            o=admin 1 1 IN IP4 127.0.0.1\r
-            s=p@ss-w0rd\r
-            a=control:rtsp://admin:p%40ss-w0rd@127.0.0.1/main\r
-            m=audio 0 RTP/AVP 0\r
-            a=control:rtsp://admin:p%40ss
-            """
-        let camera = try await FakeCamera.start { $0.method == "DESCRIBE" ? .describe(description) : .ok }
+    /// The camera writes its address and credentials everywhere it can.
+    @Test("The failure text holds nothing the camera wrote", arguments: [
+        (
+            FakeCamera.Reply.describe("v=0\r\ns=admin\r\nm=audio 0 RTP/AVP 0\r\nm=rtsp://admin:secret@127.0.0.1/ 0 RTP/AVP 1\r\n"),
+            "Protocol error: No video track in SDP.\nlen=77 parsedMedia=[audio,other]"
+        ),
+        (
+            .describe("v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 admin:secret@127.0.0.1/90000\r\n"),
+            "Error Domain=Reolens.LivePlayer Code=2 \"Unsupported codec\" UserInfo={NSLocalizedDescription=Unsupported codec}"
+        ),
+        (.status("404 rtsp://admin:secret@127.0.0.1/"), "RTSP 404")
+    ])
+    fileprivate func failureText(reply: FakeCamera.Reply, expected: String) async throws {
+        let camera = try await FakeCamera.start { $0.method == "DESCRIBE" ? reply : .ok }
         defer { camera.stop() }
-        let player = LiveVideoPlayer(
-            url: try #require(URL(string: "rtsp://admin:p%40ss-w0rd@127.0.0.1:\(camera.port)/main")),
-            username: "admin", password: "p@ss-w0rd"
-        )
+        let player = camera.player(["main"])
 
         player.start()
         await player.task?.value
 
-        guard case .failed(let text) = player.state else {
-            Issue.record("Expected failed, got \(player.state)")
-            return
-        }
-        #expect(text.hasPrefix("All streams failed:\nmain: Protocol error: No video track in SDP.\nlen="))
-        #expect(text.contains("m=audio 0 RTP/AVP 0"))
-        // The last one is "admin" in the hex dump of the reply.
-        for secret in ["admin", "p@ss", "p%40ss", "61 64 6D 69 6E"] {
-            #expect(!text.contains(secret))
-        }
+        #expect(player.state == .failed("All streams failed:\nmain: \(expected)"))
     }
 
     @Test("An address without a path is not shown")
     func failureTextHidesTheAddress() async throws {
-        let camera = try await FakeCamera.start { $0.method == "DESCRIBE" ? .notFound : .ok }
+        let camera = try await FakeCamera.start { $0.method == "DESCRIBE" ? .status("404 Not Found") : .ok }
         defer { camera.stop() }
         let player = LiveVideoPlayer(
             url: try #require(URL(string: "rtsp://admin:secret@127.0.0.1:\(camera.port)")),
@@ -177,7 +167,7 @@ struct LiveVideoPlayerTests {
         player.start()
         await player.task?.value
 
-        #expect(player.state == .failed("All streams failed:\n(no path): RTSP 404 Not Found"))
+        #expect(player.state == .failed("All streams failed:\n(no path): RTSP 404"))
     }
 
     /// Waits for something the player or the camera is about to do. The
@@ -204,7 +194,7 @@ private final class FakeCamera: @unchecked Sendable {
     enum Reply {
         case ok
         case describe(String)
-        case notFound
+        case status(String)
         /// `ok`, but only once the test calls `release()`.
         case wait
         case close
@@ -260,7 +250,7 @@ private final class FakeCamera: @unchecked Sendable {
 
     @MainActor
     func player(_ paths: [String]) -> LiveVideoPlayer {
-        let urls = paths.compactMap { URL(string: "rtsp://127.0.0.1:\(port)/\($0)") }
+        let urls = paths.compactMap { URL(string: "rtsp://admin:secret@127.0.0.1:\(port)/\($0)") }
         return LiveVideoPlayer(urls: urls, username: "admin", password: "secret")
     }
 
@@ -314,7 +304,7 @@ private final class FakeCamera: @unchecked Sendable {
         switch script(request) {
         case .ok: ok()
         case .describe(let body): send("200 OK", body)
-        case .notFound: send("404 Not Found", "")
+        case .status(let status): send(status, "")
         case .wait: if released { ok() } else { waiting.append(ok) }
         case .close: connection.cancel()
         }

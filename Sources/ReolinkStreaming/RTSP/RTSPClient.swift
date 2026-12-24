@@ -4,11 +4,13 @@ import OSLog
 
 private let log = Logger(subsystem: "com.reolens.streaming", category: "rtsp")
 
+/// The description is shown to the user, so it never quotes the camera, which
+/// can send its address and credentials.
 public enum RTSPError: Error, CustomStringConvertible {
     case connectionFailed(any Error)
     case protocolError(String)
     case authenticationFailed
-    case status(Int, reason: String)
+    case status(Int)
     case noVideoTrack
     case malformedURL
     case cancelled
@@ -18,7 +20,7 @@ public enum RTSPError: Error, CustomStringConvertible {
         case .connectionFailed(let e): "Connection failed: \(e)"
         case .protocolError(let s): "Protocol error: \(s)"
         case .authenticationFailed: "Authentication failed"
-        case .status(let c, let r): "RTSP \(c) \(r)"
+        case .status(let c): "RTSP \(c)"
         case .noVideoTrack: "No video track in SDP"
         case .malformedURL: "Malformed URL"
         case .cancelled: "Cancelled"
@@ -133,7 +135,7 @@ public actor RTSPClient {
             extraHeaders: ["Accept": "application/sdp"]
         )
         guard describeResp.statusCode == 200 else {
-            throw RTSPError.status(describeResp.statusCode, reason: describeResp.reason)
+            throw RTSPError.status(describeResp.statusCode)
         }
         // Some Reolink Home Hub channels return a Content-Base whose host is the
         // camera's INTERNAL ip (e.g. 172.16.x.x on the hub-camera link), which is
@@ -157,19 +159,10 @@ public actor RTSPClient {
         let parsed = SDPParser.parse(describeResp.body)
         self.sdp = parsed
         guard parsed.firstVideoTrack != nil else {
-            let preview = String(describeResp.body.prefix(900))
-            let firstLineBytes = describeResp.body.prefix(80).unicodeScalars.map { String(format: "%02X", $0.value) }.joined(separator: " ")
-            let hasMVideo = describeResp.body.contains("m=video")
-            let mediaKinds = parsed.media.map { $0.kind }.joined(separator: ",")
-            throw RTSPError.protocolError(
-                """
-                No video track in SDP.
-                len=\(describeResp.body.count) parsedMedia=[\(mediaKinds)] containsLiteralMVideo=\(hasMVideo)
-                first80HEX: \(firstLineBytes)
-                Body:
-                \(preview)
-                """
-            )
+            // The kind is the camera's text too, so only known ones are named.
+            let knownKinds = ["audio", "text", "application", "message", "image"]
+            let mediaKinds = parsed.media.map { knownKinds.contains($0.kind) ? $0.kind : "other" }.joined(separator: ",")
+            throw RTSPError.protocolError("No video track in SDP.\nlen=\(describeResp.body.count) parsedMedia=[\(mediaKinds)]")
         }
         return parsed
     }
@@ -187,7 +180,7 @@ public actor RTSPClient {
             ]
         )
         log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .public)")
-        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode, reason: resp.reason) }
+        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
         if let sess = resp.header("Session") {
             // `Session: 12345678;timeout=30` — parse both halves.
             let parts = sess.split(separator: ";")
@@ -211,7 +204,7 @@ public actor RTSPClient {
             extraHeaders: ["Range": "npt=0.000-"]
         )
         log.debug("PLAY response status=\(resp.statusCode)")
-        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode, reason: resp.reason) }
+        guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
 
         // Unbounded buffer: dropping RTP fragments under load corrupts H.265
         // FU reassembly and makes the decoder lock up. Better to grow memory

@@ -184,9 +184,9 @@ public final class LiveVideoPlayer {
             } catch {
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
-                let detail = Self.removingCredentials(
-                    from: String(describing: error), url: url, username: username, password: password
-                )
+                // Shown to the user, so no error may quote the camera or name
+                // an address.
+                let detail = String(describing: error)
                 attempts.append("\(pathLabel): \(detail)")
                 log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(detail, privacy: .private)")
                 let isLast = index == urls.count - 1
@@ -202,23 +202,6 @@ public final class LiveVideoPlayer {
                 }
             }
         }
-    }
-
-    /// A camera can put its own address, with credentials, in the stream
-    /// description that `RTSPError` quotes. This text is shown to the user.
-    private nonisolated static func removingCredentials(
-        from text: String, url: URL, username: String, password: String
-    ) -> String {
-        // Whatever sits before the `@` of an address, even one cut short.
-        var result = text.replacingOccurrences(of: "//[^/\\s]*(@|$)", with: "//", options: .regularExpression)
-        for secret in [password, username, url.password() ?? "", url.user() ?? ""] where !secret.isEmpty {
-            result = result.replacingOccurrences(of: secret, with: "REDACTED")
-        }
-        // The hex dump repeats the start of the description.
-        if result != text {
-            result = result.replacingOccurrences(of: "first80HEX: .*", with: "first80HEX: REDACTED", options: .regularExpression)
-        }
-        return result
     }
 
     /// Run one URL's worth of session. Always throws, so the caller can try a
@@ -260,7 +243,7 @@ public final class LiveVideoPlayer {
                 default:
                     throw NSError(
                         domain: "Reolens.LivePlayer", code: 2,
-                        userInfo: [NSLocalizedDescriptionKey: "Unsupported codec: \(codec.isEmpty ? "(none)" : codec)"]
+                        userInfo: [NSLocalizedDescriptionKey: "Unsupported codec"]
                     )
                 }
             }
