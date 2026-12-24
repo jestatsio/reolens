@@ -205,9 +205,10 @@ public struct LiveTile: View {
         if preferPreview || !isVisible { return }
         guard startTask == nil else { return }
         startTask = Task {
-            // shortcut: 0.1 s for the stream this tile was paused for to end at
+            // shortcut: 0.1 s for the stream this one takes over from to end at
             // the hub, drop it when `LiveVideoPlayer.stop()` can be awaited.
-            if afterPause { try? await Task.sleep(for: .milliseconds(100)) }
+            // A camera on its own always takes over, from a tile or the last screen.
+            if afterPause || onTap == nil { try? await Task.sleep(for: .milliseconds(100)) }
             await openStream(mayWake: mayWake)
         }
     }
