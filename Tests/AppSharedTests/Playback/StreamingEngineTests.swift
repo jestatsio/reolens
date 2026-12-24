@@ -178,9 +178,9 @@ struct FullDownloadTests {
 
     /// How a camera can answer other than with exactly the piece it was asked for.
     enum Habit: CaseIterable {
-        case ignoresRange, wholeClipAsPiece, alwaysFromStart, oneByteLate, shortPieces, shortLaterPieces, fewBytes, hidesSize
+        case ignoresRange, wholeClipAsPiece, alwaysFromStart, oneByteLate, shortPieces, shortLaterPieces, fewBytes, hidesSize, understatesSize
         var downloads: Bool { ![.alwaysFromStart, .shortLaterPieces].contains(self) }
-        var streams: Bool { ![.alwaysFromStart, .oneByteLate, .fewBytes, .hidesSize].contains(self) }
+        var streams: Bool { ![.alwaysFromStart, .oneByteLate, .fewBytes, .hidesSize, .understatesSize].contains(self) }
     }
 
     @Test("a stored clip is the whole clip, or there is none", .timeLimit(.minutes(1)), arguments: Habit.allCases)
@@ -194,7 +194,8 @@ struct FullDownloadTests {
             case .shortPieces: LoopbackCamera.part(range, limit: 1 << 20)
             case .shortLaterPieces: LoopbackCamera.part(range, limit: range?.lowerBound == 0 ? nil : 1 << 19)
             case .fewBytes: LoopbackCamera.part(range, limit: 1000)
-            case .hidesSize: LoopbackCamera.part(range, namesSize: false)
+            case .hidesSize: LoopbackCamera.part(range, size: "*")
+            case .understatesSize: LoopbackCamera.part(0...Int.max - 1, size: "\(LoopbackCamera.clip.count - 1)")
             }
         }
         defer { camera.listener.cancel() }
@@ -282,10 +283,9 @@ private struct LoopbackCamera {
     static let clip = (1...5).reduce(Data("\0\0\0 ftyp".utf8)) { $0 + Data(repeating: $1, count: 1 << 20) }
 
     /// The part of `clip` that was asked for, at most `limit` bytes of it.
-    static func part(_ range: ClosedRange<Int>?, limit: Int? = nil, namesSize: Bool = true) -> (status: String, body: Data) {
+    static func part(_ range: ClosedRange<Int>?, limit: Int? = nil, size: String = "\(clip.count)") -> (status: String, body: Data) {
         guard let range else { return ("200 OK", clip) }
         let body = clip[range.clamped(to: 0...clip.count - 1)].prefix(limit ?? clip.count)
-        let size = namesSize ? "\(clip.count)" : "*"
         return ("206 Partial Content\r\nContent-Range: bytes \(body.startIndex)-\(body.endIndex - 1)/\(size)", body)
     }
 

@@ -440,6 +440,8 @@ public actor StreamingEngine {
         guard let scratchURL, let total = totalBytes else {
             throw URLError(.cannotCreateFile)
         }
+        // More than the clip is said to have left: that length is wrong.
+        guard Int64(data.count) <= total - range.lowerBound else { throw MissingPiece() }
 
         // Write the bytes at their offset. The scratch file is
         // pre-truncated to total size, so seek+write is safe and
@@ -450,11 +452,10 @@ public actor StreamingEngine {
         try handle.seek(toOffset: UInt64(offset))
         // Not cut to `range`: a camera that sends the whole clip every time
         // would start the next piece at 0 again.
-        let writeable = data.prefix(Int(total - offset))
-        try handle.write(contentsOf: writeable)
+        try handle.write(contentsOf: data)
 
         // Record coverage and bump received bytes by the new union.
-        let written = Int64(writeable.count)
+        let written = Int64(data.count)
         let writtenRange = offset..<(offset + written)
         let added = addCoverage(writtenRange)
         bytesReceived += added
@@ -466,7 +467,7 @@ public actor StreamingEngine {
             completePromotion()
         }
 
-        return writeable
+        return data
     }
 
     /// Compute the sub-ranges within `range` that aren't covered yet.
