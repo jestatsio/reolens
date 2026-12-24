@@ -145,6 +145,8 @@ final class AddCameras {
         case .success(let valid): entries = valid
         case .failure(let invalid): return .invalid(invalid.errors)
         }
+        // The name field is off for several. Its text must not go to the one that is left.
+        if targets.count > 1, !targets.contains(.typed) { draft.displayName = "" }
         // So that only what happens now is shown.
         attempts = Dictionary(uniqueKeysWithValues: targets.map { ($0, .signingIn) })
         defer { if isSigningIn { attempts = attempts.filter { $0.value != .signingIn } } }

@@ -204,6 +204,7 @@ extension EndToEndTests {
             #expect(await add() == .someLeft)
             #expect(await baichuan.count == 1)
             #expect(store.cameras.isEmpty)
+            #expect(model.attempts == [.found(Self.porchHost): .failed(.unreadable)])
         }
 
         @Test("only a camera that doesn't answer can be saved without signing in", arguments: [
@@ -265,6 +266,17 @@ extension EndToEndTests {
             await choose(found(Self.porchHost, "Porch"))
             #expect(await add(typed(name: "Mine")) == .allAdded)
             #expect(store.cameras.map(\.displayName) == ["Mine"])
+        }
+
+        @Test("a name typed before a second camera was chosen goes to neither")
+        func nameForSeveral() async {
+            await yard.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            await choose(found(Self.porchHost, "Porch"), found(Self.yardHost, "Yard"))
+            var draft = typed(name: "Mine")
+            #expect(await model.add(typed: &draft, password: "hunter2", to: store) == .someLeft)
+            await yard.alwaysAnswer("Login", with: nil)
+            #expect(await model.add(typed: &draft, password: "hunter2", to: store) == .allAdded)
+            #expect(store.cameras.map(\.displayName) == ["Porch", "Yard"])
         }
 
         @Test("typing a camera that turns out to be in the list says so")

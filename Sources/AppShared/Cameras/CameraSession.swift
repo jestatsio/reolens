@@ -547,6 +547,11 @@ public final class CameraSession {
         } catch {
             await probe.close()
             log.warning("Baichuan control fallback failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            // Something answered, so for a check this is the result, and not the closed web ports.
+            if onlyChecksLogin, case BaichuanError.loginFailed = error {
+                failRefused(.unreadable)
+                return true
+            }
             guard case BaichuanError.loginRefused = error else { return false }
             await client.refuseLogins()
             failRefused(.authRejected)
