@@ -152,14 +152,14 @@ struct TVCameraCard: View {
 /// What the live view shows for a player's state.
 enum TVLiveStatus: Hashable {
     case connecting, playing, refused, failed
-    /// Failed too, but starting over would send the login again.
+    /// Failed too, but starting over sends the login again.
     case unanswered
 
-    /// `details` is the camera's `connection`, and `refused` the one a camera
-    /// last refused. Without a player, a refused password stays refused.
-    init(_ state: LivePlayerState?, details: Int? = nil, refused: Int? = nil) {
+    /// `details` is the camera's `connection`. Without a player, the camera's
+    /// last answer to these details still holds.
+    init(_ state: LivePlayerState?, details: Int? = nil, memory: TVLoginMemory = TVLoginMemory()) {
         switch state {
-        case nil where refused != nil && refused == details: self = .refused
+        case nil: self = memory.answer(for: details) ?? .connecting
         case .playing: self = .playing
         case let state? where state.isPasswordRefused: self = .refused
         case let state? where state.isLoginUnanswered: self = .unanswered
@@ -168,16 +168,53 @@ enum TVLiveStatus: Hashable {
         }
     }
 
-    /// Starts over 10 seconds after a failure. Never after a refused password
-    /// or a login without an answer: cameras lock an account after a few.
+    /// Starts over 10 seconds after a failure. A login without an answer gets
+    /// one more try, a minute later: a hub can be slow while it starts. A
+    /// refused password gets none, because cameras lock an account after a few.
     @MainActor
     func startOver(
         inFront: Bool,
+        triedAgain: Bool = false,
         sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         _ restart: () -> Void
     ) async {
-        guard self == .failed, inFront, (try? await sleep(.seconds(10))) != nil, !Task.isCancelled else { return }
+        let pause: Duration? = switch self {
+        case .failed: .seconds(10)
+        case .unanswered where !triedAgain: .seconds(60)
+        default: nil
+        }
+        guard let pause, inFront, (try? await sleep(pause)) != nil, !Task.isCancelled else { return }
         restart()
+    }
+}
+
+/// What a camera did with the login, for the starts that nobody asked for. It
+/// outlives the player, which stops when the person leaves or iCloud reports
+/// another account.
+struct TVLoginMemory {
+    /// New details start afresh.
+    private var details: Int?
+    /// `.refused` or `.unanswered`, if that was the last thing it did.
+    private var answer: TVLiveStatus?
+    /// The one more try of an unanswered login has begun. Holds until there is
+    /// a picture, new details or a press of Try Again.
+    private(set) var triedAgain = false
+
+    func answer(for details: Int?) -> TVLiveStatus? {
+        details == self.details ? answer : nil
+    }
+
+    /// Takes every change of the status.
+    mutating func note(_ status: TVLiveStatus, details: Int?) {
+        guard let details else { return }
+        if details != self.details || status == .playing { self = TVLoginMemory(details: details) }
+        switch status {
+        case .refused, .unanswered: answer = status
+        // The answer stays, so that leaving during the try doesn't earn a third.
+        case .connecting where answer == .unanswered: triedAgain = true
+        case .failed: answer = nil
+        case .connecting, .playing: break
+        }
     }
 }
 
@@ -191,12 +228,10 @@ struct TVLiveFullscreenView: View {
     @State private var player: LiveVideoPlayer?
     /// Goes up with every start, so each failure gets its own wait.
     @State private var starts = 0
-    /// The details the camera refused. They outlive the player, which stops
-    /// when the person leaves or iCloud reports another account.
-    @State private var refused: Int?
+    @State private var memory = TVLoginMemory()
 
     private var details: Int? { store.credential(for: tile.cameraID)?.connection }
-    private var status: TVLiveStatus { TVLiveStatus(player?.state, details: details, refused: refused) }
+    private var status: TVLiveStatus { TVLiveStatus(player?.state, details: details, memory: memory) }
 
     var body: some View {
         ZStack {
@@ -258,35 +293,34 @@ struct TVLiveFullscreenView: View {
             if phase == .background {
                 stop()
             } else if phase == .active, player == nil {
-                startUnlessRefused()
+                startUnlessResting()
             }
         }
         .onChange(of: details) {
             stop()
-            startUnlessRefused()
+            startUnlessResting()
         }
-        .onChange(of: status) {
-            if status == .refused { refused = details }
-        }
+        .onChange(of: status) { memory.note(status, details: details) }
         .onChange(of: status == .playing) { _, hasPicture in
             setIdleTimerDisabled(hasPicture)
         }
         .task(id: [starts, status, scenePhase] as [AnyHashable]) {
-            await status.startOver(inFront: scenePhase == .active) { restart() }
+            await status.startOver(inFront: scenePhase == .active, triedAgain: memory.triedAgain) { restart() }
         }
     }
 
     private func problem(_ title: String, icon: String, _ text: String) -> some View {
         TVProblemView(title: title, icon: icon, text: text, button: "Try Again") {
+            memory = TVLoginMemory()
             restart()
             // The password or address may have changed on the iPhone.
             Task { await store.load() }
         }
     }
 
-    /// For starts without a press.
-    private func startUnlessRefused() {
-        if status != .refused { restart() }
+    /// For starts without a press, and without a player.
+    private func startUnlessResting() {
+        if status == .connecting { restart() }
     }
 
     /// Starts over with the camera's current address and password.
@@ -317,7 +351,6 @@ struct TVLiveFullscreenView: View {
         newPlayer.keepsSnapshots = false
         newPlayer.start()
         player = newPlayer
-        refused = nil
         starts += 1
     }
 

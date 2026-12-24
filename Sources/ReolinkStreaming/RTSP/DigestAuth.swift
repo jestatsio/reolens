@@ -12,6 +12,8 @@ public struct DigestChallenge: Sendable {
     /// The login was right, but for a nonce that is too old.
     public let isStale: Bool
 
+    /// Nil for a kind of login that `DigestAuth` can't do, so for anything but
+    /// Digest with MD5.
     public init?(headerValue: String) {
         // `Digest realm="...", nonce="...", qop="auth", algorithm=MD5`
         let trimmed = headerValue.trimmingCharacters(in: .whitespaces)
@@ -39,7 +41,8 @@ public struct DigestChallenge: Sendable {
             }
             params[key] = value
         }
-        guard let realm = params["realm"], let nonce = params["nonce"] else { return nil }
+        guard let realm = params["realm"], let nonce = params["nonce"],
+              params["algorithm"].map({ $0.uppercased() == "MD5" }) ?? true else { return nil }
         self.realm = realm
         self.nonce = nonce
         self.qop = params["qop"]

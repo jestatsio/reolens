@@ -189,8 +189,57 @@ struct LiveVideoPlayerTests {
         #expect(player.state == .playing)
         // The time that the refused connection took is part of the five seconds.
         #expect(breaks.withLock { $0.count } == 2)
-        #expect(breaks.withLock { $0.allSatisfy { (.seconds(2) ... .seconds(5)).contains($0) } })
+        #expect(breaks.withLock { $0.allSatisfy { (.seconds(2) ..< .seconds(5)).contains($0) } })
         player.stop()
+    }
+
+    /// The camera accepted the old password a moment ago, so one close or
+    /// silence can have another cause. The silent camera takes the client's
+    /// eight seconds twice.
+    @Test(
+        "A password that changes while the video plays is sent at most twice more",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture"),
+        arguments: [
+            (FakeCamera.Reply.status(FakeCamera.challenge(nonce: "2")), 1, "Authentication failed"),
+            (.status("403 Forbidden"), 1, "Authentication failed"),
+            (.close, 2, "The camera closed the connection while signing in."),
+            (.wait, 2, "The camera didn't answer while signing in.")
+        ]
+    )
+    fileprivate func passwordChanges(refusal: FakeCamera.Reply, logins: Int, text: String) async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.isPlaying { return .video }
+            if request.method == "OPTIONS" { return .ok }
+            if request.login == nil { return .status(FakeCamera.challenge()) }
+            return request.connection == 1 ? .ok : refusal
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2", "3", "4", "5", "6"])
+
+        player.start()
+        try await until { player.state == .playing }
+        let before = camera.logins.count
+        camera.drop()
+        #expect(try await failure(of: player) == text)
+        await player.task?.value
+        #expect(camera.logins.dropFirst(before) == Array(repeating: "DESCRIBE", count: logins)[...])
+    }
+
+    @Test(
+        "After a picture, the text is about what came later",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to show a picture")
+    )
+    func reasonAfterPicture() async throws {
+        let camera = try await FakeCamera.start { request in
+            request.connection == 1 ? .status("453 Busy") : request.isPlaying ? .video : .ok
+        }
+        defer { camera.stop() }
+        let player = camera.player(["1", "2"])
+
+        player.start()
+        try await until { player.state == .playing }
+        camera.drop()
+        #expect(try await failure(of: player) == "The connection to the camera broke off.")
     }
 
     @Test("A frame the old decoder delivers late is not kept")
@@ -366,8 +415,10 @@ struct LiveVideoPlayerTests {
         defer { camera.stop() }
         let player = camera.player(["1", "2", "3", "4", "5", "6"])
 
+        let began = ContinuousClock.now
         player.start()
         #expect(try await failure(of: player) == "The camera didn't answer while signing in.")
+        #expect(.now - began < .seconds(15))
         #expect(player.state.isLoginUnanswered)
         #expect(!player.state.isPasswordRefused)
         await player.task?.value
@@ -425,7 +476,8 @@ struct LiveVideoPlayerTests {
 
         player.start()
         if startsAgain {
-            #expect(try await failure(of: player) == "The connection to the camera broke off.")
+            // One drop is excused, the next one isn't.
+            #expect(try await failure(of: player) == "The camera closed the connection while signing in.")
             #expect(camera.connectionCount == 3)
             player.stop()
             player.start()
@@ -434,7 +486,7 @@ struct LiveVideoPlayerTests {
         #expect(camera.connectionCount == (startsAgain ? 4 : 2))
     }
 
-    @Test("Once the camera has accepted the password, a close is an ordinary drop")
+    @Test("Once the camera has accepted the password, one close is an ordinary drop")
     func closeAfterLogin() async throws {
         let camera = try await FakeCamera.start { request in
             if request.method == "OPTIONS" { return .ok }
@@ -443,11 +495,11 @@ struct LiveVideoPlayerTests {
             return request.method == "DESCRIBE" && request.connection == 1 ? .ok : .close
         }
         defer { camera.stop() }
-        let player = camera.player(["1", "2", "3"])
+        let player = camera.player(["1", "2", "3", "4"])
 
         player.start()
-        #expect(try await failure(of: player) == "The connection to the camera broke off.")
-        #expect(!player.state.isPasswordRefused)
+        #expect(try await failure(of: player) == "The camera closed the connection while signing in.")
+        #expect(player.state.isPasswordRefused)
         #expect(camera.logins == ["DESCRIBE", "SETUP", "DESCRIBE", "DESCRIBE"])
         #expect(camera.connectionCount == 3)
     }
@@ -505,11 +557,32 @@ struct LiveVideoPlayerTests {
         #expect(camera.logins.isEmpty)
     }
 
+    @Test("A close along with the answer to a login counts as a refusal", arguments: [
+        FakeCamera.challenge(nonce: "2", stale: true), FakeCamera.challenge(realm: "new")
+    ])
+    func closeBeforeNewTry(refusal: String) async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.method == "OPTIONS" { return .ok }
+            return request.login == nil ? .status(FakeCamera.challenge()) : .wait
+        }
+        defer { camera.stop() }
+        let client = camera.client()
+        let connect = Task { try await client.connect() }
+        try await until { camera.logins == ["DESCRIBE"] }
+
+        await client.handleReceived(data: Data("RTSP/1.0 \(refusal)\r\n\r\n".utf8), isComplete: true, error: nil)
+
+        let thrown = await #expect(throws: RTSPError.self) { try await connect.value }
+        #expect(thrown?.description == "The camera closed the connection while signing in.")
+        #expect(camera.logins == ["DESCRIBE"])
+    }
+
     @Test("Of the kinds of login a camera offers, the app takes the one it can do", arguments: [
-        FakeCamera.challenge() + FakeCamera.basic, "401 Unauthorized" + FakeCamera.basic + FakeCamera.digest
+        FakeCamera.challenge() + FakeCamera.basic, "401 Unauthorized" + FakeCamera.basic + FakeCamera.digest,
+        FakeCamera.challenge() + FakeCamera.digest + sha256, FakeCamera.challenge() + sha256 + FakeCamera.digest
     ])
     func twoKindsOfLogin(offer: String) async throws {
-        let camera = try await FakeCamera.start { $0.login == nil ? .status(offer) : .ok }
+        let camera = try await FakeCamera.start { $0.isRightLogin(for: FakeCamera.challenge()) ? .ok : .status(offer) }
         defer { camera.stop() }
         let client = camera.client()
 
@@ -579,10 +652,12 @@ struct LiveVideoPlayerTests {
         await client.close()
     }
 
-    @Test("A connection whose login was refused sends no other")
-    func refusedKeepalive() async throws {
+    /// A 403 to a keepalive can't be about a stream.
+    @Test("A connection whose login was refused sends no other", arguments: [FakeCamera.challenge(), "403 Forbidden"])
+    func refusedKeepalive(refusal: String) async throws {
         let camera = try await FakeCamera.start { request in
-            request.login == nil || request.isPlaying ? .status(FakeCamera.challenge()) : .ok
+            if request.login == nil { return .status(FakeCamera.challenge()) }
+            return request.isPlaying ? .status(refusal) : .ok
         }
         defer { camera.stop() }
         let client = camera.client()
@@ -599,6 +674,8 @@ struct LiveVideoPlayerTests {
     @Test("A 401 the app can't answer ends the search, and doesn't blame the password", arguments: [
         ("401 Unauthorized", 1, "The camera asks for a kind of sign-in that this app doesn't support."),
         ("401 Unauthorized" + FakeCamera.basic, 1, "The camera asks for a kind of sign-in that this app doesn't support."),
+        (FakeCamera.challenge() + sha256, 1, "The camera asks for a kind of sign-in that this app doesn't support."),
+        (FakeCamera.challenge() + ", algorithm=MD5-sess", 1, "The camera asks for a kind of sign-in that this app doesn't support."),
         ("403 Forbidden", 2, "The camera reported a problem (error 403).")
     ])
     func refusedWithoutLogin(status: String, connections: Int, text: String) async throws {
@@ -612,6 +689,8 @@ struct LiveVideoPlayerTests {
         #expect(camera.connectionCount == connections)
         #expect(camera.logins.isEmpty)
     }
+
+    private nonisolated static let sha256 = ", algorithm=SHA-256"
 
     /// The silent camera takes the client's eight seconds.
     @Test("Without an answer, no other address is tried", arguments: [FakeCamera.Reply.close, .wait])

@@ -43,7 +43,7 @@ public enum LivePlayerState: Sendable, Equatable {
     }
 
     /// The camera fell silent when it got the login. That says nothing about
-    /// the password, but here too only a person may try again.
+    /// the password, but here too, trying again and again can lock the account.
     public var isLoginUnanswered: Bool {
         self == .failed(RTSPError.unansweredLogin.description)
     }
@@ -270,14 +270,15 @@ public final class LiveVideoPlayer {
                 if await client?.loginAccepted == true { signedIn = true }
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
-                if state == .playing { hadPicture = true }
+                if state == .playing { (hadPicture, reason) = (true, nil) }
                 removePicture()
                 log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 var error = error as? RTSPError ?? .interrupted(error)
-                // The camera has taken the password, so this has another cause.
+                // The camera has taken the password, so this can have another
+                // cause. But only once: the password may have changed.
                 switch error {
-                case .closedAtLogin where signedIn: error = .interrupted(error)
-                case .unansweredLogin where signedIn: error = .connectionFailed(error)
+                case .closedAtLogin where signedIn: (error, signedIn) = (.interrupted(error), false)
+                case .unansweredLogin where signedIn: (error, signedIn) = (.connectionFailed(error), false)
                 default: break
                 }
                 var isLast = index == urls.count - 1

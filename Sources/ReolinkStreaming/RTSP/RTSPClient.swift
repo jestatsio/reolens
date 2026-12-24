@@ -512,9 +512,17 @@ public actor RTSPClient {
         var hasNewTry = true
         while true {
             cseq += 1
-            let response = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: login, extraHeaders: extraHeaders)
-            // Once the camera has accepted the login, a 403 is about this stream.
-            guard response.statusCode == 401 || (response.statusCode == 403 && login != nil && !loginAccepted) else {
+            let response: RTSPResponse
+            do {
+                response = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: login, extraHeaders: extraHeaders)
+            } catch RTSPError.interrupted where !hasNewTry && !loginAccepted {
+                // The camera has just turned down a login.
+                throw RTSPError.closedAtLogin
+            }
+            // Once the camera has accepted the login, a 403 is about this
+            // stream. Not one to OPTIONS, the keepalive: that has no stream.
+            guard response.statusCode == 401
+                || (response.statusCode == 403 && login != nil && (!loginAccepted || method == "OPTIONS")) else {
                 if login != nil { loginAccepted = true }
                 return response
             }
