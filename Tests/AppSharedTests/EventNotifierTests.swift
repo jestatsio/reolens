@@ -254,6 +254,139 @@ struct AlertPictureTests {
     }
 }
 
+/// The real steps, with a fake camera, model, iCloud and notification center.
+@Suite("One alert from its picture to the post", .timeLimit(.minutes(1)))
+@MainActor
+struct AlertStepsTests {
+    final class Outside {
+        var iCloudAnswers = true
+        var posted: UNNotificationContent?
+        var relayed: MotionEvent?
+        var late: Task<String?, Never>?
+    }
+
+    let porch = CameraNotificationPreferences.ChannelKey(deviceID: UUID(), channel: 2)
+    let receivedAt = Date(timeIntervalSince1970: 1_800_000_000)
+    let clock = TestClock(), outside = Outside(), notifier = EventNotifier.shared
+
+    /// The clock stands still, so an alert that waits when it shouldn't hangs until the time limit.
+    func send(
+        _ reader: FakeReader, isOn: Bool = true, relays: Bool = true, posts: Bool = true,
+        download: @MainActor () -> Data? = { jpeg },
+        iCloud: @escaping @MainActor (MotionEvent) -> Void = { _ in }
+    ) async {
+        let event = BaichuanEvent(channelID: 2, kind: .ai("people"), raw: "")
+        _ = await notifier.send(
+            event, cameraID: porch.deviceID, cameraName: "Porch", title: "Person detected", id: UUID(),
+            snapshotURL: URL(filePath: "/"), receivedAt: receivedAt, relays: relays, posts: posts,
+            download: { _ in download() },
+            describe: {
+                await AlertDescription.of(
+                    event, jpeg: $0, cameraID: porch.deviceID, cameraName: "Porch", receivedAt: receivedAt,
+                    isOn: { isOn }, writtenHere: true, describer: EventDescriber(reader: reader, isOn: { true }),
+                    saved: EventDescriptions(file: nil, isOn: { true }), clock: clock
+                )
+            },
+            publish: { event, late in
+                await waitUntil { outside.iCloudAnswers }
+                iCloud(event)
+                outside.late = late
+                outside.relayed = event
+            },
+            post: { request in
+                outside.posted = request.content
+                EventNotifier.removePictureFiles(of: request)
+                return nil
+            }
+        )
+    }
+
+    @Test("this device's alert doesn't wait for iCloud, which has its own picture until it's done")
+    func relayOnItsOwn() async throws {
+        outside.iCloudAnswers = false
+        await send(FakeReader(), iCloud: { event in
+            #expect(FileManager.default.fileExists(atPath: event.snapshotFileURL?.path ?? ""))
+        })
+        let alert = try #require(outside.posted)
+        #expect(alert.body == "Porch\nPerson standing by a door")
+        #expect(alert.attachments.count == 1)
+        #expect(alert.userInfo[EventNotifier.userInfoEventTimeKey] as? TimeInterval == receivedAt.timeIntervalSince1970)
+        #expect(outside.relayed == nil)
+
+        outside.iCloudAnswers = true
+        await waitUntil { outside.relayed != nil }
+        #expect(outside.relayed?.aiDescription == "Person standing by a door")
+        #expect(outside.relayed?.timestamp == receivedAt)
+        let picture = try #require(outside.relayed?.snapshotFileURL)
+        await waitUntil { !FileManager.default.fileExists(atPath: picture.path) }
+    }
+
+    @Test("a stuck model holds both alerts for 3 seconds, then they go without text, which may still follow")
+    func stuckModel() async {
+        let stuck = FakeReader(open: false)
+        let alert = Task { await send(stuck) }
+        await waitUntil { clock.sleepers > 0 }
+        clock.advance(by: .milliseconds(2999))
+        for _ in 0..<100 { await Task.yield() }
+        #expect(outside.posted == nil)
+        #expect(outside.relayed == nil)
+
+        clock.advance(by: .milliseconds(1))
+        await alert.value
+        #expect(outside.posted?.body == "Porch")
+        await waitUntil { outside.relayed != nil }
+        #expect(outside.relayed?.aiDescription == nil)
+        await stuck.open()
+        #expect(await outside.late?.value == "Person standing by a door")
+    }
+
+    @Test("without a picture, or with descriptions off, nothing waits")
+    func nothingToWaitFor() async {
+        let stuck = FakeReader(open: false)
+        await send(stuck, download: { nil })
+        #expect(outside.posted?.body == "Porch")
+        outside.posted = nil
+        await send(stuck, isOn: false)
+        #expect(outside.posted?.body == "Porch")
+        #expect(clock.sleepers == 0)
+        #expect(await stuck.calls == 0)
+    }
+
+    @Test("a motion alert that waits when the AI event comes, or starts to while its picture loads, is dropped")
+    func dropsMotion() async {
+        let before = Task { await waitUntil { false } }, meanwhile = Task { await waitUntil { false } }
+        defer { [before, meanwhile].forEach { $0.cancel() } }
+        notifier.relayMerge.holdMotion(before, from: porch)
+        let alert = Task {
+            await send(FakeReader(open: false), download: {
+                #expect(before.isCancelled)
+                notifier.relayMerge.holdMotion(meanwhile, from: porch)
+                return jpeg
+            })
+        }
+        await waitUntil { clock.sleepers > 0 }
+        #expect(meanwhile.isCancelled)
+        clock.advance(by: AlertDescription.limit)
+        await alert.value
+    }
+
+    @Test("an alert for this device only drops no motion alert, and one for the others only isn't posted here")
+    func oneOfTheTwo() async {
+        let motion = Task { await waitUntil { false } }
+        defer { motion.cancel() }
+        notifier.relayMerge.holdMotion(motion, from: porch)
+        await send(FakeReader(), relays: false)
+        #expect(!motion.isCancelled)
+        #expect(outside.posted != nil)
+        #expect(outside.relayed == nil)
+
+        outside.posted = nil
+        await send(FakeReader(), posts: false)
+        await waitUntil { outside.relayed != nil }
+        #expect(outside.posted == nil)
+    }
+}
+
 /// Validates that the SharedContainer write path used by the
 /// notifier produces deduplicatable records — content-addressed
 /// based on `(cameraID, channel, truncated timestamp, aiTags)`.

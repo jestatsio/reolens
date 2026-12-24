@@ -57,8 +57,32 @@ actor FakeReader: PictureReader {
 }
 
 /// Gives up when the test's time limit cancels it.
-func waitUntil(_ isTrue: () async -> Bool) async {
+func waitUntil(isolation: isolated (any Actor)? = #isolation, _ isTrue: () async -> Bool) async {
     while await !isTrue(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+}
+
+/// Stands still until a test moves it.
+final class TestClock: Clock, Sendable {
+    struct Instant: InstantProtocol {
+        var time: Duration = .zero
+        func advanced(by duration: Duration) -> Instant { Instant(time: time + duration) }
+        func duration(to other: Instant) -> Duration { other.time - time }
+        static func < (one: Instant, other: Instant) -> Bool { one.time < other.time }
+    }
+
+    private let state = Mutex((now: Instant(), sleepers: 0))
+    let minimumResolution: Duration = .zero
+    var now: Instant { state.withLock { $0.now } }
+    /// How many have started to wait on this clock.
+    var sleepers: Int { state.withLock { $0.sleepers } }
+
+    func advance(by duration: Duration) { state.withLock { $0.now = $0.now.advanced(by: duration) } }
+
+    func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+        state.withLock { $0.sleepers += 1 }
+        await waitUntil { now >= deadline }
+        try Task.checkCancellation()
+    }
 }
 
 let onePixel = CGContext(

@@ -160,7 +160,10 @@ public final class EventNotifier {
     /// CKRecords and iOS users got two banners for one event ("Motion
     /// detected" + "Person detected"). We collapse to the AI event when
     /// one is available.
-    private var relayMerge = MotionRelayMerge()
+    var relayMerge = MotionRelayMerge()
+
+    /// Sends an alert to the other devices, and its late description after it.
+    typealias Publish = @MainActor (MotionEvent, Task<String?, Never>?) async -> Void
 
     private init() {
         // Default `enabled` to true; the OS permission state is what
@@ -471,91 +474,38 @@ public final class EventNotifier {
             return
         }
 
-        // An AI event that will be relayed replaces the plain motion alert
-        // waiting for the same camera. Drop it now, or it goes out while the
-        // picture loads, and look again after the picture for one that came
-        // meanwhile.
-        func dropMotionAlert() {
-            if relayAllowed, case .ai = event.kind { relayMerge.aiRelayed(from: camera, at: Date()) }
-        }
-        dropMotionAlert()
-
-        // Download once and reuse the data for the CloudKit relay, the
-        // local notification and the Live Activity. Reolink snapshot
-        // requests are expensive on busy hubs; doing this before throttle
-        // checks was the source of the macOS timeout storm seen in unified
-        // logs. Pass the data on, never the notification's file: the system
-        // moves that file away when the notification is posted.
-        let snapshot: Data?
-        if let snapshotURL {
-            snapshot = await downloadSnapshot(from: snapshotURL)
-        } else {
-            snapshot = nil
-        }
-        dropMotionAlert()
-
-        // Waits at most 3 seconds, and not at all while AI Descriptions is off.
-        let description = await AlertDescription.of(
-            event,
-            jpeg: snapshot,
-            cameraID: cameraID,
-            cameraName: cameraName,
-            receivedAt: receivedAt,
-            writtenHere: MotionEventRelaySettings.publisherEnabled || HubHealth.shared.describingMac == nil
-        )
-
-        #if os(macOS)
-        if relayAllowed {
-            dispatchRelay(
-                event: event,
-                cameraID: cameraID,
-                cameraName: cameraName,
-                receivedAt: receivedAt,
-                snapshot: snapshot,
-                description: description
-            )
-        }
-        #endif
-
-        guard localNotificationAllowed else { return }
-
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = AlertDescription.body(cameraName: body, description: description.textNow())
-        content.sound = .default
-        content.threadIdentifier = Self.threadIdentifier(cameraID: cameraID, channel: Int(event.channelID))
-        content.categoryIdentifier = "reolens.alarm"
-        // userInfo lets the tap handler route to live view (when fresh)
-        // or the recording browser (when older). Stored as primitives —
-        // UNUserNotificationCenter requires the dictionary to be plist-
-        // serializable. See `EventNotifierDelegate` for the read side.
-        content.userInfo = [
-            Self.userInfoCameraIDKey: cameraID.uuidString,
-            Self.userInfoChannelKey: Int(event.channelID),
-            Self.userInfoEventTimeKey: receivedAt.timeIntervalSince1970,
-        ]
-
-        // Best-effort rich-notification attachment. We don't await the
-        // download for too long — a Reolink snap typically arrives in
-        // under a second, and the user shouldn't have a notification
-        // delayed by a slow camera. If we can't get the JPEG, we still
-        // post the notification with just the text.
-        if let snapshot, let attachment = Self.snapshotAttachment(for: snapshot) {
-            content.attachments = [attachment]
-        }
-
         // Allocate the UUID once so the same id flows into the
         // notification request and into the notification log — that
         // way `NotificationTapDelegate` can mark the right record as
         // tapped when the user opens it.
         let notificationID = UUID()
-        let request = UNNotificationRequest(
-            identifier: notificationID.uuidString,
-            content: content,
-            trigger: nil
+        let sent = await send(
+            event,
+            cameraID: cameraID,
+            cameraName: cameraName,
+            title: title,
+            id: notificationID,
+            snapshotURL: snapshotURL,
+            receivedAt: receivedAt,
+            relays: relayAllowed,
+            posts: localNotificationAllowed,
+            download: downloadSnapshot,
+            describe: { jpeg in
+                await AlertDescription.of(
+                    event,
+                    jpeg: jpeg,
+                    cameraID: cameraID,
+                    cameraName: cameraName,
+                    receivedAt: receivedAt,
+                    writtenHere: MotionEventRelaySettings.publisherEnabled || HubHealth.shared.describingMac == nil
+                )
+            },
+            publish: { await CloudKitMotionEventPublisher().publish($0, lateDescription: $1) },
+            post: Self.post
         )
-        let postError = await Self.post(request)
-        if let postError {
+        guard localNotificationAllowed else { return }
+
+        if let postError = sent.error {
             log.warning("Couldn't post notification: \(postError.localizedDescription, privacy: .public)")
         } else {
             log.info("Notified: \(title, privacy: .public)")
@@ -576,7 +526,7 @@ public final class EventNotifier {
             title: title,
             body: body,
             thumbnailRelativePath: nil,
-            deliveryStatus: postError == nil ? .posted : .failed
+            deliveryStatus: sent.error == nil ? .posted : .failed
         )
         Task { await NotificationHistory.shared.record(postedRecord) }
 
@@ -610,9 +560,107 @@ public final class EventNotifier {
             event: event,
             cameraID: cameraID,
             cameraName: cameraName,
-            snapshot: snapshot
+            snapshot: sent.snapshot
         )
         #endif
+    }
+
+    /// Loads the picture, waits for its description, relays, and posts this
+    /// device's alert, in that order. Returns the picture, and the error if
+    /// the alert didn't go out. Tests replace the last four arguments.
+    func send(
+        _ event: BaichuanEvent,
+        cameraID: UUID,
+        cameraName: String,
+        title: String,
+        id: UUID,
+        snapshotURL: URL?,
+        receivedAt: Date,
+        relays: Bool,
+        posts: Bool,
+        download: @MainActor (URL) async -> Data?,
+        describe: @MainActor (Data?) async -> AlertDescription,
+        publish: @escaping Publish,
+        post: @MainActor (UNNotificationRequest) async -> (any Error)?
+    ) async -> (snapshot: Data?, error: (any Error)?) {
+        let camera = CameraNotificationPreferences.ChannelKey(
+            deviceID: cameraID,
+            channel: Int(event.channelID)
+        )
+
+        // An AI event that will be relayed replaces the plain motion alert
+        // waiting for the same camera. Drop it now, or it goes out while the
+        // picture loads, and look again after the picture for one that came
+        // meanwhile.
+        func dropMotionAlert() {
+            if relays, case .ai = event.kind { relayMerge.aiRelayed(from: camera, at: Date()) }
+        }
+        dropMotionAlert()
+
+        // Download once and reuse the data for the CloudKit relay, the
+        // local notification and the Live Activity. Reolink snapshot
+        // requests are expensive on busy hubs; doing this before throttle
+        // checks was the source of the macOS timeout storm seen in unified
+        // logs. Pass the data on, never the notification's file: the system
+        // moves that file away when the notification is posted.
+        let snapshot: Data?
+        if let snapshotURL {
+            snapshot = await download(snapshotURL)
+        } else {
+            snapshot = nil
+        }
+        dropMotionAlert()
+
+        // Waits at most 3 seconds, and not at all while AI Descriptions is off.
+        let description = await describe(snapshot)
+
+        #if os(macOS)
+        if relays {
+            dispatchRelay(
+                event: event,
+                cameraID: cameraID,
+                cameraName: cameraName,
+                receivedAt: receivedAt,
+                snapshot: snapshot,
+                description: description,
+                publish: publish
+            )
+        }
+        #endif
+
+        guard posts else { return (snapshot, nil) }
+
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = AlertDescription.body(cameraName: cameraName, description: description.textNow())
+        content.sound = .default
+        content.threadIdentifier = Self.threadIdentifier(cameraID: cameraID, channel: Int(event.channelID))
+        content.categoryIdentifier = "reolens.alarm"
+        // userInfo lets the tap handler route to live view (when fresh)
+        // or the recording browser (when older). Stored as primitives —
+        // UNUserNotificationCenter requires the dictionary to be plist-
+        // serializable. See `EventNotifierDelegate` for the read side.
+        content.userInfo = [
+            Self.userInfoCameraIDKey: cameraID.uuidString,
+            Self.userInfoChannelKey: Int(event.channelID),
+            Self.userInfoEventTimeKey: receivedAt.timeIntervalSince1970,
+        ]
+
+        // Best-effort rich-notification attachment. We don't await the
+        // download for too long — a Reolink snap typically arrives in
+        // under a second, and the user shouldn't have a notification
+        // delayed by a slow camera. If we can't get the JPEG, we still
+        // post the notification with just the text.
+        if let snapshot, let attachment = Self.snapshotAttachment(for: snapshot) {
+            content.attachments = [attachment]
+        }
+
+        let request = UNNotificationRequest(
+            identifier: id.uuidString,
+            content: content,
+            trigger: nil
+        )
+        return (snapshot, await post(request))
     }
 
     /// Post an alert. If the system refuses it with its picture, post it
@@ -761,7 +809,8 @@ public final class EventNotifier {
         cameraName: String,
         receivedAt: Date,
         snapshot: Data?,
-        description: AlertDescription
+        description: AlertDescription,
+        publish: Publish
     ) async {
         let detection: String
         switch event.kind {
@@ -779,7 +828,7 @@ public final class EventNotifier {
                 cameraName: cameraName,
                 aiDescription: description.textNow()
             )
-            await CloudKitMotionEventPublisher().publish(payload, lateDescription: description.late)
+            await publish(payload, description.late)
         }
     }
     #endif
@@ -788,7 +837,7 @@ public final class EventNotifier {
     /// `motionStart` + `ai:<tag>` pair to a single CloudKit record.
     ///
     /// Strategy:
-    ///   * AI event: relay immediately. `notify` already canceled any
+    ///   * AI event: relay immediately. `send` already canceled any
     ///     pending deferred motion relay for the same camera.
     ///   * Motion event: if AI just relayed for this camera, skip.
     ///     Otherwise, defer the relay by `MotionRelayMerge.window`. If an
@@ -806,7 +855,8 @@ public final class EventNotifier {
         cameraName: String,
         receivedAt: Date,
         snapshot: Data?,
-        description: AlertDescription
+        description: AlertDescription,
+        publish: @escaping Publish
     ) {
         let camera = CameraNotificationPreferences.ChannelKey(
             deviceID: cameraID,
@@ -821,7 +871,8 @@ public final class EventNotifier {
                     cameraName: cameraName,
                     receivedAt: receivedAt,
                     snapshot: snapshot,
-                    description: description
+                    description: description,
+                    publish: publish
                 )
             }
         case .motionStart:
@@ -842,7 +893,8 @@ public final class EventNotifier {
                     cameraName: capturedCameraName,
                     receivedAt: receivedAt,
                     snapshot: snapshot,
-                    description: description
+                    description: description,
+                    publish: publish
                 )
                 self?.relayMerge.motionRelayed(from: camera)
             }

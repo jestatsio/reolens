@@ -93,13 +93,15 @@ public actor EventDescriber {
 enum Deadline {
     /// The task's value, or nil at the limit or when the caller is canceled.
     /// The task keeps running. A task group would wait for it.
-    static func value<Value: Sendable>(of task: Task<Value?, Never>, within limit: Duration) async -> Value? {
-        let end = ContinuousClock.now + limit
+    static func value<Value: Sendable>(
+        of task: Task<Value?, Never>, within limit: Duration, clock: some Clock<Duration> = ContinuousClock()
+    ) async -> Value? {
+        let end = clock.now.advanced(by: limit)
         let (values, first) = AsyncStream<Value?>.makeStream(bufferingPolicy: .bufferingOldest(1))
         Task { first.yield(await task.value) }
         let timer = Task {
             // Without a tolerance of zero the system woke it up to 0.3 seconds late.
-            try? await Task.sleep(until: end, tolerance: .zero, clock: .continuous)
+            try? await Task.sleep(until: end, tolerance: .zero, clock: clock)
             first.yield(nil)
         }
         defer { timer.cancel() }
