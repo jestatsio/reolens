@@ -152,7 +152,7 @@ struct DevicesPlaceholderView: View {
                 ContentUnavailableView {
                     Label("No Cameras", systemImage: "video.slash")
                 } description: {
-                    Text("Cameras added here sync to your Mac, iPad, and other devices via iCloud. Passwords stay on this device.")
+                    Text("Cameras added here sync to your Mac, iPad, and other devices via iCloud. Passwords stay on this device unless you turn on sharing in Settings.")
                 } actions: {
                     Button("Add Camera…") { showingAdd = true }
                         .buttonStyle(.borderedProminent)
