@@ -62,7 +62,9 @@ struct FullscreenLiveView: View {
             .simultaneousGesture(TapGesture().onEnded { showsControls.toggle() })
             .overlay(alignment: .top) {
                 // Invisible, not gone: Esc on a keyboard still has to close this.
-                controls.opacity(showsControls ? 1 : 0)
+                // A new one each time, because a button that was invisible lets
+                // taps through to the video for good.
+                controls.opacity(showsControls ? 1 : 0).id(showsControls)
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsControls)
             .statusBarHidden(!showsControls)
