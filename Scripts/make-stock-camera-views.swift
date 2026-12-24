@@ -537,7 +537,7 @@ func drawVisitor(_ ctx: CGContext, _ t: CGFloat) {
     // Seconds of walking between here and the door, the same both ways.
     let walk = max(arrives - t, t - leaves, 0)
     let pace = min(walk / slowing, 1)
-    let distance = 270 * (walk < slowing ? walk * walk / (2 * slowing) : walk - slowing / 2)
+    let distance = 230 * (walk < slowing ? walk * walk / (2 * slowing) : walk - slowing / 2)
     // 0° faces right along the wall, 90° the door, 180° left. The body is
     // symmetrical, so past 90° it is the mirror image.
     let turn = 60 * ease(t, arrives - 0.5, arrives + 0.4) + 120 * ease(t, leaves - 0.6, leaves + 0.3)
@@ -548,9 +548,16 @@ func drawVisitor(_ ctx: CGContext, _ t: CGFloat) {
     ctx.scaleBy(x: turn > 90 ? -size : size, y: size)
     ellipse(ctx, 0, 2, 84, 15, color(0, 0, 0, 0.3))
 
-    let step: CGFloat = 138
-    let stride = (turn > 90 ? distance : -distance) / (2 * step)
-    let hipY = 190 - pace * (9 + 4 * cos(4 * .pi * stride)) + 1.5 * sin(2 * .pi * t / 3)
+    let step: CGFloat = 110
+    // The logarithm makes up for `size`, or the feet would slide. At the door
+    // one foot has just come up beside the other.
+    let steps = 0.5 + (turn > 90 ? 1 : -1) * 7000 * log(size) / step
+    // The hips swing over the foot on the ground, so that leg stays nearly
+    // straight.
+    let ahead = step * (0.5 - (steps - steps.rounded(.down)))
+    let hipY = 16 + (176.5 * 176.5 - ahead * ahead).squareRoot()
+    // Breathing moves the upper body only.
+    let waist = hipY + 1.5 * sin(2 * .pi * t / 3)
     // Where a point goes in the picture: `p` is the side view, `right` is how
     // far it is to the person's right.
     func place(_ p: CGPoint, _ right: CGFloat) -> CGPoint {
@@ -561,38 +568,40 @@ func drawVisitor(_ ctx: CGContext, _ t: CGFloat) {
     // Whatever is farther away is drawn first.
     var parts: [(away: CGFloat, draw: () -> Void)] = []
     for side: CGFloat in [-1, 1] {
-        let near = side > 0
+        // How much closer to the camera this side is, from -1 to 1. The closer
+        // leg and arm are lighter.
+        let near = side * min(2 * along, 1)
         parts.append((10 - side * along, {
-            let sole = foot(near ? stride : stride + 0.5, step: step * pace, lift: 24 * pace)
+            let sole = foot((side > 0 ? steps : steps + 1) / 2, step: step, lift: 22 * pace)
             let hip = CGPoint(x: 0, y: hipY), ankle = CGPoint(x: sole.x, y: sole.y + 16)
             let leg = [hip, joint(hip, ankle, length: 89, bend: 1), ankle].map { place($0, 20 * side) }
-            limb(ctx, leg, width: 36, near ? color(0.17, 0.19, 0.27) : color(0.12, 0.14, 0.20))
+            limb(ctx, leg, width: 36, color(0.145 + 0.025 * near, 0.165 + 0.025 * near, 0.235 + 0.035 * near))
             limb(ctx, [place(CGPoint(x: ankle.x - 4, y: ankle.y - 6), 20 * side),
                        place(CGPoint(x: ankle.x + 22, y: ankle.y - 6), 20 * side)],
                  width: 20, color(0.08, 0.08, 0.10))
         }))
         parts.append((side * -46 * along, {
-            let shoulder = CGPoint(x: 0, y: hipY + 124), hand = CGPoint(x: 66, y: hipY + 52)
+            let shoulder = CGPoint(x: 0, y: waist + 124), hand = CGPoint(x: 66, y: waist + 52)
             let arm = [shoulder, joint(shoulder, hand, length: 53, bend: -1), hand].map { place($0, 46 * side) }
-            limb(ctx, arm, width: 30, near ? color(0.54, 0.18, 0.25) : color(0.42, 0.13, 0.19))
+            limb(ctx, arm, width: 30, color(0.48 + 0.06 * near, 0.155 + 0.025 * near, 0.22 + 0.03 * near))
             ellipse(ctx, arm[2].x, arm[2].y, 14, 14, skin)
         }))
     }
     parts.append((1 + 90 * toward, {
         // The package shows two faces: the one by the body, and its side.
         let back = 130 * toward, front = 88 * along
-        let left = 92 * along - (back + front) / 2, bottom = hipY + 14
+        let left = 92 * along - (back + front) / 2, bottom = waist + 14
         for (x, width, c) in [(left, back, color(0.66, 0.54, 0.38)), (left + back, front, color(0.80, 0.67, 0.48))] {
             rect(ctx, CGRect(x: x, y: bottom, width: width, height: 92), c)
             rect(ctx, CGRect(x: x + width * 0.42, y: bottom + 52, width: width * 0.16, height: 40), color(0.92, 0.84, 0.68))
         }
     }))
     parts.append((0, {
-        let head = CGPoint(x: 5 * along, y: hipY + 178)
-        limb(ctx, [CGPoint(x: 0, y: hipY + 130), head], width: 26, skin)
+        let head = CGPoint(x: 5 * along, y: waist + 178)
+        limb(ctx, [CGPoint(x: 0, y: waist + 130), head], width: 26, skin)
         let hips = 27 * toward + 14 * along, shoulders = 34 * toward + 15 * along
-        let torso = [CGPoint(x: -hips, y: hipY + 2), CGPoint(x: -shoulders, y: hipY + 122),
-                     CGPoint(x: shoulders, y: hipY + 122), CGPoint(x: hips, y: hipY + 2)]
+        let torso = [CGPoint(x: -hips, y: waist + 2), CGPoint(x: -shoulders, y: waist + 122),
+                     CGPoint(x: shoulders, y: waist + 122), CGPoint(x: hips, y: waist + 2)]
         limb(ctx, torso + [torso[0]], width: 42, jacket)
         ctx.addLines(between: torso)
         ctx.setFillColor(jacket)
@@ -714,11 +723,15 @@ func drawDog(_ ctx: CGContext, _ t: CGFloat) {
 func drawSunlight(_ ctx: CGContext, _ t: CGFloat) {
     let sun = (1 + sin(2 * .pi * t / 12)) / 2
     rect(ctx, CGRect(x: 0, y: 0, width: W, height: H), color(0, 0, 0, 0.42 * (1 - sun)))
+    // Only the shadow of the two panes falls into the picture. That gives the
+    // light soft edges.
+    ctx.setBlendMode(.plusLighter)
+    ctx.setShadow(offset: CGSize(width: W, height: 0), blur: 45, color: color(1, 0.80, 0.50, 0.3 * sun))
     for side: CGFloat in [-1, 1] {
-        ctx.addLines(between: [CGPoint(x: W / 2 + 10 * side, y: 225), CGPoint(x: W / 2 + 140 * side, y: 225),
-                               CGPoint(x: W / 2 + 200 * side, y: 60), CGPoint(x: W / 2 + 14 * side, y: 60)])
+        ctx.addLines(between: [CGPoint(x: -W / 2 + 18 * side, y: 220), CGPoint(x: -W / 2 + 140 * side, y: 220),
+                               CGPoint(x: -W / 2 + 200 * side, y: 65), CGPoint(x: -W / 2 + 26 * side, y: 65)])
     }
-    ctx.setFillColor(color(1, 0.86, 0.60, 0.55 * sun))
+    ctx.setFillColor(color(1, 1, 1))
     ctx.fillPath()
 }
 

@@ -108,12 +108,12 @@ fi
 echo "==> Assembling ${APP_DIR}"
 rm -rf "${APP_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS"
-mkdir -p "${APP_DIR}/Contents/Resources"
+mkdir -p "${APP_DIR}/Contents/Resources/DemoHome"
 
 cp "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/Reolens"
 cp "${INFO_PLIST}" "${APP_DIR}/Contents/Info.plist"
 cp "${ICON_SRC}"   "${APP_DIR}/Contents/Resources/AppIcon.icns"
-cp -R "${REPO_ROOT}/Resources/DemoHome" "${APP_DIR}/Contents/Resources/"
+cp "${REPO_ROOT}/Resources/DemoHome/"* "${APP_DIR}/Contents/Resources/DemoHome/"
 
 # Embed a MAC_APP_DIRECT provisioning profile when we're signing with a
 # real Developer ID identity AND ASC API credentials are present. This

@@ -10,7 +10,7 @@ struct DemoFootageTests {
 
     @Test("is complete and under 20 MB")
     func size() throws {
-        let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.fileSizeKey])
+        let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.fileSizeKey], options: .skipsHiddenFiles)
         let names = ["backyard", "driveway", "front-door", "garage"].flatMap { ["demo-\($0).jpg", "demo-\($0).mp4"] }
         #expect(files.map(\.lastPathComponent).sorted() == names)
         #expect(try files.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) } < 20_000_000)
@@ -23,6 +23,7 @@ struct DemoFootageTests {
         #expect(try await asset.load(.tracks).count == 1)
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
         #expect(try await track.load(.naturalSize) == CGSize(width: 1280, height: 720))
+        #expect(try await track.load(.nominalFrameRate) == 15)
         #expect(try await track.load(.requiresFrameReordering) == false)
         #expect(try await track.load(.formatDescriptions).first?.mediaSubType == .h264)
     }
