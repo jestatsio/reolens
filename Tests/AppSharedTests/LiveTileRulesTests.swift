@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import ReolinkStreaming
 @testable import AppShared
 
 @Suite("Live tile rules")
