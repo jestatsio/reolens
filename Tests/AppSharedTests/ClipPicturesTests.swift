@@ -206,17 +206,57 @@ struct ClipPicturesTests {
         #expect(pictures.picture(for: door("a")) == .waiting)
 
         extractor.mayLoad = true
-        pictures.startLines()
+        pictures.networkChanged()
         await extractor.finish(door("a"), jpeg)
     }
 
-    @Test("Never in Low Data Mode, and on cellular only if the person allowed it")
+    @Test("A load stops when the network isn't to be used anymore, and later goes first, with both tries left")
+    func networkChangesWhileLoading() async {
+        defer { removeFolder() }
+        appear(door("a"), door("b"))
+        await waitUntil { !extractor.asked.isEmpty }
+        extractor.mayLoad = false
+        pictures.networkChanged()
+        await waitUntil { extractor.wasCanceled }
+        await extractor.finish(door("a"), nil)
+        await settle()
+        #expect(extractor.asked == [door("a")])
+        #expect(pictures.picture(for: door("a")) == .waiting)
+
+        extractor.mayLoad = true
+        pictures.networkChanged()
+        await waitUntil { extractor.asked.count == 2 }
+        #expect(extractor.asked == [door("a"), door("a")])
+        // Its first real failure, so it gets another try.
+        await extractor.finish(door("a"), nil)
+        await extractor.finish(door("b"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) != .waiting }
+        pictures.disappeared(door("a"))
+        appear(door("a"))
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
+    }
+
+    @Test("A changed setting is noticed, so that clips on screen don't wait for something else")
+    func settingChanges() async {
+        let network = ClipPictureNetwork(), changes = AsyncStream.makeStream(of: Void.self)
+        network.start { changes.continuation.yield() }
+        // The network's first answer.
+        for await _ in changes.stream { break }
+        // What a change posts. The person's own settings stay as they are.
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+        // Without an answer, the time limit ends this.
+        for await _ in changes.stream { break }
+    }
+
+    @Test("Never without a network or in Low Data Mode, and on cellular only if the person allowed it")
     func networkRules() {
         #expect(ClipPictureNetwork.allows(lowDataMode: false, cellular: false, allowCellular: false))
         #expect(!ClipPictureNetwork.allows(lowDataMode: false, cellular: true, allowCellular: false))
         #expect(ClipPictureNetwork.allows(lowDataMode: false, cellular: true, allowCellular: true))
         #expect(!ClipPictureNetwork.allows(lowDataMode: true, cellular: false, allowCellular: true))
         #expect(!ClipPictureNetwork.allows(lowDataMode: true, cellular: true, allowCellular: true))
+        #expect(!ClipPictureNetwork.allows(offline: true, lowDataMode: false, cellular: false, allowCellular: true))
     }
 
     @Test("After a failure it is tried once more when it comes back, then never again")
@@ -239,13 +279,22 @@ struct ClipPicturesTests {
         #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
     }
 
-    @Test("Without an address there is no picture, and nothing is asked for")
+    @Test("Without an address there is no picture and nothing is asked for, but that uses up no try")
     func noAddress() async {
         defer { removeFolder() }
-        pictures.appeared(door("a")) { nil }
-        await waitUntil { pictures.picture(for: door("a")) != .waiting }
-        #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
+        for _ in 1...3 {
+            pictures.appeared(door("a")) { nil }
+            #expect(pictures.picture(for: door("a")) == .waiting)
+            await waitUntil { pictures.picture(for: door("a")) != .waiting }
+            #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
+            pictures.disappeared(door("a"))
+        }
         #expect(extractor.asked.isEmpty)
+
+        // Now there is a login.
+        appear(door("a"))
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
     }
 
     @Test("One failure doesn't stop the line")
@@ -301,6 +350,21 @@ struct ClipPicturesTests {
         #expect(pictures.picture(for: door("a")) == .ready(jpeg))
         pictures.disappeared(door("a"))
         #expect(pictures.picture(for: door("a")) == .waiting)
+    }
+
+    @Test("One that appears while its canceled load is still ending is loaded again")
+    func appearsWhileStopping() async {
+        defer { removeFolder() }
+        appear(door("a"))
+        await waitUntil { !extractor.asked.isEmpty }
+        let purge = Task { await pictures.purge(camera: doorCamera) }
+        await waitUntil { extractor.wasCanceled }
+        appear(door("a"))
+        await extractor.finish(door("a"), nil)
+        await purge.value
+        await waitUntil { extractor.asked.count == 2 }
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
     }
 
     @Test("A camera removed while its picture loads gets no folder again, and other cameras go on", arguments: [true, false])

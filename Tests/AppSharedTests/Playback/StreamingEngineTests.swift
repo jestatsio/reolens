@@ -247,7 +247,8 @@ struct FullDownloadTests {
             return nil
         }
         defer { held.signal(); camera.listener.cancel() }
-        let engine = StreamingEngine(upstreamURL: try #require(await camera.start()), camera: UUID(), keepsClip: false)
+        let url = try #require(await camera.start())
+        let engine = StreamingEngine(upstreamURL: url, camera: UUID(), keepsClip: false)
         #expect(await engine.session == nil)
         _ = try await engine.awaitTotalSize()
         let part = Task { try await engine.bytes(in: 1 << 20..<2 << 20) }
@@ -265,7 +266,7 @@ struct FullDownloadTests {
         #expect(await engine.session == nil)
 
         // Closed before its first request, it never makes one.
-        let unused = StreamingEngine(upstreamURL: engine.upstreamURL, camera: UUID(), keepsClip: false)
+        let unused = StreamingEngine(upstreamURL: url, camera: UUID(), keepsClip: false)
         await unused.cancelAll()
         await #expect(throws: CancellationError.self) { try await unused.awaitTotalSize() }
         #expect(await unused.session == nil)
@@ -279,6 +280,8 @@ struct FullDownloadTests {
         let engine = StreamingEngine(upstreamURL: url, camera: UUID())
         let size = try await engine.awaitTotalSize()
         _ = try await engine.bytes(in: 0..<size)
+        let file = try #require(await engine.completedFileURL)
+        defer { try? FileManager.default.removeItem(at: file) }
         await engine.cancelAll()
         let count = asked.withLock(\.count)
         #expect(await engine.session == nil)

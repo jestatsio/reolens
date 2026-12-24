@@ -17,8 +17,11 @@ final class ClipPictures {
         case ready(Data), waiting, none
     }
 
-    /// The clip's address. Nil: no login, or not allowed for this camera. It must
-    /// never log in or wake the camera, and is nil for a camera that was removed.
+    /// The clip's address. Nil: no login, or not allowed for this camera.
+    ///
+    /// It must return promptly, because its camera's line and the removal of the camera
+    /// wait for it. It must be nil for a camera that was removed, or a picture could
+    /// bring its folder back. It never logs in and never wakes a battery camera.
     typealias Source = @MainActor () async -> URL?
 
     static let shared: ClipPictures = {
@@ -28,7 +31,7 @@ final class ClipPictures {
             mayLoad: { network.mayLoad },
             extract: { try await ClipFrame.extract(from: $0, camera: $1).jpeg }
         )
-        network.start { pictures.startLines() }
+        network.start { pictures.networkChanged() }
         return pictures
     }()
 
@@ -105,9 +108,14 @@ final class ClipPictures {
         startLines()
     }
 
-    /// Goes on wherever something waits. Call it when `mayLoad` may have changed.
-    func startLines() {
-        for camera in lines.keys { startNext(on: camera) }
+    /// Call it when `mayLoad` may have changed. What isn't allowed anymore stops at
+    /// once, and is loaded later.
+    func networkChanged() {
+        if mayLoad() {
+            startLines()
+        } else {
+            for load in loading.values { load.task.cancel() }
+        }
     }
 
     // MARK: - Removed cameras
@@ -135,6 +143,11 @@ final class ClipPictures {
     }
 
     // MARK: - Loading
+
+    /// Goes on wherever something waits.
+    private func startLines() {
+        for camera in lines.keys { startNext(on: camera) }
+    }
 
     private var isPaused: Bool { !playing.isEmpty || !mayLoad() }
 
@@ -166,13 +179,9 @@ final class ClipPictures {
     private func load(_ request: ClipPictureRequest, from source: Source) async {
         let url = await source()
         // Playing can have begun while the address was looked up.
-        if url != nil, isPaused, !Task.isCancelled {
-            loading[request.camera] = nil
-            if views[request] != nil { lines[request.camera, default: []].insert(request, at: 0) }
-            return
-        }
+        let isTooLate = url != nil && isPaused
         var jpeg: Data?
-        if let url, !Task.isCancelled {
+        if let url, !isTooLate, !Task.isCancelled {
             // safe: `extract` logs what went wrong, and the clip shows "No picture".
             jpeg = try? await extract(url, request.camera)
         }
@@ -180,15 +189,21 @@ final class ClipPictures {
             await cache.write(jpeg, camera: request.camera, channel: request.channel, clip: request.clip)
         }
         loading[request.camera] = nil
-        // Canceled only by `stop`: the camera was removed.
-        if !Task.isCancelled {
-            if let jpeg {
-                failures[request] = nil
-                show(.ready(jpeg), for: request)
-            } else {
-                failures[request, default: 0] += 1
-                show(.none, for: request)
+        if isTooLate || Task.isCancelled {
+            // Not a failure. Whoever still waits for it gets it later. After `stop`, nobody
+            // does, unless the clip appeared again since.
+            if pictures[request] == Picture.waiting {
+                lines[request.camera, default: []].insert(request, at: 0)
+                // It can have been saved just before it was canceled.
+                readCache(request)
             }
+        } else if let jpeg {
+            failures[request] = nil
+            show(.ready(jpeg), for: request)
+        } else {
+            // Without an address, the camera wasn't asked, so that doesn't use up a try.
+            if url != nil { failures[request, default: 0] += 1 }
+            show(.none, for: request)
         }
         startNext(on: request.camera)
     }
@@ -209,14 +224,16 @@ final class ClipPictureNetwork {
     var mayLoad: Bool {
         guard let path else { return false }
         return Self.allows(
+            offline: path.availableInterfaces.isEmpty,
             lowDataMode: path.isConstrained,
             cellular: path.usesInterfaceType(.cellular),
             allowCellular: BackgroundDownloadPreferences.allowCellular
         )
     }
 
-    static func allows(lowDataMode: Bool, cellular: Bool, allowCellular: Bool) -> Bool {
-        !lowDataMode && (!cellular || allowCellular)
+    /// `offline` means no network at all. A home network without internet is enough.
+    static func allows(offline: Bool = false, lowDataMode: Bool, cellular: Bool, allowCellular: Bool) -> Bool {
+        !offline && !lowDataMode && (!cellular || allowCellular)
     }
 
     func start(onChange: @escaping @MainActor () -> Void) {
@@ -229,5 +246,11 @@ final class ClipPictureNetwork {
             }
         }
         monitor.start(queue: .main)
+        // The person can allow cellular while clips wait on screen.
+        _ = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil
+        ) { _ in
+            Task { @MainActor in onChange() }
+        }
     }
 }

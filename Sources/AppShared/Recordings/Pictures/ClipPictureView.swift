@@ -20,12 +20,16 @@ struct ClipPictureView: View {
             .fill(.quaternary)
             .aspectRatio(16.0 / 9, contentMode: .fit)
             .overlay {
-                if case .ready(let jpeg) = picture {
-                    FilledPicture(jpeg: jpeg)
-                } else if let lastPicture {
-                    FilledPicture(jpeg: lastPicture)
-                        .overlay(.black.opacity(0.55))
+                Group {
+                    if case .ready(let jpeg) = picture {
+                        FilledPicture(jpeg: jpeg)
+                    } else if let lastPicture {
+                        FilledPicture(jpeg: lastPicture)
+                            .overlay(.black.opacity(0.55))
+                    }
                 }
+                // `clipped()` only cuts what is seen. The part outside would take a neighbor's taps.
+                .allowsHitTesting(false)
             }
             .overlay {
                 if picture == ClipPictures.Picture.none {
@@ -43,10 +47,15 @@ struct ClipPictureView: View {
             .onAppear { ClipPictures.shared.appeared(request, source: source) }
             .onDisappear { ClipPictures.shared.disappeared(request) }
             .onChange(of: request) { old, new in
+                if old.camera != new.camera || old.channel != new.channel { lastPicture = nil }
                 ClipPictures.shared.disappeared(old)
                 ClipPictures.shared.appeared(new, source: source)
             }
-            .task(id: request) { lastPicture = await Self.lastPicture(of: request) }
+            .task(id: request) {
+                let picture = await Self.lastPicture(of: request)
+                // The view can show another camera by now.
+                if !Task.isCancelled { lastPicture = picture }
+            }
     }
 
     /// Not on the main actor, so that reading files doesn't hold up scrolling.
