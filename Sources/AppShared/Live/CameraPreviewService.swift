@@ -167,9 +167,13 @@ public actor CameraPreviewService {
         }
     }
 
-    /// `SharedContainer.forgetCameras`, and lets the widgets know.
+    /// `SharedContainer.forgetCameras`, and lets the widgets and controls know.
     nonisolated static func forgetCameras(except listed: Set<UUID>? = nil) async {
-        if SharedContainer.forgetCameras(except: listed) { await reloadWidgetTimelines() }
+        guard SharedContainer.forgetCameras(except: listed) else { return }
+        await reloadWidgetTimelines()
+        #if canImport(WidgetKit)
+        ControlCenter.shared.reloadAllControls()
+        #endif
     }
 
     /// Static logger so the `nonisolated public static func

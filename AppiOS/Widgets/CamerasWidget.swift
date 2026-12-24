@@ -32,37 +32,9 @@ public struct SelectCamerasIntent: WidgetConfigurationIntent {
     public static let description = IntentDescription("Pick up to six cameras. Without a choice, the widget shows the first six by name.")
 
     @Parameter(title: "Cameras", size: 6)
-    public var cameras: [CameraChannelEntity]?
+    public var cameras: [CameraQueryEntity]?
 
     public init() {}
-}
-
-/// One camera, also inside a hub. `CameraQueryEntity` names only the hub.
-public struct CameraChannelEntity: AppEntity {
-    public let id: String  // `LatestSnapshot.widgetID`
-    public let name: String
-
-    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Camera"
-    public static let defaultQuery = CameraChannelQuery()
-
-    public var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
-}
-
-public struct CameraChannelQuery: EntityQuery {
-    public init() {}
-
-    /// Leaves none out: without its last camera the choice would be empty, and
-    /// the widget would show cameras that nobody chose.
-    public func entities(for identifiers: [String]) async throws -> [CameraChannelEntity] {
-        let snapshots = SharedContainer.readLatestSnapshots()
-        return identifiers.map { id in
-            CameraChannelEntity(id: id, name: snapshots.first { $0.widgetID == id }?.cameraName ?? "Removed Camera")
-        }
-    }
-
-    public func suggestedEntities() async throws -> [CameraChannelEntity] {
-        SharedContainer.readLatestSnapshots().sortedByName.map { CameraChannelEntity(id: $0.widgetID, name: $0.cameraName) }
-    }
 }
 
 // MARK: - Timeline
@@ -98,10 +70,8 @@ struct CamerasProvider: AppIntentTimelineProvider {
 
     private func entry(for configuration: SelectCamerasIntent) -> CamerasEntry {
         let chosen = SharedContainer.readLatestSnapshots().chosen((configuration.cameras ?? []).map(\.id))
-        let longestSide = chosen.count > 2 ? 700 : 1000  // the system refuses one of about 1.07 million pixels
-        return CamerasEntry(date: .now, cameras: chosen.map { snapshot in
-            let url = snapshot.imageRelativePath.flatMap { SharedContainer.snapshotImagesDirectory?.appending(path: $0) }
-            return .init(snapshot: snapshot, picture: url.flatMap { SharedContainer.picture(at: $0, longestSide: longestSide) })
+        return CamerasEntry(date: .now, cameras: chosen.map {
+            .init(snapshot: $0, picture: $0.picture(longestSide: chosen.count > 2 ? 700 : 1000))
         })
     }
 }

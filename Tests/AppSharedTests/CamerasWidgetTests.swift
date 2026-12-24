@@ -33,6 +33,25 @@ final class ThrowawayContainer: Sendable {
         #expect(all.chosen(all.map(\.widgetID)).map(\.cameraName) == ["Yard", "porch", "Garage", "Attic", "Drive", "Shed"])
     }
 
+    @Test("one chosen: that camera of its hub, or nothing once it is gone. None chosen: the first by name") func oneChosen() {
+        let list = all + [camera("Aa", 0, of: other)]
+        #expect(list.camera("\(hub.uuidString)_ch4")?.cameraName == "Drive")
+        #expect(list.camera("\(hub.uuidString)_ch9") == nil)
+        #expect(list.camera(nil)?.cameraName == "Aa")
+        #expect([].camera(nil) == nil)
+    }
+
+    @Test("a choice from 0.10 names only the hub: always its lowest channel") func oldChoice() {
+        for list in [all, all.reversed()] { #expect(list.camera(hub.uuidString)?.cameraName == "Yard") }
+        #expect(all.camera(other.uuidString) == nil)
+    }
+
+    @Test("Open Camera opens a hub's camera when it knows which, else the hub") func opens() {
+        let entity = CameraEntity(id: hub, displayName: "Drive")
+        #expect(OpenCameraIntent(camera: entity, channel: 4).target == .liveChannel(deviceID: hub, channelID: 4))
+        #expect(OpenCameraIntent(camera: entity).target == .liveCamera(deviceID: hub))
+    }
+
     @Test("cameras with the same name keep their places when a new picture changes the saved order") func sameName() {
         let two = [camera("Cam", 0), camera("Cam", 1), camera("Cam", 0, of: other)]
         #expect(two.sortedByName == Array(two.reversed()).sortedByName)

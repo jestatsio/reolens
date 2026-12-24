@@ -185,7 +185,7 @@ public enum SharedContainer {
 
     /// The picture at `url`, never larger than asked for: an extension has little
     /// memory, and a camera's picture can be 4K. Nil when it can't be read.
-    public static func picture(at url: URL, longestSide: Int) -> CGImage? {
+    static func picture(at url: URL, longestSide: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -403,6 +403,13 @@ public enum SharedContainer {
 extension SharedContainer.LatestSnapshot {
     /// Names one camera, also inside a hub. Widgets on people's Home Screens hold it, so it can't change.
     public var widgetID: String { "\(cameraID.uuidString)_ch\(channel)" }
+
+    /// The system refuses a picture of about 1.07 million pixels, and the widget then
+    /// keeps its old one. With 1,000 on the longest side every shape fits.
+    public func picture(longestSide: Int = 1000) -> CGImage? {
+        guard let imageRelativePath, let folder = SharedContainer.snapshotImagesDirectory else { return nil }
+        return SharedContainer.picture(at: folder.appending(path: imageRelativePath), longestSide: longestSide)
+    }
 }
 
 extension [SharedContainer.LatestSnapshot] {
@@ -412,6 +419,13 @@ extension [SharedContainer.LatestSnapshot] {
             let order = $0.cameraName.localizedStandardCompare($1.cameraName)
             return order == .orderedSame ? $0.widgetID < $1.widgetID : order == .orderedAscending
         }
+    }
+
+    /// The camera with this id, nil when it is gone. Without an id, the first by name.
+    /// Up to 0.10 the id was the hub's, for each of its cameras: then its lowest channel.
+    public func camera(_ id: String?) -> Element? {
+        guard let id else { return sortedByName.first }
+        return first { $0.widgetID == id } ?? filter { $0.cameraID.uuidString == id }.min { $0.channel < $1.channel }
     }
 
     /// The cameras with these ids, in that order, each once and without the ones that

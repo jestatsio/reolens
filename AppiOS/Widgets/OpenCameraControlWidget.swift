@@ -9,8 +9,8 @@ import AppShared
 /// `Sources/AppShared/AppIntents/CameraIntents.swift`.
 ///
 /// The intent only carries the camera entity (which itself only
-/// exposes the UUID + display name); no credentials cross the
-/// intent boundary. AGENTS.md §11, §16.
+/// exposes the UUID + display name) and the channel; no credentials
+/// cross the intent boundary. AGENTS.md §11, §16.
 public struct OpenCameraControlWidget: ControlWidget {
 
     public static let kind = "io.reolens.controlWidget.openCamera"
@@ -41,7 +41,7 @@ public struct OpenCameraControlWidget: ControlWidget {
             id: value.cameraID ?? UUID(),
             displayName: value.cameraName
         )
-        return OpenCameraIntent(camera: entity)
+        return OpenCameraIntent(camera: entity, channel: value.channel)
     }
 }
 
@@ -50,10 +50,12 @@ public struct OpenCameraControlWidget: ControlWidget {
 /// the associated `Value`; there is no `ControlValue` protocol.
 public struct OpenCameraControlValue: Sendable {
     public let cameraID: UUID?
+    public let channel: Int?
     public let cameraName: String
 
-    public init(cameraID: UUID?, cameraName: String) {
+    public init(cameraID: UUID?, channel: Int?, cameraName: String) {
         self.cameraID = cameraID
+        self.channel = channel
         self.cameraName = cameraName
     }
 }
@@ -62,16 +64,15 @@ public struct OpenCameraControlProvider: AppIntentControlValueProvider {
     public init() {}
 
     public func previewValue(configuration: SelectCameraIntent) -> OpenCameraControlValue {
-        OpenCameraControlValue(cameraID: nil, cameraName: "Reolens")
+        OpenCameraControlValue(cameraID: nil, channel: nil, cameraName: "Reolens")
     }
 
     public func currentValue(configuration: SelectCameraIntent) async throws -> OpenCameraControlValue {
-        let snapshots = SharedContainer.readLatestSnapshots()
-        let snap = snapshots.first(where: { $0.cameraID == configuration.camera?.id })
-            ?? snapshots.first
+        let snap = SharedContainer.readLatestSnapshots().camera(configuration.camera?.id)
         return OpenCameraControlValue(
             cameraID: snap?.cameraID,
-            cameraName: snap?.cameraName ?? "Reolens"
+            channel: snap?.channel,
+            cameraName: snap?.cameraName ?? (configuration.camera == nil ? "Reolens" : "No Camera")
         )
     }
 }

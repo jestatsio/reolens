@@ -81,14 +81,25 @@ public struct OpenCameraIntent: AppIntent {
     @Parameter(title: "Camera")
     public var camera: CameraEntity
 
+    /// One camera of a hub, for the control. Not in the summary, so Shortcuts doesn't ask for a number.
+    @Parameter(title: "Channel")
+    public var channel: Int?
+
+    public static var parameterSummary: some ParameterSummary { Summary("Open \(\.$camera)") }
+
     public init() {}
 
-    public init(camera: CameraEntity) {
+    public init(camera: CameraEntity, channel: Int? = nil) {
         self.camera = camera
+        self.channel = channel
+    }
+
+    var target: AppIntentFocus.Target {
+        channel.map { .liveChannel(deviceID: camera.id, channelID: $0) } ?? .liveCamera(deviceID: camera.id)
     }
 
     public func perform() async throws -> some IntentResult {
-        AppIntentFocus.requestFocus(deviceID: camera.id)
+        AppIntentFocus.request(target)
         log.info("OpenCameraIntent requested focus for \(camera.id, privacy: .public)")
         return .result()
     }
@@ -108,7 +119,7 @@ public enum AppIntentFocus {
     /// across an app upgrade.
     public enum Target: Sendable, Codable, Equatable {
         /// Open the live view for the named device. Used by
-        /// `OpenCameraIntent` (Shortcuts/Siri, which is channel-
+        /// `OpenCameraIntent` from Shortcuts/Siri (which is channel-
         /// unaware) and by notification taps on single-camera
         /// devices when the event is recent (< `liveTapThreshold`).
         case liveCamera(deviceID: UUID)
@@ -153,11 +164,6 @@ public enum AppIntentFocus {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: didUpdate, object: nil)
         }
-    }
-
-    /// Convenience wrapper for the common case (live view of a device).
-    public static func requestFocus(deviceID: UUID) {
-        request(.liveCamera(deviceID: deviceID))
     }
 
     /// Drain and return any pending focus request. Idempotent on the
