@@ -411,7 +411,7 @@ jobs:
   # shipped. No binaries are attached — the apps live on the App Store now
   # — this is the tag + release notes for the CHANGELOG. (0.7.0 retired the
   # DMG/appcast assets the old macOS `release` job used to attach here.)
-  # 0.10.0 — universal `reolens-cli` binary (CLI + MCP server), attached
+  # 0.10.0 — `reolens-cli` binary (CLI + MCP server), attached
   # to the GitHub Release. Linker-signed (ad-hoc) only for now: no
   # Developer ID Application cert exists in CI secrets yet, so downloads
   # need a one-time quarantine removal (docs/cli-mcp.md). Notarized
@@ -419,7 +419,7 @@ jobs:
   # signing/entitlement needs — it only makes LAN HTTP requests to the
   # Mac app's Local API with the user's bearer token.
   cli:
-    name: CLI (universal binary)
+    name: CLI (Apple silicon)
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -459,7 +459,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reolens-cli
-          path: dist/reolens-cli-*-macos-universal.tar.gz
+          path: dist/reolens-cli-*-macos-arm64.tar.gz
           if-no-files-found: error
 
   github-release:
@@ -494,7 +494,7 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: Reolens ${{ steps.tag.outputs.version }}
-          files: dist/reolens-cli-*-macos-universal.tar.gz
+          files: dist/reolens-cli-*-macos-arm64.tar.gz
           generate_release_notes: true
           body: |
             Reolens ships on the App Store / TestFlight for iPhone, iPad, and Mac.
