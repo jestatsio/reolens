@@ -390,12 +390,20 @@ public struct RecordingsView: View {
             channel: channel.channel,
             bookmarks: $bookmarks,
             onPlay: { bookmark in
-                guard let file = recording(for: bookmark) else {
-                    bookmarksStatus = "Open this recording's day to play it."
-                    return
+                switch source(for: bookmark) {
+                case .recording(let file):
+                    showingBookmarks = false
+                    play(file)
+                case .offlineCopy:
+                    showingBookmarks = false
+                    nowPlaying = PlayableRecording(
+                        bookmark: bookmark,
+                        cameraName: session.entry.displayName,
+                        url: BookmarkAutoDownloader.localFileURL(for: bookmark)
+                    )
+                case .goneFromCamera: bookmarksStatus = Self.goneFromCamera
+                case .dayNotOpen: bookmarksStatus = "Open this recording's day to play it."
                 }
-                showingBookmarks = false
-                play(file)
             },
             onExport: { save($0, to: $1) },
             transferable: { bookmark in
@@ -430,14 +438,34 @@ public struct RecordingsView: View {
         RecordingsAutoPlay.recording(for: bookmark, in: loader.files)
     }
 
+    private static let goneFromCamera = "This recording is no longer on the camera."
+
+    private func source(for bookmark: RecordingBookmark) -> RecordingsAutoPlay.BookmarkSource {
+        RecordingsAutoPlay.source(
+            for: bookmark,
+            in: loader.files,
+            loadedDay: loader.phase == .ready ? loader.selectedDate : nil,
+            hasOfflineCopy: BookmarkAutoDownloader.hasLocalClip(for: bookmark)
+        )
+    }
+
     /// Cuts the clip to the bookmark, then hands it to Photos or a save panel.
     private func save(_ bookmark: RecordingBookmark, to destination: ClipExportDestination) {
         // Two saves would write the same cut copy.
         guard saveTask == nil else { return }
-        guard let file = recording(for: bookmark), let fileStart = file.startDate else {
+        let file: SearchFile?
+        switch source(for: bookmark) {
+        case .recording(let found): file = found
+        case .offlineCopy: file = nil
+        case .goneFromCamera:
+            bookmarksStatus = Self.goneFromCamera
+            return
+        case .dayNotOpen:
             bookmarksStatus = "Open this recording's day in Recordings to export."
             return
         }
+        // A bookmark covers its whole recording, so without the file they start together.
+        let fileStart = file?.startDate ?? bookmark.startDate
         bookmarksStatus = "Preparing clip…"
         saveTask = Task {
             defer {
@@ -446,9 +474,11 @@ public struct RecordingsView: View {
                 ClipExportCoordinator.pruneStaging(olderThan: 30)
             }
             do {
-                let source = BookmarkAutoDownloader.hasLocalClip(for: bookmark)
-                    ? BookmarkAutoDownloader.localFileURL(for: bookmark)
-                    : try await PlayableRecordingTransferable.fullDownload(from: downloadURL(for: file))
+                let source = if let file, !BookmarkAutoDownloader.hasLocalClip(for: bookmark) {
+                    try await PlayableRecordingTransferable.fullDownload(from: downloadURL(for: file))
+                } else {
+                    BookmarkAutoDownloader.localFileURL(for: bookmark)
+                }
                 let from = max(0, bookmark.startDate.timeIntervalSince(fileStart))
                 let to = max(from, bookmark.endDate.timeIntervalSince(fileStart))
                 let clip = try await ClipExportCoordinator.stage(ClipExportRequest(

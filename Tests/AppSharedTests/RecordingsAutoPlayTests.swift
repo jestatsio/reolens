@@ -61,6 +61,22 @@ struct RecordingsAutoPlayTests {
         #expect(RecordingsAutoPlay.recording(for: bookmark(nil), in: clips)?.name == "neighbor")
     }
 
+    @Test("a bookmark plays from the list, then from its offline copy, and says which of the two is missing")
+    func bookmarkedClipSource() throws {
+        let saved = try Self.clip("saved", start: 0)
+        let bookmark = try #require(RecordingBookmark(file: saved, cameraID: UUID(), channel: 0, detections: []))
+        let others = [try Self.clip("neighbor", start: 60)]
+        func source(_ files: [SearchFile], day: Date?, offline: Bool) -> RecordingsAutoPlay.BookmarkSource {
+            RecordingsAutoPlay.source(for: bookmark, in: files, loadedDay: day, hasOfflineCopy: offline)
+        }
+        #expect(source([saved], day: Self.noon, offline: true) == .recording(saved))
+        #expect(source(others, day: Self.noon, offline: true) == .offlineCopy)
+        #expect(source(others, day: Self.noon, offline: false) == .goneFromCamera)
+        #expect(source(others, day: Self.noon.addingTimeInterval(86_400), offline: false) == .dayNotOpen)
+        #expect(source([], day: nil, offline: false) == .dayNotOpen)
+        #expect(source([], day: nil, offline: true) == .offlineCopy)
+    }
+
     @Test("a request for the current time asks for the day, an older one is an alert")
     func requestKind() {
         let old = Self.noon.addingTimeInterval(-EventNotifier.liveTapThreshold)

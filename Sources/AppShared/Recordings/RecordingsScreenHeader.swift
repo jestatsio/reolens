@@ -89,6 +89,26 @@ public enum RecordingsAutoPlay {
         return files.first { $0.name == name }
     }
 
+    enum BookmarkSource: Equatable {
+        case recording(SearchFile)
+        case offlineCopy
+        case goneFromCamera
+        case dayNotOpen
+    }
+
+    /// Where a bookmark's clip comes from. `loadedDay` is nil until a load has succeeded.
+    static func source(
+        for bookmark: RecordingBookmark,
+        in files: [SearchFile],
+        loadedDay: Date?,
+        hasOfflineCopy: Bool
+    ) -> BookmarkSource {
+        if let file = recording(for: bookmark, in: files) { return .recording(file) }
+        if hasOfflineCopy { return .offlineCopy }
+        guard let loadedDay, Calendar.current.isDate(bookmark.startDate, inSameDayAs: loadedDay) else { return .dayNotOpen }
+        return .goneFromCamera
+    }
+
     /// The alert behind a request to open Recordings. Nil for "Show Today's
     /// Events", which asks for the day by sending the current time. A real alert
     /// this fresh opens live video. Ask when the request arrives, not later.

@@ -120,6 +120,23 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         self.initialTrim = initialTrim
     }
 
+    /// A bookmark's clip, on this device or on the camera. Only the main stream is ever bookmarked.
+    init(bookmark: RecordingBookmark, cameraName: String, url: URL, fileName: String? = nil) {
+        self.init(
+            id: "bm:\(bookmark.id.uuidString)",
+            displayName: fileName ?? bookmark.sourceFileName ?? "Bookmark",
+            cameraID: bookmark.cameraID,
+            cameraName: cameraName,
+            channel: bookmark.channel,
+            startDate: bookmark.startDate,
+            endDate: bookmark.endDate,
+            detections: bookmark.aiTagsAtMark.compactMap(DetectionType.init(rawValue:)),
+            highQuality: .init(url: url, file: nil),
+            lowQuality: nil,
+            initialQuality: .high
+        )
+    }
+
     // MARK: - Convenience
 
     /// The variant for `quality`, or nil if this recording doesn't
