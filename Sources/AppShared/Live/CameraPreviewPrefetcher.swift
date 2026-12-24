@@ -133,8 +133,9 @@ public final class CameraPreviewPrefetcher {
 
     private func collectWork(store: CameraStore) -> [WorkItem] {
         var items: [WorkItem] = []
-        for session in store.sessions.values {
-            guard session.status == .connected else { continue }
+        // Not all sessions: one of a camera removed on another device stays connected.
+        for camera in store.cameras {
+            guard let session = store.sessions[camera.id], session.status == .connected else { continue }
             for channel in session.liveChannels {
                 // Battery-camera carve-out: see header comment. Wake
                 // path is reserved for explicit user interaction.

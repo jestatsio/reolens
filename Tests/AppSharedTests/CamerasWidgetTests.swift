@@ -134,11 +134,12 @@ final class ThrowawayContainer: Sendable {
         #expect(!SharedContainer.forgetCameras(in: folder))
     }
 
-    @Test("a camera removed elsewhere goes after 7 days, not after 6, and one in the list stays") func removedElsewhere() throws {
+    @Test("a camera removed elsewhere goes once it was missing for 7 days, and one in the list stays") func removedElsewhere() throws {
         try save("Porch", 0, of: hub)
         try save("Yard", 0, of: other)
         try motion("Porch", of: hub)
         try motion("Yard", of: other)
+        #expect(!forget(except: other, inDays: 0))
         #expect(!forget(except: other, inDays: 6.9))
         #expect(names == ["Porch", "Yard"])
         #expect(events == ["Yard", "Porch"])
@@ -150,14 +151,28 @@ final class ThrowawayContainer: Sendable {
         #expect(!forget(except: other, inDays: 365))
     }
 
-    @Test("a picture goes by its own age, and so does each alert") func ages() throws {
+    @Test("a camera that is missing for a moment keeps an old picture and old alerts") func missingForAMoment() throws {
         try save("Porch", 0, of: hub)
         try motion("Old", of: hub, at: .now - 8 * 24 * 60 * 60)
-        try motion("New", of: hub)
-        #expect(forget(inDays: 0))
+        #expect(!forget(inDays: 8))
+        #expect(!forget(except: hub, inDays: 8))
+        // The 7 days start over.
+        #expect(!forget(inDays: 16))
+        #expect(!forget(inDays: 22.9))
         #expect(names == ["Porch"])
-        #expect(events == ["New"])
-        #expect(try pictures == ["\(hub.uuidString)_ch0.jpg"])
+        #expect(events == ["Old"])
+
+        #expect(forget(inDays: 23.1))
+        #expect(names.isEmpty && events.isEmpty)
+        #expect(try pictures.isEmpty)
+    }
+
+    @Test("a clock that was ahead doesn't delete anything, or keep it for long") func wrongClock() throws {
+        try save("Porch", 0, of: hub)
+        #expect(!forget(inDays: 1000))
+        #expect(!forget(inDays: 0))
+        #expect(!forget(inDays: 6.9))
+        #expect(forget(inDays: 7.1))
     }
 
     @Test("a picture without an entry goes, too, and an empty container is no problem") func leftovers() throws {
@@ -189,14 +204,14 @@ final class ThrowawayContainer: Sendable {
     @Test("pictures saved at the same moment, also while others are forgotten, all stay") func together() throws {
         DispatchQueue.concurrentPerform(iterations: 200) { [folder, other] i in
             if i % 4 == 0 {
-                SharedContainer.forgetCameras(except: [other], now: .distantFuture, in: folder)
+                for now in [Date.now, .distantFuture] { SharedContainer.forgetCameras(except: [other], now: now, in: folder) }
             } else {
                 // Every other picture is of a new camera, so there is always something to forget.
                 _ = try? SharedContainer.saveSnapshot(
                     Data(), cameraID: i % 2 == 0 ? UUID() : other, channel: i, cameraName: "\(i)", in: folder)
             }
         }
-        SharedContainer.forgetCameras(except: [other], now: .distantFuture, in: folder)
+        for now in [Date.now, .distantFuture] { SharedContainer.forgetCameras(except: [other], now: now, in: folder) }
         let odd = (0..<200).filter { $0 % 2 == 1 }
         #expect(Set(names) == Set(odd.map { "\($0)" }))
         #expect(try Set(pictures) == Set(odd.map { "\(other.uuidString)_ch\($0).jpg" }))

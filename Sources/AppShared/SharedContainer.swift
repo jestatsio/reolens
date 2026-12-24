@@ -144,8 +144,8 @@ public enum SharedContainer {
         _ jpegData: Data, cameraID: UUID, channel: Int, cameraName: String, in container: URL? = containerURL
     ) throws -> Bool {
         guard let container else { return false }
-        return try removed.withLock { removed in
-            guard !removed.contains(cameraID) else { return false }
+        return try files.withLock { _ in
+            guard !wasRemoved(cameraID) else { return false }
             let list = container.appending(path: snapshotsName)
             var snapshots = try saved(LatestSnapshot.self, at: list)
             let old = snapshots.firstIndex { $0.cameraID == cameraID && $0.channel == channel }.map { snapshots.remove(at: $0) }
@@ -165,7 +165,7 @@ public enum SharedContainer {
         _ date: Date, cameraID: UUID, channel: Int, in container: URL? = containerURL
     ) throws {
         guard let list = container?.appending(path: snapshotsName) else { return }
-        try removed.withLock { _ in
+        try files.withLock { _ in
             var snapshots = try saved(LatestSnapshot.self, at: list)
             guard let i = snapshots.firstIndex(where: { $0.cameraID == cameraID && $0.channel == channel }) else { return }
             let old = snapshots[i]
@@ -196,16 +196,20 @@ public enum SharedContainer {
 
     // MARK: - Removed cameras
 
+    /// Held from reading a file until it is written back, so two parts of the app
+    /// can't undo each other's change. Widgets only read, and every write replaces
+    /// the whole file, so they need no lock.
+    private static let files = Mutex<Void>(())
+
     /// The cameras the person removed on this device and that aren't back in the list.
     /// A picture or an alert of one can still be on its way. Only in memory, because
-    /// none arrives after a restart.
-    ///
-    /// Its lock is held from reading a list until it is written back, so two parts of
-    /// the app can't undo each other's change. Widgets only read, and every write
-    /// replaces the whole file, so they need no lock.
+    /// none arrives after a restart. Has its own lock, so the main thread never waits
+    /// for a file.
     private static let removed = Mutex<Set<UUID>>([])
 
-    /// From now on nothing is saved for this camera. `forgetCameras` deletes the rest.
+    private static func wasRemoved(_ id: UUID) -> Bool { removed.withLock { $0.contains(id) } }
+
+    /// From now on nothing new is saved for this camera. `forgetCameras` deletes the rest.
     static func cameraWasRemoved(_ id: UUID) {
         removed.withLock { _ = $0.insert(id) }
     }
@@ -215,46 +219,66 @@ public enum SharedContainer {
         removed.withLock { $0.subtract(ids) }
     }
 
+    /// A camera that the widgets have something of, but that isn't in the list.
+    private struct MissingCamera: Codable {
+        let cameraID: UUID
+        let since: Date
+    }
+    private static let missingName = "MissingCameras.plist"
+
     /// Deletes what the widgets have of cameras removed here, at once. Of others that
-    /// aren't `listed`, deletes only what is older than 7 days: a list can be old or
-    /// another one, so a missing camera may still be in use, but then it gets new
-    /// pictures. True when something went.
+    /// aren't `listed`, only once they have been missing for 7 days: a list can be old
+    /// or another one, so such a camera may still be in use. True when something went.
     @discardableResult
     static func forgetCameras(
         except listed: Set<UUID>? = nil, now: Date = .now, in container: URL? = containerURL
     ) -> Bool {
         guard let container else { return false }
-        return removed.withLock { removed in
-            func isOver(_ id: UUID, _ date: Date) -> Bool {
-                if removed.contains(id) { return true }
-                guard let listed else { return false }
-                return !listed.contains(id) && now.timeIntervalSince(date) > 7 * 24 * 60 * 60
-            }
+        return files.withLock { _ in
+            let removedHere = removed.withLock { $0 }
+            let gone = listed.map { missingTooLong(except: $0, now: now, in: container) } ?? []
+            func goes(_ id: UUID) -> Bool { removedHere.contains(id) || gone.contains(id) }
             var changed = false
             /// What stays, or nil when that can't be told or saved.
-            func clean<Entry: Codable>(_ name: String, _ goes: (Entry) -> Bool) -> [Entry]? {
+            func clean<Entry: Codable>(_ name: String, _ camera: (Entry) -> UUID) -> [Entry]? {
                 let url = container.appending(path: name)
                 guard let entries = try? saved(Entry.self, at: url) else { return nil }
-                let rest = entries.filter { !goes($0) }
+                let rest = entries.filter { !goes(camera($0)) }
                 guard rest.count < entries.count else { return entries }
                 guard (try? write(rest, to: url)) != nil else { return nil }
                 changed = true
                 return rest
             }
-            _ = clean(eventsName) { (event: RecentMotionEvent) in isOver(event.cameraID, event.timestamp) }
-            guard let snapshots = clean(snapshotsName, { (entry: LatestSnapshot) in isOver(entry.cameraID, entry.lastUpdated) })
-            else { return changed }
+            _ = clean(eventsName) { (event: RecentMotionEvent) in event.cameraID }
+            guard let snapshots = clean(snapshotsName, { (entry: LatestSnapshot) in entry.cameraID }) else { return changed }
 
-            // A picture without an entry is never shown, so its age doesn't matter.
+            // A picture without an entry is never shown, so it needn't wait.
             let folder = container.appending(path: "snapshots")
             for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
-                guard let id = UUID(uuidString: String(name.prefix(36))), isOver(id, .distantPast),
+                guard let id = UUID(uuidString: String(name.prefix(36))), goes(id) || listed?.contains(id) == false,
                       !snapshots.contains(where: { $0.imageRelativePath == name }),
                       (try? FileManager.default.removeItem(at: folder.appending(path: name))) != nil else { continue }
                 changed = true
             }
             return changed
         }
+    }
+
+    /// The cameras that have been missing for more than 7 days. Notes since when each
+    /// one is, and that starts over when it was back in the list in between. The age of
+    /// its picture says nothing: a battery camera's can be weeks old.
+    private static func missingTooLong(except listed: Set<UUID>, now: Date, in container: URL) -> Set<UUID> {
+        let url = container.appending(path: missingName)
+        guard let old = try? saved(MissingCamera.self, at: url),
+              let snapshots = try? saved(LatestSnapshot.self, at: container.appending(path: snapshotsName)),
+              let events = try? saved(RecentMotionEvent.self, at: container.appending(path: eventsName)) else { return [] }
+        let known = Set(snapshots.map(\.cameraID) + events.map(\.cameraID)).subtracting(listed)
+        let missing = known.map { id in
+            // Never in the future, in case the clock was wrong.
+            MissingCamera(cameraID: id, since: min(old.first { $0.cameraID == id }?.since ?? now, now))
+        }
+        if !(missing.isEmpty && old.isEmpty) { try? write(missing, to: url) }
+        return Set(missing.filter { now.timeIntervalSince($0.since) > 7 * 24 * 60 * 60 }.map(\.cameraID))
     }
 
     // MARK: - Recent motion events
@@ -266,8 +290,8 @@ public enum SharedContainer {
         _ event: RecentMotionEvent, cap: Int = 50, in container: URL? = containerURL
     ) throws {
         guard let container else { return }
-        try removed.withLock { removed in
-            guard !removed.contains(event.cameraID) else { return }
+        try files.withLock { _ in
+            guard !wasRemoved(event.cameraID) else { return }
             let list = container.appending(path: eventsName)
             let events = try [event] + saved(RecentMotionEvent.self, at: list)
             try ensureContainerLayout(in: container)

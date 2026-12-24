@@ -16,7 +16,7 @@ public struct CamerasWidget: Widget {
 
     public var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: Self.kind, intent: SelectCamerasIntent.self, provider: CamerasProvider()) { entry in
-            CamerasView(cameras: entry.cameras)
+            CamerasView(cameras: entry.cameras, choiceIsGone: entry.choiceIsGone)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Cameras")
@@ -48,6 +48,8 @@ struct CamerasEntry: TimelineEntry {
 
     let date: Date
     let cameras: [Camera]
+    /// Cameras were chosen, and none of them is left.
+    var choiceIsGone = false
 }
 
 struct CamerasProvider: AppIntentTimelineProvider {
@@ -69,10 +71,11 @@ struct CamerasProvider: AppIntentTimelineProvider {
     }
 
     private func entry(for configuration: SelectCamerasIntent) -> CamerasEntry {
-        let chosen = SharedContainer.readLatestSnapshots().chosen((configuration.cameras ?? []).map(\.id))
+        let choice = (configuration.cameras ?? []).map(\.id)
+        let chosen = SharedContainer.readLatestSnapshots().chosen(choice)
         return CamerasEntry(date: .now, cameras: chosen.map {
             .init(snapshot: $0, picture: $0.picture(longestSide: chosen.count > 2 ? 700 : 1000))
-        })
+        }, choiceIsGone: chosen.isEmpty && !choice.isEmpty)
     }
 }
 
@@ -80,10 +83,13 @@ struct CamerasProvider: AppIntentTimelineProvider {
 
 struct CamerasView: View {
     let cameras: [CamerasEntry.Camera]
+    let choiceIsGone: Bool
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if cameras.isEmpty {
+        if choiceIsGone {
+            ContentUnavailableView("Cameras Not Found", systemImage: "video.slash", description: Text("Edit the widget and choose other cameras."))
+        } else if cameras.isEmpty {
             ContentUnavailableView("No Pictures Yet", systemImage: "video", description: Text("Open Reolens and look at a camera."))
         } else {
             let columns = cameras.map(\.snapshot).widgetColumns(isTall: family == .systemExtraLargePortrait)
