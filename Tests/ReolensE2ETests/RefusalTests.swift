@@ -558,6 +558,25 @@ extension EndToEndTests {
             await session.disconnect()
         }
 
+        @Test("the address for a clip's picture never costs a login, and there is none without the web API")
+        func clipPictureAddress() async throws {
+            let day = #"{"year":2026,"mon":12,"day":24,"hour":8,"min":0,"sec":0}"#
+            let clip = try JSONDecoder().decode(SearchFile.self, from: Data(#"{"name":"a.mp4","StartTime":\#(day),"EndTime":\#(day)}"#.utf8))
+            let login = Token(name: "open", issuedAt: Date(), leaseTime: 3600)
+
+            let session = makeSession()
+            #expect(await session.clipPictureURL(of: clip) == nil)
+            await session.client.setToken(login)
+            #expect(await session.clipPictureURL(of: clip) == session.streamURLs.recordingDownload(source: "a.mp4", token: "open"))
+
+            let overBaichuan = makeSession(transport: .baichuan)
+            await overBaichuan.connect()
+            await overBaichuan.client.setToken(login)
+            #expect(await overBaichuan.clipPictureURL(of: clip) == nil)
+            await expectRequests([])
+            await overBaichuan.disconnect()
+        }
+
         // MARK: - A refused password, over Baichuan
 
         @Test("Baichuan: a refused password ends the connect, with no login over the web API, and comes back")
