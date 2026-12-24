@@ -138,6 +138,7 @@ public final class CameraSession {
     public private(set) var baichuanClient: BaichuanClient?
     /// What the camera or hub says it can do, once a camera screen has asked.
     private var ability: Ability?
+    private let ptzSender = PTZSender()
 
     public init(
         entry: CameraEntry,
@@ -796,21 +797,14 @@ public final class CameraSession {
     }
 
     public func ptz(channel: Int, op: PtzOp, speed: Int = 32, presetID: Int? = nil) async {
-        // A lost stop would leave the camera turning.
-        for _ in 1...(op == .stop ? 3 : 1) {
-            do {
-                if usingBaichuanControl {
-                    // CGI is off — drive PTZ over the Baichuan control plane. Presets
-                    // aren't wired over Baichuan yet; directional / zoom / focus / stop
-                    // all work. GitHub #76.
-                    try await baichuanClient?.ptzControl(channel: UInt8(clamping: channel), op: op)
-                } else {
-                    try await client.sendIgnoringValue(Commands.ptzCtrl(channel: channel, op: op, speed: speed, id: presetID))
-                }
-                return
-            } catch {
-                // Surface to UI later via an alert pipeline.
-                log.warning("PTZ failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+        await ptzSender.send(op, to: channel) { [self] in
+            if usingBaichuanControl {
+                // CGI is off — drive PTZ over the Baichuan control plane. Presets
+                // aren't wired over Baichuan yet; directional / zoom / focus / stop
+                // all work. GitHub #76.
+                try await baichuanClient?.ptzControl(channel: UInt8(clamping: channel), op: op)
+            } else {
+                try await client.sendIgnoringValue(Commands.ptzCtrl(channel: channel, op: op, speed: speed, id: presetID))
             }
         }
     }

@@ -160,7 +160,7 @@ struct ChannelDetailView: View {
                         .simultaneousGesture(TapGesture().onEnded { fade.tap() }, isEnabled: isOver && showsControls)
                         // For Voice Control and a keyboard, which can't tap the video.
                         .accessibilityActions {
-                            if isOver, showsControls { Button("Show Controls") { fade.show() } }
+                            if isOver, showsControls, !fade.isShown, !keepsControls { Button("Show Controls") { fade.show() } }
                         }
                         .overlay(alignment: .bottom) {
                             if isOver, showsControls, fade.isShown || keepsControls {

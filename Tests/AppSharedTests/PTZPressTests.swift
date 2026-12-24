@@ -61,6 +61,48 @@ struct PTZPressTests {
     }
 }
 
+@Suite("A lost stop is sent again")
+@MainActor
+struct PTZSenderTests {
+    @MainActor
+    private final class Camera {
+        var tries = 0
+        var whilePaused: @MainActor () async -> Void = {}
+    }
+
+    private let camera = Camera()
+    private let sender: PTZSender
+
+    init() {
+        sender = PTZSender(sleep: { [camera] _ in await camera.whilePaused() })
+    }
+
+    private func tries(_ op: PtzOp, _ error: any Error, worksOnTry last: Int = .max) async -> Int {
+        camera.tries = 0
+        await sender.send(op, to: 0) { [camera] in
+            camera.tries += 1
+            if camera.tries < last { throw error }
+        }
+        return camera.tries
+    }
+
+    @Test("up to three times, but a move only once, and not after a failed login")
+    func again() async {
+        #expect(await tries(.stop, URLError(.timedOut)) == 3)
+        #expect(await tries(.stop, URLError(.timedOut), worksOnTry: 2) == 2)
+        #expect(await tries(.left, URLError(.timedOut)) == 1)
+        #expect(await tries(.stop, ReolinkClientError.loginFailed(nil)) == 1)
+    }
+
+    @Test("not once the same camera moves again")
+    func newPress() async {
+        camera.whilePaused = { [sender] in await sender.send(.left, to: 1) {} }
+        #expect(await tries(.stop, URLError(.timedOut)) == 3)
+        camera.whilePaused = { [sender] in await sender.send(.left, to: 0) {} }
+        #expect(await tries(.stop, URLError(.timedOut)) == 1)
+    }
+}
+
 @Suite("Which controls a camera has")
 struct CameraMovesTests {
     @Test("only what the camera says it has, and all of it if it doesn't say")
