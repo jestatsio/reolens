@@ -9,8 +9,7 @@ import AppKit
 /// SwiftUI view that renders the cached preview snapshot for a camera
 /// channel, refreshing it on appear if the file is missing or stale.
 ///
-/// Used by both the macOS `LiveCameraTile` and the iOS `LiveTileView`
-/// when they're in "preview mode" — i.e. the user has not opted into
+/// Used by `LiveTile` when it's in "preview mode" — i.e. the user has not opted into
 /// live-streaming the grid (0.4.0 default). Reads bytes synchronously
 /// from `CameraPreviewService` so SwiftUI gets an immediate first frame
 /// when a cached file exists; if it's missing or older than

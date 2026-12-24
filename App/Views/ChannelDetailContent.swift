@@ -112,7 +112,7 @@ struct ChannelDetailContent: View {
         return VStack(spacing: 0) {
             ZStack {
                 Color.black
-                LiveCameraTile(session: session, channel: channel, stream: .main)
+                LiveTile(session: session, channel: channel, stream: .main)
                     .aspectRatio(isDual ? 32.0 / 9.0 : 16.0 / 9.0, contentMode: .fit)
                     // Force SwiftUI to rebuild the tile when the user
                     // switches channels. Without an explicit identity,
@@ -131,9 +131,9 @@ struct ChannelDetailContent: View {
 
     private var controlBar: some View {
         HStack(spacing: 16) {
-            PTZControlBar(session: session, channel: channel.channel)
+            PTZControls(session: session, channel: channel.channel)
             Spacer()
-            TalkbackButton(session: session, channelID: UInt8(channel.channel))
+            TalkButton(session: session, channel: channel.channel)
             Spacer()
             rotationControls
             fullscreenToggle

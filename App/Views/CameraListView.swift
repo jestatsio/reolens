@@ -310,7 +310,7 @@ struct ChannelSidebarRow: View {
         // start of a drag, leaving some channels unselectable on
         // routine taps. Drag-to-reorder still works from the grid
         // tiles themselves (`ChannelDragPayload` is emitted by
-        // `LiveCameraTile`); the sidebar shortcut is a niche
+        // `LiveTile`); the sidebar shortcut is a niche
         // power-user affordance not worth breaking selection over.
     }
 }

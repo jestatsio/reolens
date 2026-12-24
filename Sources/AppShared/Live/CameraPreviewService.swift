@@ -268,8 +268,8 @@ public actor CameraPreviewService {
 
 /// UserDefaults key controlling whether the camera grid uses live RTSP
 /// previews (current 0.3.0 behavior, opt-in in 0.4.0) or static cached
-/// snapshots (new 0.4.0 default). Read by `LiveCameraTile` and
-/// `LiveTileView` at render time so flipping the Settings toggle takes
+/// snapshots (new 0.4.0 default). Read by the grids that show
+/// `LiveTile` at render time so flipping the Settings toggle takes
 /// effect on the next layout pass.
 public enum GridPreviewSetting {
     public static let liveGridDefaultsKey = "com.reolens.liveGridPreviews"
