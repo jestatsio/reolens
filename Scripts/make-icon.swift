@@ -9,8 +9,8 @@
 // Output: Resources/icon-master.png
 //
 // Design: dark teal-to-indigo squircle backdrop with a centered "lens / eye"
-// glyph (camera-aperture ring + cyan iris + dark pupil + specular highlight)
-// and a small recording-indicator dot. Flat, modern, scales cleanly to 16 px.
+// glyph (camera-aperture ring + cyan iris + dark pupil + specular highlight).
+// Flat, modern, scales cleanly to 16 px.
 
 import CoreGraphics
 import Foundation
@@ -23,6 +23,12 @@ import UniformTypeIdentifiers
 //     swift Scripts/make-icon.swift <width> <height> <back|lens|flat> <output.png>
 
 let args = CommandLine.arguments
+guard args.count == 1 || (args.count == 5 && ["back", "lens", "flat"].contains(args[3])
+    && (Int(args[1]) ?? 0) > 0 && (Int(args[2]) ?? 0) > 0)
+else {
+    FileHandle.standardError.write(Data("usage: make-icon.swift [<width> <height> <back|lens|flat> <output.png>]\n".utf8))
+    exit(1)
+}
 let piece = args.count == 5 ? args[3] : "master"
 let WIDTH = args.count == 5 ? CGFloat(Double(args[1])!) : 1024
 let HEIGHT = args.count == 5 ? CGFloat(Double(args[2])!) : 1024
@@ -68,7 +74,7 @@ func makeContext() -> CGContext {
 
 let ctx = makeContext()
 
-// Transparent backdrop — the squircle handles its own shape.
+// Transparent, or black under the opaque pieces, which the gradient covers.
 ctx.setFillColor(color(0, 0, 0, 0))
 ctx.fill(CGRect(x: 0, y: 0, width: WIDTH, height: HEIGHT))
 
