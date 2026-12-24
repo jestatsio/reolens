@@ -179,7 +179,7 @@ public actor RTSPClient {
                 "Transport": "RTP/AVP/TCP;unicast;interleaved=\(interleavedChannels.rtp)-\(interleavedChannels.rtcp)"
             ]
         )
-        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .public)")
+        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .private)")
         guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode) }
         if let sess = resp.header("Session") {
             // `Session: 12345678;timeout=30` — parse both halves.
@@ -191,7 +191,7 @@ public actor RTSPClient {
                     self.sessionTimeoutSeconds = t
                 }
             }
-            log.debug("Session=\(self.session ?? "?", privacy: .public) timeout=\(self.sessionTimeoutSeconds)s")
+            log.debug("Session=\(self.session ?? "?", privacy: .private) timeout=\(self.sessionTimeoutSeconds)s")
         }
     }
 
@@ -443,12 +443,12 @@ public actor RTSPClient {
         if firstAttempt.statusCode == 401, let www = firstAttempt.header("WWW-Authenticate"),
            let challenge = DigestChallenge(headerValue: www) {
             // Cache (or refresh) the challenge for future requests.
-            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .public) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
+            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
             self.authChallenge = challenge
             cseq += 1
             let auth = currentAuthorization(for: method, uri: uri)
             let retry = try await rawSend(method: method, uri: uri, cseq: cseq, authorization: auth, extraHeaders: extraHeaders)
-            log.info("RTSP \(method, privacy: .public) Digest retry status=\(retry.statusCode, privacy: .public) \(retry.reason, privacy: .public)")
+            log.info("RTSP \(method, privacy: .public) Digest retry status=\(retry.statusCode, privacy: .public) \(retry.reason, privacy: .private)")
             if retry.statusCode == 401 { throw RTSPError.authenticationFailed }
             return retry
         }
