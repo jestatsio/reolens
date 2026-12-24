@@ -9,8 +9,8 @@ import SwiftUI
 /// gateway to opt in. When the user flips the toggle on, every
 /// existing camera password is migrated to the iCloud-synced side of
 /// Keychain (and the local-only copy is removed by
-/// `Keychain.migrate(...)`). Flipping it off only changes where *new*
-/// writes go; existing iCloud-synced entries are left alone because
+/// `Keychain.migrate(...)`). Flipping it off saves a copy on this
+/// device; existing iCloud-synced entries are left alone because
 /// deleting them would harm the user's other devices.
 public struct ICloudKeychainSyncSection: View {
     @Environment(CameraStore.self) private var store
@@ -65,8 +65,10 @@ public struct ICloudKeychainSyncSection: View {
             if feedback.migrated == 0 && feedback.skipped == 0 {
                 return "No cameras to migrate yet."
             }
-            let where_ = feedback.toSync ? "to iCloud Keychain" : "to device-only Keychain"
-            return "Moved \(feedback.migrated) password\(feedback.migrated == 1 ? "" : "s") \(where_)."
+            let passwords = "\(feedback.migrated) password\(feedback.migrated == 1 ? "" : "s")"
+            return feedback.toSync
+                ? "Moved \(passwords) to iCloud Keychain."
+                : "Kept a copy of \(passwords) on this device."
         }()
         HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(.tint)

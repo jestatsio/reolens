@@ -1,0 +1,65 @@
+import Foundation
+import Security
+import os
+
+/// One camera password on one side: this device only, or iCloud Keychain.
+package protocol KeychainItems {
+    func read(account: String, synced: Bool) -> String?
+    /// Updates the item if it exists, otherwise adds it. Never deletes first.
+    func write(_ password: String, account: String, synced: Bool) -> Bool
+    func delete(account: String, synced: Bool)
+}
+
+/// The system Keychain. Every `SecItem` call for camera passwords lives here.
+package struct SystemKeychainItems: KeychainItems {
+    package init() {}
+
+    package func read(account: String, synced: Bool) -> String? {
+        var query = query(account: account, synced: synced)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    package func write(_ password: String, account: String, synced: Bool) -> Bool {
+        let item = query(account: account, synced: synced)
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(password.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked
+        ]
+        var status = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            let addQuery = item.merging(attributes) { _, new in new }
+            status = SecItemAdd(addQuery as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else {
+            Self.log.error("Keychain write failed status=\(status, privacy: .public) sync=\(synced, privacy: .public)")
+            return false
+        }
+        // Some failures (an access-group mismatch under a new signing
+        // identity) report success and store nothing retrievable.
+        guard read(account: account, synced: synced) == password else {
+            Self.log.error("Keychain write reported success but read-back failed sync=\(synced, privacy: .public)")
+            return false
+        }
+        return true
+    }
+
+    package func delete(account: String, synced: Bool) {
+        SecItemDelete(query(account: account, synced: synced) as CFDictionary)
+    }
+
+    private func query(account: String, synced: Bool) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.reolens.cameraPassword",
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: synced
+        ]
+    }
+
+    private static let log = Logger(subsystem: "com.reolens.Reolens", category: "Keychain")
+}

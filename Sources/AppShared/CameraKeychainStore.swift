@@ -25,9 +25,8 @@ public final class CameraKeychainStore {
 
     /// Latest password-save failure, exposed for the UI's alert
     /// presentation. Set by `set(password:for:)` when the Keychain
-    /// reports the write succeeded but the read-back finds nothing
-    /// (typically a missing iCloud-Keychain entitlement on a dev
-    /// build), or when both add + update outright fail.
+    /// refuses the write or the read-back fails (typically a missing
+    /// iCloud-Keychain entitlement on a dev build).
     public var passwordSaveError: PasswordSaveError?
 
     public init() {}
@@ -71,8 +70,7 @@ public final class CameraKeychainStore {
     // MARK: - Deletes
 
     /// Remove a camera's password. Called from `CameraListStore.remove`
-    /// when the user deletes a camera, and from the iCloud Keychain
-    /// migration helper.
+    /// when the user deletes a camera. Removes the iCloud copy too.
     public func deletePassword(for id: UUID) {
         Keychain.deletePassword(for: id)
     }
@@ -88,9 +86,8 @@ public final class CameraKeychainStore {
     }
 
     /// Re-save each known password on the requested sync side. Used
-    /// when the user toggles iCloud Keychain Sync — the previous
-    /// items on the other side are removed, so this device's
-    /// Keychain ends up with one canonical copy per camera.
+    /// when the user toggles iCloud Keychain Sync. Turning it on
+    /// removes the local copy; turning it off keeps the iCloud copy.
     @discardableResult
     public func migrate(accounts: [UUID], toSync syncOn: Bool) -> MigrationResult {
         let kcResult = Keychain.migrate(accounts: accounts, toSync: syncOn)
