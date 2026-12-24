@@ -11,9 +11,9 @@ public struct ScopedRecording: Identifiable, Sendable, Hashable {
     public let cameraKey: CameraFilterBar.CameraChannelKey
 
     /// Composite ID — `SearchFile.name` is only unique within a single
-    /// channel. Different channels can share the same filename for the
-    /// same minute of recording, so we need to namespace it.
-    public var id: String { "\(cameraKey.channel):\(file.id)" }
+    /// channel of a single hub. Different channels, and the same channel on
+    /// two hubs, can share the same filename for the same minute.
+    public var id: String { "\(cameraKey.deviceID.uuidString):\(cameraKey.channel):\(file.id)" }
 
     public init(file: SearchFile, cameraKey: CameraFilterBar.CameraChannelKey) {
         self.file = file

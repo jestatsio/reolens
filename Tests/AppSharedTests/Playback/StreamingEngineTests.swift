@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import AppShared
 
@@ -102,5 +103,93 @@ struct StreamingEngineHeaderTests {
     func malformed() {
         #expect(StreamingEngine.parseContentRangeTotal(header: "bytes 0-1023") == nil)
         #expect(StreamingEngine.parseContentRangeTotal(header: "completely wrong") == nil)
+    }
+}
+
+@MainActor
+@Suite("Saving a clip that isn't on this device yet")
+struct FullDownloadTests {
+    /// A missing local file goes through the same download code as a camera, with no network.
+    @Test("a failed download ends with an error instead of waiting forever", .timeLimit(.minutes(1)))
+    func failureEnds() async {
+        let recording = PlayableRecording(
+            id: "missing", displayName: "missing", cameraID: UUID(), cameraName: "Test", channel: 0,
+            startDate: nil, endDate: nil,
+            highQuality: .init(url: URL(filePath: "/nonexistent/reolens-missing.mp4"), file: nil),
+            lowQuality: nil, initialQuality: .high
+        )
+        await #expect(throws: (any Error).self) {
+            try await RecordingPlaybackEngine(recording: recording).prepareFullDownload(quality: .high)
+        }
+    }
+
+    @Test("a finished download hands over the whole clip", .timeLimit(.minutes(1)))
+    func finishes() async throws {
+        let camera = try LoopbackCamera(clip: "whole clip")
+        defer { camera.listener.cancel() }
+        let file = try await PlayableRecordingTransferable.fullDownload(from: try #require(await camera.start()))
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "whole clip")
+    }
+
+    /// What Cancel, or closing the screen, relies on. The camera never answers,
+    /// so only the cancellation can end this before the 30 s request timeout.
+    @Test("a canceled wait ends at once with a cancellation error, and the download stops", .timeLimit(.minutes(1)))
+    func cancelEnds() async throws {
+        let camera = try LoopbackCamera()
+        defer { camera.listener.cancel() }
+        let url = try #require(await camera.start())
+        let wait = Task { try await PlayableRecordingTransferable.fullDownload(from: url) }
+        for await _ in camera.requested.stream { break }
+        let elapsed = await ContinuousClock().measure {
+            wait.cancel()
+            await #expect(throws: CancellationError.self) { try await wait.value }
+            for await _ in camera.hungUp.stream { break }
+        }
+        #expect(elapsed < .seconds(10))
+    }
+}
+
+/// Takes one request on this Mac's loopback address. Without a clip it never answers.
+private struct LoopbackCamera {
+    let listener: NWListener
+    let requested = AsyncStream.makeStream(of: Void.self)
+    let hungUp = AsyncStream.makeStream(of: Void.self)
+    private let clip: String?
+
+    init(clip: String? = nil) throws {
+        self.clip = clip
+        let local = NWParameters.tcp
+        local.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        listener = try NWListener(using: local)
+    }
+
+    func start() async -> URL? {
+        listener.newConnectionHandler = { [clip, requested, hungUp] connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                requested.continuation.yield()
+                if let clip {
+                    let reply = "HTTP/1.1 200 OK\r\nContent-Length: \(clip.utf8.count)\r\nConnection: close\r\n\r\n\(clip)"
+                    connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in })
+                }
+                // The request is in, so the next thing to arrive is the caller hanging up.
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
+                    hungUp.continuation.yield()
+                    connection.cancel()
+                }
+            }
+        }
+        let states = AsyncStream.makeStream(of: NWListener.State.self)
+        listener.stateUpdateHandler = { states.continuation.yield($0) }
+        listener.start(queue: .global())
+        for await state in states.stream {
+            switch state {
+            case .ready: return listener.port.flatMap { URL(string: "http://127.0.0.1:\($0.rawValue)/clip.mp4") }
+            case .failed, .cancelled: return nil
+            default: continue
+            }
+        }
+        return nil
     }
 }

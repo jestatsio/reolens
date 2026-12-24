@@ -267,61 +267,20 @@ public final class RecordingPlaybackEngine {
            let completed = await loader.engine.completedFileURL {
             return completed
         }
-        // Cold path: spin up a one-shot RecordingDownloader and
-        // await completion. The downloader's parallel Range engine
+        // Cold path: a one-shot download. Its parallel Range engine
         // is faster than the resource-loader path for full files
         // because the resource loader is keyed off AVPlayer's read
         // pattern, not raw throughput.
-        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<URL, any Error>) in
-            let downloader = RecordingDownloader()
-            // The downloader is @MainActor; we're already on the
-            // main actor here so direct access is fine.
-            withObservationTracking {
-                _ = downloader.state
-                _ = downloader.localURL
-            } onChange: {
-                Task { @MainActor in
-                    self.resumeIfReady(downloader: downloader, continuation: c)
-                }
-            }
-            downloader.start(url: variant.url)
-            // Resume synchronously if the download was a cache hit
-            // and finished inside `start`.
-            self.resumeIfReady(downloader: downloader, continuation: c)
-        }
-    }
-
-    private func resumeIfReady(
-        downloader: RecordingDownloader,
-        continuation: CheckedContinuation<URL, any Error>
-    ) {
-        switch downloader.state {
-        case .ready:
-            if let url = downloader.localURL {
-                continuation.resume(returning: url)
-            } else {
-                continuation.resume(throwing: EngineError.downloadProducedNoFile)
-            }
-        case .failed(let message):
-            continuation.resume(throwing: EngineError.downloadFailed(message))
-        case .idle, .downloading:
-            return
-        }
+        return try await PlayableRecordingTransferable.fullDownload(from: variant.url)
     }
 
     public enum EngineError: Error, LocalizedError, Sendable, Equatable {
         case qualityUnavailable(RecordingQuality)
-        case downloadFailed(String)
-        case downloadProducedNoFile
 
         public var errorDescription: String? {
             switch self {
             case .qualityUnavailable(let q):
                 "The \(q.label.lowercased())-quality version of this recording isn't available."
-            case .downloadFailed(let msg):
-                msg
-            case .downloadProducedNoFile:
-                "The download finished without producing a file."
             }
         }
     }

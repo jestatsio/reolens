@@ -84,63 +84,24 @@ extension PlayableRecordingTransferable: Transferable {
         return staged.stagedURL
     }
 
-    /// Spawn an isolated `RecordingDownloader` and await `.ready`.
-    /// The downloader's observable state isn't easily bridged into a
-    /// non-actor context, so we poll via a small AsyncStream that
-    /// MainActor-checks the state. This is fine: the share path is
-    /// rare and the polling cadence is mild.
+    /// Downloads the whole clip, or finds it in the cache. Every call has its
+    /// own downloader, so canceling one can't stop playback, Share or the
+    /// Local API, which fetch for themselves.
     @MainActor
     static func fullDownload(from url: URL) async throws -> URL {
         let downloader = RecordingDownloader()
         downloader.start(url: url)
-        // The downloader's `state` is observable but we need a
-        // promise-style await here. Use a continuation seeded by a
-        // KVO-style observation via SwiftUI's withObservationTracking.
-        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<URL, any Error>) in
-            // Take an initial snapshot in case start() resolved
-            // synchronously off a cache hit.
-            if let url = readyURL(from: downloader) {
-                c.resume(returning: url)
-                return
-            }
-            if case .failed(let message) = downloader.state {
-                c.resume(throwing: URLError(.unknown, userInfo: [NSLocalizedDescriptionKey: message]))
-                return
-            }
-            // Loop the observation by re-registering inside the
-            // change handler — Swift's withObservationTracking only
-            // fires once per registration.
-            poll(downloader: downloader, continuation: c)
+        await withTaskCancellationHandler {
+            await downloader.finish()
+        } onCancel: {
+            Task { @MainActor in downloader.cancel() }
         }
-    }
-
-    @MainActor
-    private static func poll(
-        downloader: RecordingDownloader,
-        continuation: CheckedContinuation<URL, any Error>
-    ) {
-        withObservationTracking {
-            _ = downloader.state
-            _ = downloader.localURL
-        } onChange: {
-            Task { @MainActor in
-                if let url = readyURL(from: downloader) {
-                    continuation.resume(returning: url)
-                } else if case .failed(let message) = downloader.state {
-                    continuation.resume(throwing: URLError(
-                        .unknown,
-                        userInfo: [NSLocalizedDescriptionKey: message]
-                    ))
-                } else {
-                    poll(downloader: downloader, continuation: continuation)
-                }
-            }
+        // The downloader ends silently when canceled.
+        try Task.checkCancellation()
+        if case .failed(let message) = downloader.state {
+            throw URLError(.unknown, userInfo: [NSLocalizedDescriptionKey: message])
         }
-    }
-
-    @MainActor
-    private static func readyURL(from downloader: RecordingDownloader) -> URL? {
-        if case .ready = downloader.state, let url = downloader.localURL { return url }
-        return nil
+        guard downloader.state == .ready, let file = downloader.localURL else { throw URLError(.cancelled) }
+        return file
     }
 }

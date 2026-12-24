@@ -1,7 +1,6 @@
 import Foundation
 import CoreTransferable
 import UniformTypeIdentifiers
-import ReolinkAPI
 
 /// 0.6.2 — `Transferable` wrapper that lets a `ShareLink` lazily
 /// produce a trimmed clip MP4. The share-sheet flow goes:
@@ -45,34 +44,20 @@ extension BookmarkClipTransferable: Transferable {
 }
 
 extension BookmarkClipTransferable {
-    /// Build a Transferable for a bookmark, given the source recording
-    /// that contains it. Returns nil when the prerequisites for a
-    /// lazy share aren't met: source recording's start time is
-    /// unreadable, or the auto-downloader hasn't completed the local
-    /// clip yet. Both BookmarksSheet callers route through this so
-    /// the construction logic stays in one place.
-    ///
-    /// Source-file lookup itself lives in the caller because each
-    /// shell has its own loader and matching strategy; passing the
-    /// resolved `SearchFile` in keeps this helper free of any
-    /// loader / view-state coupling.
-    public static func make(
-        bookmark: RecordingBookmark,
-        sourceFile: SearchFile,
-        cameraName: String
-    ) -> BookmarkClipTransferable? {
-        guard let fileStart = sourceFile.startDate else { return nil }
-        let localFile = BookmarkAutoDownloader.localFileURL(for: bookmark)
-        guard FileManager.default.fileExists(atPath: localFile.path) else { return nil }
-        let lo = max(0, bookmark.startEpoch - fileStart.timeIntervalSince1970)
-        let hi = max(lo, bookmark.endEpoch - fileStart.timeIntervalSince1970)
+    /// Nil until the bookmark's offline copy is on this device. That copy is
+    /// the whole recording the bookmark covers, so the cut starts at zero.
+    public static func make(bookmark: RecordingBookmark, cameraName: String) -> BookmarkClipTransferable? {
+        guard BookmarkAutoDownloader.hasLocalClip(for: bookmark) else { return nil }
         let basename = ClipExportCoordinator.suggestedFilename(
             cameraName: cameraName,
             start: bookmark.startDate
         )
         return BookmarkClipTransferable(
             request: ClipExportRequest(
-                sources: [.init(url: localFile, range: lo...hi)],
+                sources: [.init(
+                    url: BookmarkAutoDownloader.localFileURL(for: bookmark),
+                    range: 0...max(0, bookmark.duration)
+                )],
                 suggestedFilename: basename
             ),
             suggestedFilename: basename

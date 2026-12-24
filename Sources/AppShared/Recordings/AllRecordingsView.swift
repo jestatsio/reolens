@@ -939,43 +939,11 @@ public struct AllRecordingsView: View {
         }
     }
 
-    /// Construct a `PlayableRecording` for a bookmark replay. Both
-    /// the local-file path (offline) and the streaming path (bookmark
-    /// not yet downloaded) route through this so the player sheet
-    /// gets a consistent shape regardless of where the bytes come
-    /// from. AllRecordings only ships main-stream URLs for bookmarks;
-    /// `lowQuality` stays nil.
-    private func bookmarkPlayable(
-        _ bm: RecordingBookmark,
-        cameraKey: CameraFilterBar.CameraChannelKey,
-        url: URL,
-        sourceFileName: String? = nil
-    ) -> PlayableRecording {
-        PlayableRecording(
-            id: "bm:\(bm.id.uuidString)",
-            displayName: sourceFileName ?? bm.sourceFileName ?? "Bookmark",
-            cameraID: cameraKey.deviceID,
-            cameraName: cameraKey.label,
-            channel: cameraKey.channel,
-            startDate: bm.startDate,
-            endDate: bm.endDate,
-            detections: bm.aiTagsAtMark.compactMap(DetectionType.init(rawValue:)),
-            highQuality: .init(url: url, file: nil),
-            lowQuality: nil,
-            initialQuality: .high,
-            initialTrim: nil
-        )
-    }
-
     private func playBookmark(_ bm: RecordingBookmark, cameraKey: CameraFilterBar.CameraChannelKey) {
         // 1. Local copy wins — offline, no network, fastest start.
         let localURL = BookmarkAutoDownloader.localFileURL(for: bm)
         if FileManager.default.fileExists(atPath: localURL.path) {
-            nowPlaying = bookmarkPlayable(
-                bm,
-                cameraKey: cameraKey,
-                url: localURL
-            )
+            nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: localURL)
             return
         }
         // 2. No local file. Stream from the camera right away (same
@@ -1016,12 +984,7 @@ public struct AllRecordingsView: View {
             )
             // Open the player immediately on the streaming URL —
             // user sees video right away.
-            nowPlaying = bookmarkPlayable(
-                bm,
-                cameraKey: cameraKey,
-                url: streamURL,
-                sourceFileName: fileName
-            )
+            nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: streamURL, fileName: fileName)
             // Fire-and-forget the background download for offline-
             // next-time. Idempotent via `tasksInFlight` so it's safe
             // to call on every tap.
@@ -1093,39 +1056,35 @@ public struct AllRecordingsView: View {
     }
 
     private func bookmark(_ row: ScopedRecording) {
-        guard let session = session(for: row.cameraKey) else { return }
-        let file = row.file
-        let bookmark = RecordingBookmark(
-            cameraID: session.entry.id,
-            channel: row.cameraKey.channel,
-            startEpoch: file.startDate?.timeIntervalSince1970 ?? Date().timeIntervalSince1970,
-            endEpoch: file.endDate?.timeIntervalSince1970 ?? Date().timeIntervalSince1970,
-            note: nil,
-            aiTagsAtMark: file.triggers.map(\.rawValue)
-        )
+        guard let session = session(for: row.cameraKey),
+              let bookmark = RecordingBookmark(
+                file: row.file,
+                cameraID: session.entry.id,
+                channel: row.cameraKey.channel,
+                detections: row.file.triggers
+              )
+        else {
+            bookmarkToast = "Couldn't save the bookmark."
+            scheduleBookmarkToastDismiss()
+            return
+        }
         Task {
             do {
                 try RecordingBookmarkStore.add(bookmark)
             } catch {
                 log.warning("Bookmark save failed: \(String(describing: error), privacy: .public)")
+                bookmarkToast = "Couldn't save the bookmark."
+                scheduleBookmarkToastDismiss()
+                return
             }
             // 0.5.1 — auto-download so the clip is available offline.
             // BookmarkAutoDownloader gates the actual URLSession on
             // Wi-Fi reachability.
-            let token = await session.client.currentToken?.name
-            let creds = await session.client.credentials
-            let url = StreamURLs(credentials: creds).recordingDownload(
-                source: file.name,
-                output: file.name,
-                token: token
-            )
-            await BookmarkAutoDownloader.shared.enqueue(bookmark: bookmark, sourceURL: url)
-            await MainActor.run {
-                bookmarks.append(bookmark)
-                bookmarkToast = "Bookmarked — downloading…"
-            }
+            await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session)
+            bookmarks.append(bookmark)
+            bookmarkToast = "Bookmarked — downloading…"
             try? await Task.sleep(for: .seconds(2))
-            await MainActor.run { bookmarkToast = nil }
+            bookmarkToast = nil
         }
     }
 

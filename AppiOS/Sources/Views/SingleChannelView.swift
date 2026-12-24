@@ -82,6 +82,10 @@ struct SingleChannelView: View {
         .onChange(of: channel.channel) { _, _ in
             consumeRecordingScrollIfAny()
         }
+        // Back in Recordings later, the alert must not play again.
+        .onChange(of: selectedTab) { _, tab in
+            if tab != 1 { pendingRecordingScroll = nil }
+        }
         .navigationTitle(channel.name ?? "Channel \(channel.channel + 1)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -127,13 +131,12 @@ struct SingleChannelView: View {
     /// channel, flip to the Recordings tab and propagate the
     /// timestamp into the inner `RecordingsView`.
     private func consumeRecordingScrollIfAny() {
-        if let at = store.consumePendingRecordingScroll(
+        // Nil too, so an alert that was already handled doesn't stay around.
+        pendingRecordingScroll = store.consumePendingRecordingScroll(
             deviceID: session.entry.id,
             channel: channel.channel
-        ) {
-            pendingRecordingScroll = at
-            selectedTab = 1
-        }
+        )
+        if pendingRecordingScroll != nil { selectedTab = 1 }
     }
 
 

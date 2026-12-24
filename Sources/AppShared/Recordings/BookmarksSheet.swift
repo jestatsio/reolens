@@ -2,15 +2,13 @@ import SwiftUI
 import ReolinkAPI
 import UniformTypeIdentifiers
 
-/// 0.5.0 Theme C1 — bookmark list + delete + export. Presented from
-/// `RecordingsView`, `ChannelDetailContent`, and `SingleChannelView`;
-/// writes back through `RecordingBookmarkStore`.
+/// The saved clips of one camera: play, save, share or remove them.
+/// `RecordingsView` presents it and does the playing and saving.
 ///
-/// 0.5.1: moved from `App/Views/BookmarksSheet.swift` into AppShared
-/// so the iOS app can present the same UI from `SingleChannelView`.
-/// Cross-platform from inception — the `onExport` callback stays
-/// optional so iOS callers (which don't have an `NSSavePanel`-style
-/// export pipeline) can omit it cleanly.
+/// Mac and iPhone differ on purpose:
+/// - Saving opens a save panel on the Mac and goes to Photos on iPhone and iPad.
+/// - Only the Mac drags a clip out to Finder.
+/// - Only the Mac needs a minimum size. It would not fit an iPhone.
 public struct BookmarksSheet: View {
 
     public let cameraID: UUID
@@ -24,7 +22,7 @@ public struct BookmarksSheet: View {
     @Binding public var bookmarks: [RecordingBookmark]
     public let onPlay: (RecordingBookmark) -> Void
     /// 0.5.0 Theme C1 — export-trimmed-MP4 callback. Routed to
-    /// `RecordingsView.exportBookmark(_:to:)` which knows about the
+    /// `RecordingsView.save(_:to:)` which knows about the
     /// matching `SearchFile` and the camera's CGI client.
     ///
     /// 0.6.2 — the callback now carries a `ClipExportDestination` so
@@ -35,8 +33,7 @@ public struct BookmarksSheet: View {
     public let onExport: ((RecordingBookmark, ClipExportDestination) -> Void)?
     /// 0.6.2 — share-sheet route. The parent builds a
     /// `BookmarkClipTransferable` (or returns nil if the bookmark
-    /// can't be shared yet — usually because the local clip is still
-    /// downloading or the source recording isn't loaded). The sheet
+    /// can't be shared yet, because its clip isn't on this device). The sheet
     /// renders a `ShareLink` for non-nil results.
     ///
     /// Separate closure from `onExport` because `ShareLink` consumes
@@ -92,49 +89,48 @@ public struct BookmarksSheet: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Bookmarks")
-                        .font(.title3.weight(.semibold))
-                    Text(cameraName)
+        NavigationStack {
+            VStack(spacing: 0) {
+                if visibleBookmarks.isEmpty {
+                    ContentUnavailableView(
+                        "No bookmarks",
+                        systemImage: "bookmark.slash",
+                        description: Text("Long-press a recording and choose Bookmark this clip to save it for later.")
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        ForEach(visibleBookmarks) { bookmark in
+                            bookmarkRow(bookmark)
+                        }
+                        .onDelete(perform: delete)
+                    }
+                }
+                if let exportStatus {
+                    Divider()
+                    Text(exportStatus)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(16)
-            // 0.5.0 Liquid Glass — sheet header reads as a hovering
-            // chrome strip over the list below.
-            .reolensGlassPanel()
-            Divider()
-            if visibleBookmarks.isEmpty {
-                ContentUnavailableView(
-                    "No bookmarks",
-                    systemImage: "bookmark.slash",
-                    description: Text("Long-press a recording and choose Bookmark this clip to save it for later.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(visibleBookmarks) { bookmark in
-                        bookmarkRow(bookmark)
-                    }
-                    .onDelete(perform: delete)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                 }
             }
-            if let exportStatus {
-                Divider()
-                Text(exportStatus)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+            .navigationTitle("Bookmarks")
+            .navigationSubtitle(cameraName)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
             }
         }
+        #if os(macOS)
         .frame(minWidth: 480, minHeight: 360)
+        #endif
+        .onChange(of: exportStatus) { _, status in
+            if let status { AccessibilityNotification.Announcement(status).post() }
+        }
         .confirmationDialog(
             "Remove bookmark?",
             isPresented: Binding(
@@ -183,7 +179,7 @@ public struct BookmarksSheet: View {
                         .foregroundStyle(.secondary)
                     if !bookmark.aiTagsAtMark.isEmpty {
                         Text("·").foregroundStyle(.tertiary)
-                        Text(bookmark.aiTagsAtMark.joined(separator: ", "))
+                        Text(bookmark.aiTagsAtMark.map { DetectionType(rawValue: $0)?.label ?? $0 }.joined(separator: ", "))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -31,6 +31,7 @@ public struct RecordingPlayerSheet: View {
     @State private var engine: RecordingPlaybackEngine
     @State private var startedAt: Date?
     @State private var exportState: ExportState = .idle
+    @State private var exportTask: Task<Void, Never>?
     @State private var fileExportingDocument: ExportedClipDocument?
     @State private var isPresentingFileExporter: Bool = false
     @State private var isPresentingShareSheet: Bool = false
@@ -53,6 +54,7 @@ public struct RecordingPlayerSheet: View {
                 engine.start()
             }
             .onDisappear {
+                exportTask?.cancel()
                 engine.stop()
             }
             // SwiftUI `.fileExporter` works on iOS + macOS. Triggered
@@ -112,9 +114,7 @@ public struct RecordingPlayerSheet: View {
             RecordingPlayerHeader(
                 engine: engine,
                 recording: recording,
-                onExport: { destination in
-                    Task { await beginExport(to: destination) }
-                },
+                onExport: { startExport(to: $0) },
                 onDismiss: { dismiss() },
                 startedAt: startedAt
             )
@@ -206,7 +206,7 @@ public struct RecordingPlayerSheet: View {
         Menu {
             ForEach(RecordingExportDestination.available) { destination in
                 Button {
-                    Task { await beginExport(to: destination) }
+                    startExport(to: destination)
                 } label: {
                     Label(destination.label, systemImage: destination.systemImage)
                 }
@@ -262,8 +262,11 @@ public struct RecordingPlayerSheet: View {
                 Text(description)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button("Cancel") { exportState = .idle }
-                    .keyboardShortcut(.cancelAction)
+                Button("Cancel") {
+                    exportTask?.cancel()
+                    exportState = .idle
+                }
+                .keyboardShortcut(.cancelAction)
             }
             .padding(20)
             .background(.thinMaterial, in: .rect(cornerRadius: 12))
@@ -350,6 +353,12 @@ public struct RecordingPlayerSheet: View {
         case failed(String)
     }
 
+    /// Replaces an export that is still running, so Cancel always has the one on screen.
+    private func startExport(to destination: RecordingExportDestination) {
+        exportTask?.cancel()
+        exportTask = Task { await beginExport(to: destination) }
+    }
+
     private func beginExport(to destination: RecordingExportDestination) async {
         exportState = .preparing("Preparing \(destination.label.lowercased())…")
         do {
@@ -361,6 +370,7 @@ public struct RecordingPlayerSheet: View {
                     trim: recording.initialTrim,
                     engine: engine
                 )
+                try Task.checkCancellation()
                 let data = try Data(contentsOf: url)
                 fileExportingDocument = ExportedClipDocument(
                     data: data,
@@ -380,7 +390,10 @@ public struct RecordingPlayerSheet: View {
                     trim: recording.initialTrim,
                     engine: engine
                 )
+                try Task.checkCancellation()
                 let result = await ClipPhotosSaver.save(videoFileURL: url)
+                // The overlay may already belong to a newer save.
+                guard !Task.isCancelled else { return }
                 switch result {
                 case .saved:
                     exportState = .succeeded("Saved to Photos.")
@@ -406,7 +419,8 @@ public struct RecordingPlayerSheet: View {
                 isPresentingShareSheet = true
             }
         } catch {
-            exportState = .failed(error.localizedDescription)
+            // Checked on the task, because cutting a clip reports a cancellation as its own error.
+            if !Task.isCancelled { exportState = .failed(error.localizedDescription) }
         }
     }
 

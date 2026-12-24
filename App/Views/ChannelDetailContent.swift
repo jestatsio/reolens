@@ -33,7 +33,8 @@ struct ChannelDetailContent: View {
         }
     }
 
-    @State private var pendingRecordingScroll: Date?
+    /// An alert waiting for the Recordings tab, and the camera it belongs to.
+    @State private var pendingRecordingScroll: PendingRecordingScroll?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,9 +65,14 @@ struct ChannelDetailContent: View {
         // ChannelDetailContent is re-used across channel changes (the
         // sidebar selection swaps which channel we render). Pick up
         // a freshly-arrived scroll target whenever the channel
-        // changes.
-        .onChange(of: channel.channel) { _, _ in
+        // changes, or the camera: two single cameras are both channel 0.
+        // One value for both, as a second call would clear the target.
+        .onChange(of: cameraIdentity) { _, _ in
             consumeRecordingScrollIfAny()
+        }
+        // Back in Recordings later, the alert must not play again.
+        .onChange(of: tab) { _, tab in
+            if tab != .recordings { pendingRecordingScroll = nil }
         }
     }
 
@@ -79,25 +85,40 @@ struct ChannelDetailContent: View {
             RecordingsView(
                 session: session,
                 channel: channel,
-                scrollTarget: pendingRecordingScroll
+                scrollTarget: recordingScrollTarget
             )
-            .id(channel.channel)
+            .id(cameraIdentity)
         case .settings:
             ChannelSettingsView(session: session, channel: channel)
         }
+    }
+
+    private var cameraIdentity: ReolensScene {
+        .camera(id: session.entry.id, channel: channel.channel)
+    }
+
+    /// Only this camera's alert. Clearing the old one when the camera changes
+    /// is too late: the new `RecordingsView` has already copied it by then.
+    private var recordingScrollTarget: Date? {
+        guard let pending = pendingRecordingScroll,
+              pending.deviceID == session.entry.id,
+              pending.channel == channel.channel else { return nil }
+        return pending.at
     }
 
     /// If a notification tap is waiting to deep-link into this
     /// channel's Recordings tab, flip the tab AND copy the target
     /// time so the inner `RecordingsView` can auto-play the clip.
     private func consumeRecordingScrollIfAny() {
-        if let at = store.consumePendingRecordingScroll(
+        let at = store.consumePendingRecordingScroll(
             deviceID: session.entry.id,
             channel: channel.channel
-        ) {
-            tab = .recordings
-            pendingRecordingScroll = at
+        )
+        // Nil too, so an alert that was already handled doesn't stay around.
+        pendingRecordingScroll = at.map {
+            PendingRecordingScroll(deviceID: session.entry.id, channel: channel.channel, at: $0)
         }
+        if at != nil { tab = .recordings }
     }
 
     private var liveTab: some View {
