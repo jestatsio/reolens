@@ -42,7 +42,7 @@ So the committed snapshot lands the first time a maintainer runs
 
 ### `HubStatus` — Hub-offline heartbeat (0.7.0)
 Record name = the Hub's stable `hubDeviceID`. Code:
-[`Sources/AppShared/HubStatusRelay.swift`](../Sources/AppShared/HubStatusRelay.swift).
+[`Sources/AppShared/Alerts/HubStatusRelay.swift`](../Sources/AppShared/Alerts/HubStatusRelay.swift).
 | Field | Type | Notes |
 |---|---|---|
 | `hubDeviceID` | String | |
@@ -56,7 +56,7 @@ Record name = the Hub's stable `hubDeviceID`. Code:
 
 ### `CameraCredential` — Apple TV credential sync (0.7.0)
 Record name = `cred-<cameraUUID>`. Code:
-[`Sources/AppShared/CameraCredential.swift`](../Sources/AppShared/CameraCredential.swift).
+[`Sources/AppShared/Sync/CameraCredential.swift`](../Sources/AppShared/Sync/CameraCredential.swift).
 | Field | Type | Notes |
 |---|---|---|
 | `cameraID` | String | plaintext UUID |

@@ -50,7 +50,7 @@ Inventory only — none of these are commitments. Once the baseline is
 in, profile traces will narrow this list.
 
 - `URLSessionConfiguration.ephemeral` in
-  [Sources/AppShared/CameraPreviewService.swift:40-42](../../Sources/AppShared/CameraPreviewService.swift:40) —
+  [Sources/AppShared/Live/CameraPreviewService.swift:40-42](../../Sources/AppShared/Live/CameraPreviewService.swift:40) —
   may force TLS handshakes on every preview refresh.
 - RTSP TCP socket setup cost — the actor in
   [Sources/ReolinkStreaming/RTSP/RTSPClient.swift:45](../../Sources/ReolinkStreaming/RTSP/RTSPClient.swift:45)

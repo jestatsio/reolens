@@ -79,7 +79,7 @@ genuinely minor-bump-worthy storyline turns out to be.
   `EventNotifier.liveActivityBridge` was never assigned, so *no* Live
   Activity (local or relayed) had been starting on iOS.
 - **Code:** [AppiOS/Sources/LiveActivities/LiveActivityRelayUpdater.swift](../AppiOS/Sources/LiveActivities/LiveActivityRelayUpdater.swift),
-  [Sources/AppShared/LiveActivityPushTokenRegistry.swift](../Sources/AppShared/LiveActivityPushTokenRegistry.swift)
+  [Sources/AppShared/Alerts/LiveActivityPushTokenRegistry.swift](../Sources/AppShared/Alerts/LiveActivityPushTokenRegistry.swift)
   (now a device-local index, not server fuel).
 
 ## Coverage ratchet toward 80%

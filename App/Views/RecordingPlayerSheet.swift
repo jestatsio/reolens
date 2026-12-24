@@ -268,5 +268,5 @@ struct RawResponseView: View {
 
 // 0.7.0 — `AVPlayerHostView` lived here as the macOS NSViewRepresentable
 // for AVPlayer playback. Playback now flows through the shared
-// `AVPlayerSurface` view in `Sources/AppShared/Playback/`, which
+// `AVPlayerSurface` view in `Sources/AppShared/Recordings/Playback/`, which
 // drives both iOS and macOS off one engine.

@@ -11,7 +11,7 @@ private let log = Logger(subsystem: "com.reolens.tvOS", category: "list")
 /// `AppWatch`. Codable ignores the many other `cameras.json` fields.
 ///
 /// **Contract:** the `CodingKeys` below MUST match `CameraEntry`'s custom
-/// encoder in `Sources/AppShared/CameraStore.swift`. A drift silently
+/// encoder in `Sources/AppShared/Cameras/CameraStore.swift`. A drift silently
 /// drops cameras on tvOS. (Follow-up: factor `CameraEntry` into
 /// `ReolinkAPI` to share one source of truth — see AppTVOS/README.md.)
 public struct TVCameraEntry: Decodable, Identifiable, Sendable, Hashable {

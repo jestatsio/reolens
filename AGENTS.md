@@ -19,7 +19,7 @@ When you add a feature, ship it everywhere or open a tracking issue for the miss
 - App distribution — both platforms ship through the App Store / TestFlight under ONE multiplatform record (shared bundle id `com.reolens.Reolens`). 0.7.0 retired the macOS Developer-ID DMG + Sparkle auto-updater; the Mac app now updates via the App Store like iOS. No carve-out — distribution is uniform. See `.github/workflows/release.yml` + `Scripts/build-mac.sh` / `build-ios.sh`.
 - Picture-in-Picture — iOS / iPadOS only (no macOS analog).
 - Menu-bar mode + Launch at Login — macOS only.
-- **Reolens Hub (added in 0.7.0)** — macOS only. iPhone/iPad/Apple TV can't hold a persistent background camera connection, so one Mac acts as the listener that publishes motion events to the user's private CloudKit database; the other platforms consume those events. Explicit per-Mac opt-in (`AppPreferences.runAsHub`) starts the `HubEngine` (connect every camera + publish + CloudKit heartbeat). The engine keeps running after the window closes; pair it with "Launch at login" (the sandbox-safe `SMAppService.mainApp`) to restart after a reboot. The App Store build ships **no** headless `SMAppService.agent` LaunchAgent — a login agent that relaunches the binary itself isn't App Store compatible, so the always-on-while-logged-out tier was dropped when the Mac app moved to the App Store. There is still no Reolens server — CloudKit-under-the-user's-own-iCloud remains "the server" (AGENTS.md §5). See `Sources/AppShared/HubEngine.swift` (cross-platform, testable reconcile logic) and `App/Hub/HubController.swift` (macOS lifecycle shell).
+- **Reolens Hub (added in 0.7.0)** — macOS only. iPhone/iPad/Apple TV can't hold a persistent background camera connection, so one Mac acts as the listener that publishes motion events to the user's private CloudKit database; the other platforms consume those events. Explicit per-Mac opt-in (`AppPreferences.runAsHub`) starts the `HubEngine` (connect every camera + publish + CloudKit heartbeat). The engine keeps running after the window closes; pair it with "Launch at login" (the sandbox-safe `SMAppService.mainApp`) to restart after a reboot. The App Store build ships **no** headless `SMAppService.agent` LaunchAgent — a login agent that relaunches the binary itself isn't App Store compatible, so the always-on-while-logged-out tier was dropped when the Mac app moved to the App Store. There is still no Reolens server — CloudKit-under-the-user's-own-iCloud remains "the server" (AGENTS.md §5). See `Sources/AppShared/Alerts/HubEngine.swift` (cross-platform, testable reconcile logic) and `App/Hub/HubController.swift` (macOS lifecycle shell).
 - Local-network Bonjour discovery sheet — historical iOS-only, gained macOS parity in 0.5.0.
 - **iOS Live Activities + Dynamic Island** — iOS / iPadOS only (ActivityKit has no macOS equivalent; macOS users see the menu-bar mode + desktop widget instead). Added in 0.5.0; 0.5.1 widened to hub-grouped semantics + APNs push-token registration (`pushType: .token`).
 - **Widgets** — ship on both platforms (Home Screen / Lock Screen / Control Center on iOS, desktop widgets on macOS). No carve-out needed for widgets themselves.
@@ -37,7 +37,7 @@ Don't bridge `NSView` into iOS or `UIView` into macOS. Don't import AppKit on iO
 
 See `Sources/ReolinkStreaming/Player/LiveVideoView.swift` for the canonical example. The whole UI layer currently has only ~5 `#if os(...)` blocks. Keep that count low. If you find yourself reaching for a conditional compile, first try: protocol-driven split, environment-driven branching, or moving the platform-specific code behind a thin representable.
 
-**Cross-platform image bridging (0.5.0):** the `ScrubberView` thumbnail rail uses a `PlatformImage` typealias (`NSImage` on macOS, `UIImage` on iOS) with a small `jpegData(quality:)` extension in `Sources/AppShared/ScrubberView.swift`. Reach for the same typealias pattern before adding a fresh `#if`.
+**Cross-platform image bridging (0.5.0):** the `ScrubberView` thumbnail rail uses a `PlatformImage` typealias (`NSImage` on macOS, `UIImage` on iOS) with a small `jpegData(quality:)` extension in `Sources/AppShared/Recordings/ScrubberView.swift`. Reach for the same typealias pattern before adding a fresh `#if`.
 
 **Liquid Glass tokens (0.5.0):** every glass-surface adoption goes through `Sources/AppShared/ReolensGlass.swift` — `reolensGlassBadge`, `reolensGlassCard`, `reolensGlassToolbar`, `reolensGlassToast`, `reolensGlassChip`, `reolensGlassPanel`. New surfaces use one of those rather than calling `.glassEffect(...)` directly, so a future design tweak is a one-file change. **0.5.1 update:** `reolensGlassChip` now applies the interactive variant (`.glassEffect(.regular.interactive())`) on iOS 26 / macOS 26 so pills morph on press — if you need a non-interactive chip variant later, fork a sibling token rather than adding a parameter to this one.
 
@@ -56,7 +56,7 @@ Treat every change as touching live video feeds, authentication, and the user's 
 
 Passwords live in `Keychain` with `kSecAttrAccessibleWhenUnlocked`. By default they **do not** sync across devices. This is by design.
 
-The camera list (`cameras.json`) **does** sync via iCloud Drive (see `Sources/AppShared/ICloudCameraStorage.swift`). Camera metadata — host, port, username, display name, grid layout, channel order — is synced. Passwords are not, unless the user has explicitly opted in (see below).
+The camera list (`cameras.json`) **does** sync via iCloud Drive (see `Sources/AppShared/Sync/ICloudCameraStorage.swift`). Camera metadata — host, port, username, display name, grid layout, channel order — is synced. Passwords are not, unless the user has explicitly opted in (see below).
 
 Don't blur this line:
 
@@ -66,7 +66,7 @@ Don't blur this line:
 
 ### iCloud Keychain Sync opt-in (added in 0.4.0)
 
-Settings → Privacy → "Sync camera passwords to iCloud Keychain" is the only path that flips passwords onto the synchronizable side of Keychain. Off by default. Controlled by `Sources/AppShared/Keychain.swift` (`syncEnabled` reads `UserDefaults` for `com.reolens.iCloudKeychainSync`) and `CameraStore.iCloudKeychainSyncEnabled`.
+Settings → Privacy → "Sync camera passwords to iCloud Keychain" is the only path that flips passwords onto the synchronizable side of Keychain. Off by default. Controlled by `Sources/AppShared/Sync/Keychain.swift` (`syncEnabled` reads `UserDefaults` for `com.reolens.iCloudKeychainSync`) and `CameraStore.iCloudKeychainSyncEnabled`.
 
 Behavior:
 
@@ -111,15 +111,17 @@ The `AppShared` library target holds all state management, persistence, networki
 
 If you find yourself about to write the same function twice (once in `App/`, once in `AppiOS/`), stop and put it in `AppShared` instead. The Sources/ libraries are the right shape — `ReolinkAPI`, `ReolinkStreaming`, `ReolinkBaichuan`, `AppShared` — extend them rather than duplicating.
 
+`Sources/AppShared` is sorted into seven feature folders: `Cameras`, `Live`, `Recordings`, `Alerts`, `Settings`, `Sync` and `Setup`.
+
 **0.6.0 actor / store split.** The 0.5.x release accumulated a 775-LOC `CameraStore` god object and a 1,430-LOC macOS `RecordingsView` whose 12+ `@State` variables were duplicated in the 789-LOC iOS twin. 0.6.0 split that into focused, single-responsibility components — when adding a new feature, look at the existing pieces before extending `CameraStore` or the per-platform views:
 
-- **`RecordingsLoader`** (`Sources/AppShared/RecordingsLoader.swift`) — `@MainActor @Observable` class that owns the per-camera Recordings tab's network state (files, sub-files, alarm-video entries, month statuses, event log). Has a generation-counter cancellation guard so rapid date flips never publish stale results, and three-tier memoized `effectiveDetections(for:)`. Both platform RecordingsView shells delegate to this rather than holding the state directly.
-- **`RecordingIndex`** (`Sources/AppShared/RecordingIndex.swift`) — cross-day actor for the NL-search window. Same shape as `NotificationHistory` (actor + lazy file-backed JSON + atomic write). Idempotent per-(camera, day) ingest; fed from `RecordingsLoader.reload()` as a side-effect so no new network traffic is required.
-- **`PollManager`** (`Sources/AppShared/PollManager.swift`) — depth-counted polling lifecycle that used to live inline in `CameraSession`. Use `pausingBackgroundPolling(_:)` (throwing or non-throwing) when a user-initiated CGI op must not race the motion-state poll.
-- **`AppPreferences`** (`Sources/AppShared/AppPreferences.swift`) — UserDefaults-backed prefs (`developerMode`, `showCameraNameOnFeed`, `lastViewedCameraID`) with injectable `UserDefaults` for test isolation. `CameraStore` embeds one and proxies the legacy property names so existing consumers don't change.
-- **`CameraKeychainStore`** (`Sources/AppShared/CameraKeychainStore.swift`) — Keychain reads/writes/deletes + iCloud sync toggle + sync-mode migration. Owns the observable `passwordSaveError`. Public `MigrationResult` type mirrors the package-private `Keychain.MigrationResult`.
-- **`CameraListPersistence`** (`Sources/AppShared/CameraListPersistence.swift`) — iCloud-backed JSON encode/decode boundary with an injectable `Backend` protocol for tests. `CameraStore`'s `load()` / `save()` / `reloadFromStorageIfChanged()` forward through it.
-- **`RecordingsScreenHeader`** (`Sources/AppShared/RecordingsScreenHeader.swift`) — shared 3-row glass toolbar stack (density / timeline / filter) consumed by both platform RecordingsView shells. The date picker stays in each platform shell because their toolbars differ; everything below the picker is shared.
+- **`RecordingsLoader`** (`Sources/AppShared/Recordings/RecordingsLoader.swift`) — `@MainActor @Observable` class that owns the per-camera Recordings tab's network state (files, sub-files, alarm-video entries, month statuses, event log). Has a generation-counter cancellation guard so rapid date flips never publish stale results, and three-tier memoized `effectiveDetections(for:)`. Both platform RecordingsView shells delegate to this rather than holding the state directly.
+- **`RecordingIndex`** (`Sources/AppShared/Recordings/RecordingIndex.swift`) — cross-day actor for the NL-search window. Same shape as `NotificationHistory` (actor + lazy file-backed JSON + atomic write). Idempotent per-(camera, day) ingest; fed from `RecordingsLoader.reload()` as a side-effect so no new network traffic is required.
+- **`PollManager`** (`Sources/AppShared/Cameras/PollManager.swift`) — depth-counted polling lifecycle that used to live inline in `CameraSession`. Use `pausingBackgroundPolling(_:)` (throwing or non-throwing) when a user-initiated CGI op must not race the motion-state poll.
+- **`AppPreferences`** (`Sources/AppShared/Settings/AppPreferences.swift`) — UserDefaults-backed prefs (`developerMode`, `showCameraNameOnFeed`, `lastViewedCameraID`) with injectable `UserDefaults` for test isolation. `CameraStore` embeds one and proxies the legacy property names so existing consumers don't change.
+- **`CameraKeychainStore`** (`Sources/AppShared/Sync/CameraKeychainStore.swift`) — Keychain reads/writes/deletes + iCloud sync toggle + sync-mode migration. Owns the observable `passwordSaveError`. Public `MigrationResult` type mirrors the package-private `Keychain.MigrationResult`.
+- **`CameraListPersistence`** (`Sources/AppShared/Sync/CameraListPersistence.swift`) — iCloud-backed JSON encode/decode boundary with an injectable `Backend` protocol for tests. `CameraStore`'s `load()` / `save()` / `reloadFromStorageIfChanged()` forward through it.
+- **`RecordingsScreenHeader`** (`Sources/AppShared/Recordings/RecordingsScreenHeader.swift`) — shared 3-row glass toolbar stack (density / timeline / filter) consumed by both platform RecordingsView shells. The date picker stays in each platform shell because their toolbars differ; everything below the picker is shared.
 - **`BookmarkAutoDownloader.reconcile(across:)` / `enqueueIfMissing(...)` / `removeBookmark(_:)`** — the full bookmark lifecycle is centralized here. New deletion sites *must* route through `removeBookmark` so the URLSession-cancel + clip-file delete + JSON-store remove always happen together.
 
 If you're tempted to add a 13th `@State` variable to a RecordingsView shell, or a 14th setter to `CameraStore`, that's a signal the right move is to extend the relevant carve-out instead.
@@ -138,7 +140,7 @@ When you bump the schema, write the migration in the PR description.
 
 - `bookmarks_v1.json` — recording bookmarks (per-camera) added in 0.5.0. Stored in the per-camera iCloud Drive directory; references only, no media.
 - `DailyDigestRecord` schema-version `1` — overnight-digest JSON files (`digests/<yyyy-MM-dd>.json` under the App Group, capped at 30 days).
-- `MaskSettings` / `MaskArea` — privacy-zone wire model for `GetMask` / `SetMask`. Lives under `Sources/ReolinkAPI/Models/Mask.swift`; tied to Reolink firmware, not a versioned format on our side, but `Sources/AppShared/PrivacyZoneEditorModel.swift` stores the editor's working set in `UserDefaults` keyed by `com.reolens.privacyZones.<deviceID>.<channel>` — bump that key prefix on any breaking shape change.
+- `MaskSettings` / `MaskArea` — privacy-zone wire model for `GetMask` / `SetMask`. Lives under `Sources/ReolinkAPI/Models/Mask.swift`; tied to Reolink firmware, not a versioned format on our side, but `Sources/AppShared/Settings/PrivacyZoneEditorModel.swift` stores the editor's working set in `UserDefaults` keyed by `com.reolens.privacyZones.<deviceID>.<channel>` — bump that key prefix on any breaking shape change.
 - `LatestSnapshots.plist` and `RecentMotionEvents.plist` (in the App Group) carry implicit schema versioning via the Codable types in `Sources/AppShared/SharedContainer.swift`. Add new optional fields freely; never rename or remove an existing field without bumping the file name.
 
 **0.5.1 introductions:**

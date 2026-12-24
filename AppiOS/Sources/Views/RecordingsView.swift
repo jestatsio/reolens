@@ -640,6 +640,6 @@ private extension DetectionType {
 
 // 0.7.0 — the iOS-local `PlayableRecording`, `RecordingPlayerSheet`,
 // and `AVPlayerHostView` types lived here until this rewrite. They
-// are now centralized in `Sources/AppShared/Playback/` so iOS and
+// are now centralized in `Sources/AppShared/Recordings/Playback/` so iOS and
 // macOS share one streaming player with identical behaviour, quality
 // switching, and export destinations.

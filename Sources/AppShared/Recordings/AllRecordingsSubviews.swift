@@ -5,7 +5,7 @@ import ReolinkStreaming
 
 private let log = Logger(subsystem: "com.reolens.app", category: "all-recordings.subviews")
 
-/// 0.6.2 — extracted from `Sources/AppShared/AllRecordingsView.swift`
+/// 0.6.2 — extracted from `Sources/AppShared/Recordings/AllRecordingsView.swift`
 /// to start the file-decomposition ratchet. Hosts the three trailing
 /// sub-views the parent file used to define inline:
 ///
@@ -52,5 +52,5 @@ internal struct TodayDigestRow: View {
 // `AVPlayerStreamView` lived here as a third, lower-fidelity playback
 // surface (no quality switching, no export, full-download-before-
 // play). The shared `RecordingPlayerSheet` in
-// `Sources/AppShared/Playback/` replaces it; both AllRecordings and
+// `Sources/AppShared/Recordings/Playback/` replaces it; both AllRecordings and
 // per-camera lists now flow through one path.

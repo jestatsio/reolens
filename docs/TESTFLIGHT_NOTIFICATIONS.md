@@ -214,12 +214,12 @@ immediately but **must be promoted to Production** before a release build
 can use them:
 
 - **`HubStatus`** — the Hub-offline heartbeat
-  (`Sources/AppShared/HubStatusRelay.swift`). Fields: `hubDeviceID`,
+  (`Sources/AppShared/Alerts/HubStatusRelay.swift`). Fields: `hubDeviceID`,
   `hubDeviceName`, `lastSeen`, `appVersion`, `relayPublisherEnabled`.
   Receivers fetch all records, so it needs the `recordName` **Queryable**
   index.
 - **`CameraCredential`** — encrypted camera passwords for the Apple TV
-  (`Sources/AppShared/CameraCredential.swift`). Fields: `cameraID`
+  (`Sources/AppShared/Sync/CameraCredential.swift`). Fields: `cameraID`
   (plaintext UUID) and **`password` — must be marked ENCRYPTED** in the
   schema. Also needs the `recordName` Queryable index so the tvOS reader
   can fetch.
