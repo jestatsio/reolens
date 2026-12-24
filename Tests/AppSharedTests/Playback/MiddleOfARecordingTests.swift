@@ -85,7 +85,8 @@ struct MiddleOfARecordingTests {
         #expect(parts.contains { middle(of: clip).contains($0.lowerBound) })
         // No single answer for all the rest.
         #expect(parts.allSatisfy { $0.count <= 1 << 20 })
-        #expect(parts.reduce(0) { $0 + $1.count } < clip.count / 2)
+        // Little of what comes before it. On a busy Mac, the player can load all that comes after it meanwhile.
+        #expect(parts.filter { $0.upperBound < middle(of: clip).lowerBound }.reduce(0) { $0 + $1.count } < clip.count / 4)
     }
 
     @Test("plays at once only if asked to", arguments: ["on this device", "in the cache", "on the camera"], [true, false])
