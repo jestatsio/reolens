@@ -264,8 +264,9 @@ struct TVLiveFullscreenView: View {
         .onChange(of: status) {
             if status == .refused { refused = details }
         }
-        .onChange(of: status == .playing) { _, isPlaying in
-            setIdleTimerDisabled(isPlaying)
+        // The player says "playing" before it has a picture.
+        .onChange(of: status == .playing && player?.naturalSize != nil) { _, hasPicture in
+            setIdleTimerDisabled(hasPicture)
         }
         .task(id: [starts, status, scenePhase] as [AnyHashable]) {
             await status.startOver(inFront: scenePhase == .active) { restart() }
