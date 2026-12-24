@@ -363,6 +363,7 @@ public final class CameraStore {
     /// Tests replace it: the shared service creates a folder in the user's caches.
     @ObservationIgnored package var purgePreviews: @Sendable (UUID) async -> Void = {
         await CameraPreviewService.shared.purge(cameraID: $0)
+        await ThumbnailCache.shared.purge(camera: $0)
     }
 
     public init(
