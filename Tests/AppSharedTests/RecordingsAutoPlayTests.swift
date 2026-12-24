@@ -1,0 +1,71 @@
+import Testing
+import Foundation
+import ReolinkAPI
+@testable import AppShared
+
+@Suite("Finding the clip for an alert")
+struct RecordingsAutoPlayTests {
+    static let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 3, hour: 12))!
+
+    /// A clip that starts `start` seconds after noon.
+    static func clip(_ name: String, start: TimeInterval, seconds: TimeInterval = 60) throws -> SearchFile {
+        func time(_ date: Date) -> String {
+            let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+            return #"{"year":\#(c.year!),"mon":\#(c.month!),"day":\#(c.day!),"hour":\#(c.hour!),"min":\#(c.minute!),"sec":\#(c.second!)}"#
+        }
+        let from = noon.addingTimeInterval(start)
+        let json = #"{"name":"\#(name)","StartTime":\#(time(from)),"EndTime":\#(time(from.addingTimeInterval(seconds)))}"#
+        return try JSONDecoder().decode(SearchFile.self, from: Data(json.utf8))
+    }
+
+    @Test("the clip that covers the alert wins over a nearer start")
+    func containing() throws {
+        let clips = [try Self.clip("long", start: -600, seconds: 900), try Self.clip("next", start: 310)]
+        #expect(RecordingsAutoPlay.bestMatch(for: Self.noon.addingTimeInterval(290), in: clips)?.name == "long")
+    }
+
+    @Test("otherwise the nearest clip within five minutes, measured from its nearer end")
+    func nearest() throws {
+        let clips = [try Self.clip("before", start: -400, seconds: 300), try Self.clip("after", start: 200)]
+        #expect(RecordingsAutoPlay.bestMatch(for: Self.noon, in: clips)?.name == "before")
+    }
+
+    @Test("no clip close enough means no clip, never an unrelated one")
+    func none() throws {
+        let clips = [try Self.clip("later", start: 301)]
+        #expect(RecordingsAutoPlay.bestMatch(for: Self.noon, in: clips) == nil)
+        #expect(RecordingsAutoPlay.bestMatch(for: Self.noon, in: []) == nil)
+    }
+
+    @Test("where two clips meet, the one that starts there wins, as the list is newest first")
+    func backToBack() throws {
+        let clips = [try Self.clip("second", start: 60), try Self.clip("first", start: 0)]
+        #expect(RecordingsAutoPlay.bestMatch(for: Self.noon.addingTimeInterval(60), in: clips)?.name == "second")
+    }
+
+    @Test("a bookmark accepts a smaller gap")
+    func bookmark() throws {
+        let clips = [try Self.clip("later", start: 120)]
+        #expect(RecordingsAutoPlay.bestMatch(for: Self.noon, in: clips, within: 90) == nil)
+    }
+
+    @Test("a bookmark keeps the file name and every known detection")
+    func bookmarkFromFile() throws {
+        let file = try Self.clip("Rec_01.mp4", start: 0, seconds: 30)
+        let camera = UUID()
+        let bookmark = try #require(RecordingBookmark(file: file, cameraID: camera, channel: 2, detections: [.person, .packageDelivery]))
+        #expect(bookmark.cameraID == camera)
+        #expect(bookmark.channel == 2)
+        #expect(bookmark.endEpoch - bookmark.startEpoch == 30)
+        #expect(bookmark.aiTagsAtMark == ["person", "packageDelivery"])
+        #expect(bookmark.sourceFileName == "Rec_01.mp4")
+    }
+
+    @Test("the same file name on two hubs is two rows")
+    func rowIDs() throws {
+        let file = try Self.clip("Rec_01.mp4", start: 0)
+        let one = ScopedRecording(file: file, cameraKey: .init(deviceID: UUID(), channel: 0, label: "A"))
+        let two = ScopedRecording(file: file, cameraKey: .init(deviceID: UUID(), channel: 0, label: "A"))
+        #expect(one.id != two.id)
+    }
+}

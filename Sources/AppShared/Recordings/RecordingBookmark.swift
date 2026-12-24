@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "bookmarks")
 
@@ -56,6 +57,20 @@ public struct RecordingBookmark: Codable, Sendable, Hashable, Identifiable {
         self.aiTagsAtMark = aiTagsAtMark
         self.sourceFileName = sourceFileName
         self.schemaVersion = schemaVersion
+    }
+
+    /// Covers the whole recording. Nil without both times. Detections are
+    /// saved as raw values, the only form All Recordings can read back.
+    init?(file: SearchFile, cameraID: UUID, channel: Int, detections: [DetectionType]) {
+        guard let start = file.startDate, let end = file.endDate else { return nil }
+        self.init(
+            cameraID: cameraID,
+            channel: channel,
+            startEpoch: start.timeIntervalSince1970,
+            endEpoch: end.timeIntervalSince1970,
+            aiTagsAtMark: detections.map(\.rawValue),
+            sourceFileName: file.name
+        )
     }
 
     public var startDate: Date { Date(timeIntervalSince1970: startEpoch) }

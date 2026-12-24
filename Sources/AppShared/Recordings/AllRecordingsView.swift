@@ -1093,39 +1093,29 @@ public struct AllRecordingsView: View {
     }
 
     private func bookmark(_ row: ScopedRecording) {
-        guard let session = session(for: row.cameraKey) else { return }
-        let file = row.file
-        let bookmark = RecordingBookmark(
-            cameraID: session.entry.id,
-            channel: row.cameraKey.channel,
-            startEpoch: file.startDate?.timeIntervalSince1970 ?? Date().timeIntervalSince1970,
-            endEpoch: file.endDate?.timeIntervalSince1970 ?? Date().timeIntervalSince1970,
-            note: nil,
-            aiTagsAtMark: file.triggers.map(\.rawValue)
-        )
+        guard let session = session(for: row.cameraKey),
+              let bookmark = RecordingBookmark(
+                file: row.file,
+                cameraID: session.entry.id,
+                channel: row.cameraKey.channel,
+                detections: row.file.triggers
+              )
+        else { return }
         Task {
             do {
                 try RecordingBookmarkStore.add(bookmark)
             } catch {
                 log.warning("Bookmark save failed: \(String(describing: error), privacy: .public)")
+                return
             }
             // 0.5.1 — auto-download so the clip is available offline.
             // BookmarkAutoDownloader gates the actual URLSession on
             // Wi-Fi reachability.
-            let token = await session.client.currentToken?.name
-            let creds = await session.client.credentials
-            let url = StreamURLs(credentials: creds).recordingDownload(
-                source: file.name,
-                output: file.name,
-                token: token
-            )
-            await BookmarkAutoDownloader.shared.enqueue(bookmark: bookmark, sourceURL: url)
-            await MainActor.run {
-                bookmarks.append(bookmark)
-                bookmarkToast = "Bookmarked — downloading…"
-            }
+            await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session)
+            bookmarks.append(bookmark)
+            bookmarkToast = "Bookmarked — downloading…"
             try? await Task.sleep(for: .seconds(2))
-            await MainActor.run { bookmarkToast = nil }
+            bookmarkToast = nil
         }
     }
 

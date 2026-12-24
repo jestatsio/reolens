@@ -1,20 +1,11 @@
 import SwiftUI
 import ReolinkAPI
 
-/// 0.6.0 Slice 13b — the three-row header stack that both iOS and
-/// macOS RecordingsView shells render above the recordings list:
+/// The rows above the list in `RecordingsView`, under its date picker:
 ///
 ///   1. `MonthRecordingDensity` calendar density strip.
 ///   2. `DayTimelineStrip` (when there are visible files).
 ///   3. `AIEventFilterBar`.
-///
-/// The DatePicker stays on each platform shell because macOS has a
-/// richer toolbar row (Raw-JSON popover, Bookmarks count badge,
-/// Refresh button) that's all rendered at the same level as the
-/// picker, and iOS uses the system navigation-bar drawer.
-///
-/// Each row is wrapped in `.reolensGlassToolbar()` to give the unified
-/// "hovering chrome stripe" look.
 public struct RecordingsScreenHeader: View {
     @Bindable public var loader: RecordingsLoader
     @Binding public var aiFilter: Set<DetectionType>
@@ -65,36 +56,27 @@ public struct RecordingsScreenHeader: View {
 
 // MARK: - Auto-play helper
 
-/// 0.6.0 Slice 13b — shared logic for the notification-tap auto-play
-/// hint. Both iOS and macOS RecordingsView shells receive a
-/// `scrollTarget: Date?` from the routing pipeline and need to play
-/// the closest matching clip. Extracted so the algorithm only lives
-/// in one place — the platform shells just pass in a `play` closure
-/// that knows their platform's player wrapper.
+/// Finds the clip that belongs to a time: an alert's, or a bookmark's.
 public enum RecordingsAutoPlay {
 
-    /// Return the file the auto-play hint should target, or nil if
-    /// `target` falls outside the loaded day's data.
-    ///
-    /// Algorithm:
-    /// 1. Containment first — if any file's `[start, end]` range
-    ///    straddles `target`, that's the one the user wants.
-    /// 2. Otherwise pick the file with the closest `startDate` to
-    ///    `target`.
+    /// The clip that covers `target`, else the nearest one within `maxGap` of
+    /// its nearer end. Nil when none is that close, never an unrelated clip.
     public static func bestMatch(
         for target: Date,
-        in candidates: [SearchFile]
+        in candidates: [SearchFile],
+        within maxGap: TimeInterval = 300
     ) -> SearchFile? {
-        if let containing = candidates.first(where: { file in
-            guard let start = file.startDate, let end = file.endDate else { return false }
-            return start <= target && target <= end
-        }) {
-            return containing
-        }
-        let withDistance = candidates.compactMap { file -> (SearchFile, TimeInterval)? in
-            guard let start = file.startDate else { return nil }
-            return (file, abs(start.timeIntervalSince(target)))
-        }
-        return withDistance.min(by: { $0.1 < $1.1 })?.0
+        candidates
+            .compactMap { file -> (file: SearchFile, gap: TimeInterval)? in
+                guard let start = file.startDate else { return nil }
+                // Zero when the clip covers the target.
+                let gap = max(0, start.timeIntervalSince(target), target.timeIntervalSince(file.endDate ?? start))
+                return (file, gap)
+            }
+            .filter { $0.gap <= maxGap }
+            // The first of equals wins. The list is newest first, so where two
+            // clips meet, that is the one that starts at the target.
+            .min { $0.gap < $1.gap }?
+            .file
     }
 }
