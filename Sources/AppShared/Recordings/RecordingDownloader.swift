@@ -231,6 +231,11 @@ public final class RecordingDownloader {
         legacyObservations.removeAll()
     }
 
+    /// Returns when the current download is over: finished, failed or canceled.
+    func finish() async {
+        await workTask?.value
+    }
+
     /// Clean up a partial / mid-cancel download. NO-OP for fully
     /// cached files — those persist across sessions so taps that
     /// re-open a previously-watched recording skip the download
@@ -300,7 +305,8 @@ public final class RecordingDownloader {
             // Any other status — bail with a friendly error.
             await finishWithFailure("HTTP \(http.statusCode) from camera.")
         } catch {
-            if (error as NSError).code == NSURLErrorCancelled { return }
+            // `cancel()` can't stop the fallback if it hasn't started yet.
+            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return }
             // First-chunk transient failure → fall through to the
             // legacy delegate-driven single-stream download which has
             // its own retry/observation behavior. Logs the reason for
