@@ -66,7 +66,7 @@ The full feature surface of Reolens. For a quick overview see the
 - **Stage Manager / multi-window** on iPad + macOS. "Open in New
   Window" on any camera row.
 - **Home Screen / Lock Screen / Control Center widgets** on iOS /
-  iPadOS; desktop widgets on macOS.
+  iPadOS.
 - **Live Activities + Dynamic Island** on iOS for in-flight motion
   events. Hub-grouped — multiple events on the same hub merge into
   one Live Activity rather than stacking.
@@ -85,10 +85,6 @@ The full feature surface of Reolens. For a quick overview see the
 - **Shortcuts & Siri** — "Hey Siri, open the Front Door camera in
   Reolens." Three App Intents: Open Camera, Show Today's Events,
   Mute Camera Notifications.
-- **Apple TV viewer** — a living-room live-view app (tvOS): focusable
-  camera grid into fullscreen RTSP, fed by the iCloud-synced camera
-  list with opt-in encrypted credential sync.
-- **Watch companion** — glanceable camera snapshots on Apple Watch.
 - **Auto-updates** — App Store and TestFlight on every Apple platform.
 
 ## Local REST API (macOS, opt-in)

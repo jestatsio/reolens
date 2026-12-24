@@ -57,7 +57,7 @@ analytics, no telemetry, no accounts.
 - ⏺️ **Recordings** — day-density calendar, thumbnail scrubber, a cross-hub "All Recordings" feed, and on-device natural-language search.
 - 🔔 **Notifications** — rich motion / AI pushes with the trigger frame, relayed through *your own* iCloud, with per-camera and per-tag filters.
 - 🗓️ **Schedules** — visual recording grid, motion windows with per-AI-tag overrides, and drawable privacy zones.
-- 🧩 **Platform-native** — widgets, Live Activities + Dynamic Island, Shortcuts & Siri, Stage Manager, Liquid Glass throughout, an Apple TV living-room viewer, and a Watch companion.
+- 🧩 **Platform-native** — widgets, Live Activities + Dynamic Island, Shortcuts & Siri, Stage Manager, Liquid Glass throughout.
 - 🔌 **Local REST API + CLI + MCP** — opt-in, LAN-only `/v1` HTTP API on macOS for Home Assistant, Shortcuts, and scripts, plus the `reolens-cli` terminal tool and MCP server so AI agents can drive the same contract.
 - 🔒 **Private by design** — no server, no accounts, no telemetry; camera passwords stay in the Keychain.
 
