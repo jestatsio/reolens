@@ -1,33 +1,23 @@
 # AppWatch — Reolens companion watchOS library
 
-Minimal source-of-truth for the Reolens watchOS app. The watch app is
-intentionally thin: it consumes the App Group container that the iOS
-app's widget pipeline already publishes (`LatestSnapshots.plist`,
-snapshot JPEGs, `RecentMotionEvents.plist`) and renders a flat camera
-list, a polled "live" snapshot view, and a 24-hour recordings digest.
+The Watch app shows what the iPhone sends it: a list of cameras with their
+latest pictures, and motion events from the last 24 hours. It never talks to
+a camera, and stores nothing.
 
-Rich notifications work automatically — iOS auto-forwards every
-`UNUserNotificationCenter` notification to the paired watch, including
-the snapshot attachment.
+## Where the data comes from
 
-## Architecture (v1)
+The iPhone app builds one [`WatchPayload`](../ReolinkAPI/WatchPayload.swift)
+and sends it with WatchConnectivity's `updateApplicationContext`, under
+`WatchPayload.contextKey`. The system keeps the latest package and delivers it
+when the Watch app next runs, and each package replaces the one before, so a
+removed camera disappears without a delete message.
 
-```
-                                                       paired Watch
-iPhone (Reolens app)                                      ┌───────────────┐
-  EventNotifier ──► UNNotificationCenter ──[auto]────────►│ system banner │
-                                                          └───────────────┘
-  Widget pipeline ──► SharedContainer ──► App Group       ┌───────────────┐
-                                       (group.com…)──────►│ Watch reads   │
-                                                          │ via mirror in │
-                                                          │ this library  │
-                                                          └───────────────┘
-```
+The package holds names, times, detection labels and small JPEG pictures.
+**Never add a password, address, user name or hardware id.** `encoded()` keeps
+it under `WatchPayload.sizeLimit` by dropping pictures from the end of the
+list; every camera stays.
 
-The watch never talks to the camera directly in v1. Truly-live polling
-and a credentials-backed recordings search are sketched out below as a
-v2 — both need cross-target Keychain Sharing (or Watch Connectivity)
-that's out of scope for the initial cut.
+Notifications reach the Watch without any of this: iOS forwards them.
 
 ## The Xcode target
 
@@ -43,58 +33,19 @@ xcodebuild -project AppiOS/ReolensiOS.xcodeproj -scheme ReolensWatch \
 
 - **Not embedded in the iPhone app yet.** An embedded Watch app needs its
   own signing profile, and iPhone releases would fail without one.
-- **App Group:** the target needs `group.com.reolens.Reolens`, the same
-  group the iOS target declares. Without this entitlement
-  `WatchSharedContainer.containerURL` returns `nil` and the watch shows
-  "No cameras yet" forever.
+- **No capabilities.** The target has no entitlements file.
 
-## What's intentionally NOT in v1
+A simulator can't show a filled list: nothing can send to it.
 
-Documenting these so the path back to them is clear:
+## Not included
 
-- **Direct-from-watch live polling.** Would let the watch refresh the
-  snapshot independent of the iPhone. Needs Keychain Sharing (a
-  shared access group on the iOS Keychain entries) so the watch can
-  read passwords. The right plumbing is a Keychain access group on
-  `com.reolens.cameraPassword` + matching `keychain-access-groups`
-  entitlement on both targets. Migration: rewrite existing items into
-  the new access group on first launch.
-- **Cross-camera recordings list via `cmd=Search`.** Same credential
-  story. Until then, the watch shows the iPhone's locally-cached
-  `RecentMotionEvents.plist` (capped at 50 entries by
-  `SharedContainer.appendMotionEvent`).
-- **Recording playback on watch.** WatchOS can play short MP4 clips
-  via AVPlayer, but at 41/45/49mm the UX is rough. v1 surfaces metadata
-  only; users hand off to iPhone for playback.
-- **Watch Connectivity.** Not used in v1 — the App Group + auto-
-  forwarded notifications cover the read-only experience. A WCSession
-  proxy ("ask iPhone to fetch a fresh snapshot") becomes valuable
-  once we want true-live polling without exposing credentials to the
-  watch.
-- **Complications.** Out of scope; same `SharedContainer` data
-  source would feed a watchOS 11 widget extension as v1.5.
+Live video, recording playback and complications.
 
 ## Files
 
-- `WatchSharedContainer.swift` — slim Codable mirrors of
-  `SharedContainer.LatestSnapshot` and `RecentMotionEvent` plus a
-  read-only facade. Field layout MUST match the iOS source of truth
-  in `Sources/AppShared/SharedContainer.swift` — drift causes silent
-  decode failures.
-- `WatchRootView.swift` — `@main`-facing scene entry point.
-- `WatchCameraListView.swift` — flat list of `LatestSnapshot` rows,
-  each with thumbnail + camera name + last-motion relative timestamp.
-- `WatchLiveView.swift` — 2-second snapshot poll for one camera,
-  auto-pauses on wrist-down via `.task(id: scenePhase)`.
-- `WatchRecordingsView.swift` — last-24-h motion event list.
-
-## Maintenance notes
-
-- If `SharedContainer.LatestSnapshot` or `RecentMotionEvent` changes
-  shape, mirror the change in `WatchSharedContainer.swift` and bump
-  the encoder/decoder version comment. The decode path treats
-  failures as empty data — symptom of drift is "the watch never shows
-  any cameras even after opening Reolens on iPhone".
-- `groupIdentifier` is hard-coded to match the iOS app's entitlement.
-  If the App Group ID ever changes, both this file AND the iOS
-  entitlements need to be updated together.
+- `WatchModel.swift` — the latest package, and which events are recent.
+- `WatchReceiver.swift` — the `WCSession` delegate that feeds the model.
+- `WatchRootView.swift` — owns the model and starts the receiver.
+- `WatchCameraListView.swift` — camera rows: picture, name, last motion.
+- `WatchLiveView.swift` — one camera's latest picture.
+- `WatchRecordingsView.swift` — the "Recent Events" list.
