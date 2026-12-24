@@ -251,6 +251,15 @@ struct GatewayRoutingTests {
         #expect(badChannel?.status == 400)
     }
 
+    /// The camera protocol has one byte for the channel, and the app crashed on a larger number.
+    @Test("a channel no camera can have is 400 before anything is asked", arguments: ["-1", "256", "300", "x"])
+    func channelOutOfRange(channel: String) async {
+        let base = "/v1/cameras/CAM-1/channels/\(channel)"
+        for path in ["\(base)/snapshot", "\(base)/recordings/a/download"] {
+            #expect(responseOf(await gateway.handle(request("GET", path)))?.status == 400, "\(path)")
+        }
+    }
+
     @Test("recordings requires from/to and returns items")
     func recordings() async throws {
         var fake = FakeCameraAPI.oneCamera
