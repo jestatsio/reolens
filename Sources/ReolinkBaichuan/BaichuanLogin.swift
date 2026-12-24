@@ -88,6 +88,7 @@ extension BaichuanClient {
         let modernReply = try await sendAndAwait(modernLogin, timeout: 12, stage: "modern-login")
         log.info("Got modern login reply: code=\(modernReply.header.responseCode) bodyLen=\(modernReply.header.bodyLength)")
 
+        if modernReply.header.responseCode == 401 { throw BaichuanError.loginRefused }
         guard modernReply.header.responseCode == 200 else {
             throw BaichuanError.loginFailed(reason: "code=\(modernReply.header.responseCode)")
         }

@@ -45,4 +45,77 @@ struct AuthFailureClassifierTests {
         #expect(!CameraSession.isAuthFailure(ReolinkClientError.loginFailed(nil)))
         #expect(!CameraSession.isAuthFailure(URLError(.timedOut)))
     }
+
+    // MARK: - What the person reads
+
+    private func message(_ rspCode: Int, _ detail: String? = nil) -> String {
+        ConnectFailureMessage.text(for: ReolinkClientError.loginFailed(CGIError(rspCode: rspCode, detail: detail)))
+    }
+
+    @Test("A wrong password points to the settings", arguments: [-7, -27, -503, -504])
+    func wrongPassword(rspCode: Int) {
+        #expect(message(rspCode) == "The camera rejected the saved password. Update it in Settings → Cameras.")
+    }
+
+    @Test("A locked account and too many logins say to wait, not to type the password again")
+    func waitingHelps() {
+        let locked = [message(-501), message(-506), message(-7, "Login has been locked, 5 minutes")]
+        let crowded = [message(-5), message(-105), message(-500)]
+        #expect(Set(locked).count == 1)
+        #expect(Set(crowded).count == 1)
+        #expect(locked[0] != crowded[0])
+        for text in [locked[0], crowded[0]] {
+            #expect(text.lowercased().contains("wait"))
+            // The live tile offers "Update Password" for a reason with these words.
+            #expect(!text.lowercased().contains("password") && !text.lowercased().contains("auth"))
+        }
+    }
+
+    @Test("A camera that answers with another error isn't called unreachable")
+    func cameraError() {
+        #expect(message(-14) == "The camera reported a problem: Out of memory (error -14).")
+        #expect(message(-77) == "The camera reported a problem (error -77).")
+        #expect(message(-507).contains("not activated"))
+    }
+
+    @Test("A camera that answers something else isn't called unreachable either")
+    func otherAnswers() {
+        #expect(ConnectFailureMessage.text(for: ReolinkClientError.http(status: 500, body: "x"))
+            == "The camera reported a problem (HTTP 500).")
+        for error in [ReolinkClientError.malformedResponse("x"), .emptyResponse] {
+            #expect(ConnectFailureMessage.text(for: error).hasPrefix("Couldn't read the camera's response."))
+        }
+    }
+
+    @Test("A failed download names no address, and a full disk keeps the system's text")
+    func safeText() {
+        let request = URLError(.serverCertificateUntrusted, userInfo: [NSLocalizedDescriptionKey: "“192.168.1.40”"])
+        let player = NSError(domain: "AVFoundationErrorDomain", code: -11800, userInfo: [
+            NSLocalizedDescriptionKey: "“192.168.1.40”", NSUnderlyingErrorKey: request as NSError,
+        ])
+        for error in [request, player] as [any Error] {
+            #expect(!ConnectFailureMessage.safeText(for: error).contains("192.168"))
+        }
+        let disk = CocoaError(.fileWriteOutOfSpace)
+        #expect(ConnectFailureMessage.safeText(for: disk) == disk.localizedDescription)
+    }
+
+    @Test("No message repeats what the camera or the system wrote (AGENTS.md §3)")
+    func carriesNothingPrivate() {
+        let url = "http://192.168.1.40/cgi-bin/api.cgi?cmd=Login&token=s3cr3t"
+        let urlError = URLError(.serverCertificateUntrusted, userInfo: [
+            NSURLErrorFailingURLStringErrorKey: url,
+            NSLocalizedDescriptionKey: "a server that is pretending to be “192.168.1.40”",
+        ])
+        let detail = "admin s3cr3t 192.168.1.40"
+        var texts = [-1, -5, -7, -27, -77, -506].map { message($0, detail) }
+        texts.append(ConnectFailureMessage.text(for: ReolinkClientError.transport(urlError)))
+        // Settings screens show this one.
+        texts.append(ReolinkClientError.transport(urlError).description)
+        for text in texts {
+            for secret in ["192.168", "admin", "s3cr3t", "token"] {
+                #expect(!text.contains(secret), "\(text) leaks \(secret)")
+            }
+        }
+    }
 }

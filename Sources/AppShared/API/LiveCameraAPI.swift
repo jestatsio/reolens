@@ -235,7 +235,7 @@ public struct LiveCameraAPI: CameraAPI {
         if session.status != .connected {
             await session.connect()
             guard session.status == .connected else {
-                throw APIError.upstreamUnreachable()
+                throw await session.client.loginRefusal.map(Self.mapUpstream) ?? APIError.upstreamUnreachable()
             }
         }
         return session
@@ -478,11 +478,11 @@ public struct LiveCameraAPI: CameraAPI {
 
     private static func mapUpstream(_ error: any Error) -> APIError {
         if let apiError = error as? APIError { return apiError }
-        if let reolink = error as? ReolinkClientError, case .http(let status, _) = reolink,
-           status == 401 || status == 403 {
-            return .unauthorized("The camera rejected the stored credentials")
+        switch ConnectFailureMessage.classify(error) {
+        case .authRejected: return .unauthorized("The camera rejected the stored credentials")
+        case .accountLocked: return .unauthorized(ConnectFailureMessage.text(for: error))
+        default: return .upstreamUnreachable()
         }
-        return .upstreamUnreachable()
     }
 
     private static let appVersion: String? =

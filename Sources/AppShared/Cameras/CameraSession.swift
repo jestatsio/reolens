@@ -53,6 +53,10 @@ public final class CameraSession {
     /// TLS pinning policy passed at init. Held so transport
     /// reconfigurations rebuild a `CGIClient` with the same setting.
     private let tlsPolicy: TLSPinningPolicy
+    /// nil outside tests: the CGI client makes its own.
+    private let urlSession: URLSession?
+    @ObservationIgnored
+    var makeBaichuanClient: (BaichuanCredentials) -> BaichuanClient = { BaichuanClient(credentials: $0) }
 
     public var status: ConnectionStatus = .disconnected
     /// 0.5.0 Theme E — richer step-by-step progress signal for the UI.
@@ -89,7 +93,7 @@ public final class CameraSession {
     /// hub emits every few seconds for each paired battery cam.
     public var batteryByChannel: [Int: BaichuanBatteryInfo] = [:]
 
-    private var baichuanTask: Task<Void, Never>?
+    private(set) var baichuanTask: Task<Void, Never>?
     private var batteryTask: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
     /// 0.7.0 Phase 4b — set after the first successful UID
@@ -129,12 +133,14 @@ public final class CameraSession {
     public init(
         entry: CameraEntry,
         credentials: CameraCredentials,
-        tlsPolicy: TLSPinningPolicy = .alwaysAccept
+        tlsPolicy: TLSPinningPolicy = .alwaysAccept,
+        urlSession: URLSession? = nil
     ) {
         self.entry = entry
         self.credentials = credentials
         self.tlsPolicy = tlsPolicy
-        self.client = CGIClient(credentials: credentials, tlsPolicy: tlsPolicy)
+        self.urlSession = urlSession
+        self.client = CGIClient(credentials: credentials, urlSession: urlSession, tlsPolicy: tlsPolicy)
         self.streamURLs = StreamURLs(credentials: credentials)
         // PollManager captures `self` weakly so the session can vend
         // it via `init` without the cycle SwiftUI normally flags.
@@ -164,6 +170,7 @@ public final class CameraSession {
         connectTask = nil
         connectGeneration += 1
         await client.logout()
+        await client.forgetLoginRefusal()
         await connect()
     }
 
@@ -203,6 +210,12 @@ public final class CameraSession {
     }
 
     private func runConnect(policy: ConnectRetryPolicy) async {
+        // The hub, the Local API, and every screen that opens connect by
+        // themselves. None of them may try a refused password again.
+        if let refusal = await client.loginRefusal {
+            fail(ConnectFailureMessage.text(for: refusal))
+            return
+        }
         status = .connecting
         connectionAttempt = 0
         usingHTTPSFallback = false
@@ -253,8 +266,7 @@ public final class CameraSession {
         case .succeeded:
             return
         case .authFailure(let reason):
-            status = .error(reason)
-            connectionStage = .failed(reason: reason)
+            fail(reason)
         case .unreachable(let err):
             if Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
@@ -269,6 +281,11 @@ public final class CameraSession {
             status = .error("Couldn't reach the camera")
             connectionStage = .failed(reason: "Couldn't reach the camera. Try again.")
         }
+    }
+
+    private func fail(_ reason: String) {
+        status = .error(reason)
+        connectionStage = .failed(reason: reason)
     }
 
     /// Run the per-attempt retry loop against the camera's LAN host
@@ -331,7 +348,8 @@ public final class CameraSession {
                 return .succeeded
             } catch {
                 lastError = error
-                if Self.isAuthFailure(error) {
+                let refused = await client.loginRefusal != nil
+                if refused || Self.isAuthFailure(error) {
                     log.warning("connect attempt \(attempt) auth-failed; stopping retries")
                     return .authFailure(reason: ConnectFailureMessage.text(for: error))
                 }
@@ -360,7 +378,7 @@ public final class CameraSession {
                 let remaining = deadline.timeIntervalSinceNow
                 let effective = max(0, min(backoff, remaining))
                 if effective <= 0 { break }
-                connectionStage = .retrying(after: effective, reason: error.localizedDescription)
+                connectionStage = .retrying(after: effective, reason: ConnectFailureMessage.text(for: error))
                 // safe: cancellation throw is the intended exit path.
                 try? await Task.sleep(for: .seconds(effective))
             }
@@ -442,7 +460,7 @@ public final class CameraSession {
             password: credentials.password,
             useHTTPS: true
         )
-        client = CGIClient(credentials: https, tlsPolicy: tlsPolicy)
+        client = CGIClient(credentials: https, urlSession: urlSession, tlsPolicy: tlsPolicy)
         streamURLs = StreamURLs(credentials: https)
         usingHTTPSFallback = true
     }
@@ -458,7 +476,8 @@ public final class CameraSession {
     /// motion/AI events ride the Baichuan push stream (both independent of
     /// CGI), and PTZ routes through `BaichuanClient.ptzControl`. Recording
     /// search and CGI snapshots degrade gracefully until their Baichuan
-    /// equivalents land. Returns `true` when the session is now connected.
+    /// equivalents land. Returns `true` when that settled the connect: the
+    /// session is connected, or the camera refused the password.
     private func tryBaichuanControlFallback() async -> Bool {
         log.notice("HTTP and HTTPS refused; attempting Baichuan control over port 9000")
         connectionStage = .establishingPushChannel
@@ -467,15 +486,18 @@ public final class CameraSession {
             username: credentials.username,
             password: credentials.password
         )
-        let probe = BaichuanClient(credentials: creds)
+        let probe = makeBaichuanClient(creds)
         let deviceName: String
         do {
             try await probe.connect()
             deviceName = try await probe.login()
         } catch {
             await probe.close()
-            log.warning("Baichuan control fallback failed: \(error.localizedDescription, privacy: .public)")
-            return false
+            log.warning("Baichuan control fallback failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            guard case BaichuanError.loginRefused = error else { return false }
+            await client.refuseLogins()
+            fail(ConnectFailureMessage.text(for: .authRejected))
+            return true
         }
         // Release the probe connection before `startBaichuanEvents` opens the
         // persistent one — Reolink caps concurrent Baichuan logins per
@@ -545,7 +567,7 @@ public final class CameraSession {
     /// of the app on a different device is connected first, the second
     /// login fails. The retry loop covers that, plus brief network
     /// blips and hub reboots, so pushes resume automatically without
-    /// the user having to reconnect.
+    /// the user having to reconnect. A refused password ends it.
     private func startBaichuanEvents() {
         baichuanTask?.cancel()
         baichuanTask = Task { @MainActor [weak self] in
@@ -560,14 +582,16 @@ public final class CameraSession {
             )
             var backoffSeconds: UInt64 = 2
             let maxBackoffSeconds: UInt64 = 60
+            var refusals = 0
             while !Task.isCancelled, self.status == .connected {
-                let client = BaichuanClient(credentials: creds)
+                let client = self.makeBaichuanClient(creds)
                 self.baichuanClient = client
                 do {
                     try await client.connect()
                     let deviceName = try await client.login()
-                    log.info("Baichuan login OK device=\(deviceName, privacy: .public)")
+                    log.info("Baichuan login OK device=\(deviceName, privacy: .private)")
                     backoffSeconds = 2
+                    refusals = 0
                     // 0.7.0 Phase 4b — opportunistically capture
                     // the camera UID. Only fetched when we don't
                     // already have one stored AND haven't already
@@ -597,7 +621,11 @@ public final class CameraSession {
                     // Fall through to the retry below.
                     log.info("Baichuan alarm stream ended; will retry in \(backoffSeconds, privacy: .public)s")
                 } catch {
-                    log.warning("Baichuan task error (retrying in \(backoffSeconds, privacy: .public)s): \(error.localizedDescription, privacy: .public)")
+                    log.warning("Baichuan task error (retrying in \(backoffSeconds, privacy: .public)s): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+                    if case BaichuanError.loginRefused = error {
+                        refusals += 1
+                        if refusals == 2, await !self.checkRefusedPassword() { refusals = 1 }
+                    }
                 }
                 // Tear down the failed client before sleeping so the
                 // next iteration starts fresh. Skips the wait if the
@@ -610,6 +638,40 @@ public final class CameraSession {
             }
             self.baichuanClient = nil
         }
+    }
+
+    /// Baichuan refused the password twice. If the web API still takes it, the
+    /// password isn't the problem and the event loop may go on. If that refuses
+    /// it too, everything stops. Returns `false` when the web API didn't say.
+    func checkRefusedPassword() async -> Bool {
+        var settled = true
+        if usingBaichuanControl {
+            await client.refuseLogins()
+        } else {
+            await client.logout()
+            do {
+                _ = try await client.login()
+            } catch {
+                switch ConnectFailureMessage.classify(error) {
+                case .authRejected: await client.refuseLogins()
+                case .accountLocked: break   // the client remembers it
+                default: settled = false
+                }
+            }
+        }
+        _ = await endIfLoginRefused()
+        return settled
+    }
+
+    /// Ends a session whose password the camera refuses, so the person gets to
+    /// know and nothing keeps trying.
+    private func endIfLoginRefused() async -> Bool {
+        guard let refusal = await client.loginRefusal else { return false }
+        if status == .connected {
+            log.warning("The camera refuses the login; ending the session")
+            fail(ConnectFailureMessage.text(for: refusal))
+        }
+        return true
     }
 
     private func startBatterySubscriber(client: BaichuanClient) {
@@ -814,7 +876,7 @@ public final class CameraSession {
         pollManager.start()
     }
 
-    private func pollOnce() async {
+    func pollOnce() async {
         for ch in liveChannels where ch.isOnline && !Task.isCancelled {
             // safe: best-effort capability probe. Failure → keep the
             // last-known state for this channel; the next poll retries
@@ -823,11 +885,20 @@ public final class CameraSession {
             if let md = try? await client.send(Commands.getMdState(channel: ch.channel), as: MotionStateValue.self) {
                 motionState[ch.channel] = md.isTriggered
             }
-            guard !Task.isCancelled else { return }
+            guard await canGoOnPolling() else { return }
             // safe: same as above for AI state.
             if let ai = try? await client.send(Commands.getAiState(channel: ch.channel), as: AIStateValue.self) {
                 aiTriggered[ch.channel] = ai.anyTriggered
             }
+            guard await canGoOnPolling() else { return }
         }
+    }
+
+    /// A failed login ends the round, so a camera that is starting up gets its
+    /// second try at the next poll and not right away.
+    private func canGoOnPolling() async -> Bool {
+        if await endIfLoginRefused() { return false }
+        let token = await client.currentToken
+        return token != nil && !Task.isCancelled
     }
 }
