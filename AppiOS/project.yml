@@ -403,7 +403,6 @@ targets:
         CURRENT_PROJECT_VERSION: "19"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: Watch/ReolensWatch.entitlements
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "4"
     dependencies:

@@ -1,19 +1,16 @@
 #if !os(macOS)
+import ReolinkAPI
 import SwiftUI
 
-/// Metadata-only recordings list for the last 24 hours. The watch
-/// surfaces events the iPhone has already captured into the App
-/// Group's `RecentMotionEvents.plist`. Playback happens on the
-/// iPhone — tapping a row could later use NSUserActivity to hand off,
-/// but v1 keeps the watch screen as a read-only digest.
+/// Motion events from the last 24 hours, as the iPhone sent them. Rows
+/// can't be played; recordings are watched on the iPhone.
 struct WatchRecordingsView: View {
-    @State private var events: [WatchSharedContainer.RecentMotionEvent] = []
-
-    /// 86_400s — the agreed v1 window.
-    private static let window: TimeInterval = 24 * 60 * 60
+    @Environment(WatchModel.self) private var model
 
     var body: some View {
-        Group {
+        // Re-evaluated each minute so events age out while the screen is open.
+        TimelineView(.everyMinute) { context in
+            let events = model.recentEvents(now: context.date)
             if events.isEmpty {
                 ContentUnavailableView {
                     Label("Nothing in the last 24 h", systemImage: "moon.zzz")
@@ -29,43 +26,31 @@ struct WatchRecordingsView: View {
             }
         }
         .navigationTitle("Last 24 h")
-        .task { await pollUntilCancelled() }
-    }
-
-    private func pollUntilCancelled() async {
-        while !Task.isCancelled {
-            let cutoff = Date().addingTimeInterval(-Self.window)
-            events = WatchSharedContainer.Reader.readRecentMotionEvents()
-                .filter { $0.timestamp >= cutoff }
-            // 10s refresh: the underlying plist is updated by the
-            // iPhone's notification pipeline, which fires only on
-            // motion. Anything faster is wasted work.
-            try? await Task.sleep(for: .seconds(10))
-        }
     }
 }
 
 private struct WatchRecordingRow: View {
-    let event: WatchSharedContainer.RecentMotionEvent
+    let event: WatchPayload.Event
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(event.cameraName)
                     .font(.headline)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer()
-                Text(event.timestamp, style: .time)
+                Text(event.date, style: .time)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            if !event.aiTags.isEmpty {
-                Text(event.aiTags.joined(separator: " · "))
+            if !event.labels.isEmpty {
+                Text(event.labels.joined(separator: " · "))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 #endif

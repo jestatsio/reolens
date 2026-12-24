@@ -138,14 +138,10 @@ let package = Package(
             ]
         ),
         .target(
-            // 0.6.4 — Watch-app-facing library. Kept deliberately
-            // thin: a slim Codable mirror of `CameraEntry` so the
-            // watch can decode `cameras.json` from the App Group
-            // container without compiling all of AppShared (which
-            // pulls in SwiftUI views, AVFoundation playback, etc.).
-            // The watch target consumes this product from Xcode and
-            // adds its own minimal `@main` shell. See
-            // `Sources/AppWatch/README.md` for setup steps.
+            // 0.6.4 — Watch-app-facing library. Shows the `WatchPayload`
+            // (names, pictures, events) the iPhone sends over
+            // WatchConnectivity, so it never compiles AppShared.
+            // See `Sources/AppWatch/README.md`.
             name: "AppWatch",
             dependencies: ["ReolinkAPI"],
             path: "Sources/AppWatch",
@@ -307,6 +303,7 @@ let package = Package(
             name: "ReolensCLIKitTests",
             dependencies: ["ReolensCLIKit", "ReolensCore", "ReolensClient"],
             path: "Tests/ReolensCLIKitTests"
-        )
+        ),
+        .testTarget(name: "AppWatchTests", dependencies: ["AppWatch", "ReolinkAPI"], path: "Tests/AppWatchTests")
     ]
 )
