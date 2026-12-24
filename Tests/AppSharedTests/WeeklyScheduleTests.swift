@@ -186,4 +186,17 @@ struct WeeklyScheduleTests {
             Issue.record("Expected DecodingError.dataCorrupted, got: \(error)")
         }
     }
+
+    @Test("A point in the grid finds its cell, at full width and narrower", arguments: [
+        (CGPoint(x: 7, y: 25), 359, 0, 0),
+        (CGPoint(x: 157, y: 85), 359, 3, 10),
+        (CGPoint(x: 352, y: 145), 359, 6, 23),
+        (CGPoint(x: 126, y: 85), 287, 3, 10),
+        // The header, and points outside.
+        (CGPoint(x: 157, y: 2), 359, 0, 10),
+        (CGPoint(x: -20, y: 900), 359, 6, 0),
+    ])
+    func cellAtPoint(point: CGPoint, width: Double, day: Int, hour: Int) {
+        #expect(WeeklyScheduleEditor.cell(at: point, gridWidth: width) == .init(weekday: day, hour: hour))
+    }
 }

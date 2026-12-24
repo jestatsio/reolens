@@ -410,7 +410,7 @@ public struct RecordingsView: View {
                 }
             },
             onExport: { save($0, to: $1) },
-            transferable: { BookmarkClipTransferable.make(bookmark: $0, cameraName: session.entry.displayName) },
+            transferable: { BookmarkClipTransferable.make(bookmark: $0, cameraName: channel.title) },
             exportStatus: $bookmarksStatus
         )
         .fileExporter(

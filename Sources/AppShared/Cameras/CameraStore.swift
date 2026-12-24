@@ -427,7 +427,7 @@ public final class CameraStore {
 
     /// Every camera in the order of the sidebar, those on a hub one by one.
     public var allCameras: [SidebarSelection] {
-        orderedCameras().flatMap { entry in
+        orderedCameras().flatMap { entry -> [SidebarSelection] in
             let channels = sessions[entry.id]?.liveChannels ?? []
             return channels.count > 1
                 ? channels.map { .channel(deviceID: entry.id, channel: $0.channel) }

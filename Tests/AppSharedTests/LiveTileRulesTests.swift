@@ -1,26 +1,14 @@
 import Testing
 import Foundation
-import ReolinkAPI
-import ReolinkStreaming
 @testable import AppShared
 
 @Suite("Live tile rules")
 struct LiveTileRulesTests {
-    @Test("a portrait frame turns upright on top of the user's choice, main and sub in opposite directions", arguments: [
-        (0, CGSize(width: 1920, height: 1080), StreamKind.main, 0),
-        (0, CGSize(width: 1080, height: 1920), .sub, 90),
-        (0, CGSize(width: 1080, height: 1920), .main, 270),
-        (270, CGSize(width: 1080, height: 1920), .sub, 0),
-        (90, CGSize(width: 1080, height: 1920), .main, 0),
-        (-90, CGSize(width: 1920, height: 1080), .sub, 270),
+    @Test("the turn that puts the video upright comes on top of the user's choice", arguments: [
+        (0, 0, 0), (90, 0, 90), (270, 90, 0), (90, 270, 0), (-90, 0, 270),
     ])
-    func rotation(user: Int, frame: CGSize, stream: StreamKind, expected: Int) {
-        #expect(LiveTileRules.rotation(user: user, frame: frame, stream: stream) == expected)
-    }
-
-    @Test("no frame yet means only the user's choice counts")
-    func rotationWithoutFrame() {
-        #expect(LiveTileRules.rotation(user: 90, frame: nil, stream: .main) == 90)
+    func rotation(user: Int, turn: Int, expected: Int) {
+        #expect(LiveTileRules.rotation(user: user, turn: turn) == expected)
     }
 
     @Test("only a frame at least twice as long as it is high is dual-lens")

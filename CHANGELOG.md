@@ -75,7 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Privacy zones are drawn on the whole picture, as the camera sees it.**
   Zones could end up in another place on dual-lens cameras.
 - **You can leave the weekly schedules on the Mac.** They had no way back. A
-  camera that doesn't share its schedule says so.
+  camera that doesn't share its schedule says so. Dragging over the hours now
+  changes the ones under the pointer, and a whole day fits on an iPhone.
 - **Search finds the cameras on a hub** by their own names.
 - **⌘1 to ⌘9 also open the cameras on a hub.**
 - **Low and High play the same moment** of a recording, also when the camera

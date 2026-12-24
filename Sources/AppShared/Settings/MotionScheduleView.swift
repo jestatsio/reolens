@@ -66,6 +66,7 @@ public struct MotionScheduleView: View {
             }
         }
         .padding()
+        .interactiveDismissDisabled(hasChanges)
         .task { await load() }
         .sheet(item: Binding(
             get: { editingTag.map { TagEdit(tag: $0) } },
@@ -262,7 +263,7 @@ public struct MotionScheduleView: View {
         } catch ReolinkClientError.emptyResponse {
             // An answer without a schedule in it.
             showUnavailable()
-        } catch is DecodingError {
+        } catch ReolinkClientError.malformedResponse {
             // 0.6.1 — Firmware returned a payload that doesn't fit
             // either of the two documented `MdAlarm` shapes
             // (`schedule.table` canonical or `scheduleTable.mainStream`
@@ -287,9 +288,7 @@ public struct MotionScheduleView: View {
         }
     }
 
-    /// No schedule to show.
-    /// Used for both the explicit Reolink `-9 notSupport` path and
-    /// the 0.6.1 firmware-shape-mismatch fallback.
+    /// The camera refused to tell its schedule, or told it in an unknown form.
     private func showUnavailable() {
         originalMain = WeeklySchedule()
         workingMain = originalMain
@@ -325,6 +324,9 @@ public struct MotionScheduleView: View {
             }
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
             applyError = "Camera firmware rejected the write — motion schedule isn't writable here. (Reolink error -9)"
+            // Show what the camera has, not what it refused.
+            workingMain = originalMain
+            workingTagOverrides = originalTagOverrides
             loadPhase = .unsupported
         } catch {
             applyError = ConnectFailureMessage.text(for: error)

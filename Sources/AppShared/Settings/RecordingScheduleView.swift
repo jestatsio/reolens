@@ -59,6 +59,7 @@ public struct RecordingScheduleView: View {
             }
         }
         .padding()
+        .interactiveDismissDisabled(working != original)
         .task { await load() }
         .overlay(alignment: .bottom) {
             if let applyToast {
@@ -135,7 +136,7 @@ public struct RecordingScheduleView: View {
         } catch ReolinkClientError.emptyResponse {
             // An answer without a schedule in it.
             showUnavailable()
-        } catch is DecodingError {
+        } catch ReolinkClientError.malformedResponse {
             // 0.6.1 — Firmware returned a payload that doesn't fit
             // either documented `Rec` shape. Per AGENTS.md §7 this is
             // a firmware variance, not a network problem — degrade to
@@ -156,9 +157,7 @@ public struct RecordingScheduleView: View {
         }
     }
 
-    /// No schedule to show.
-    /// Used for both the explicit Reolink `-9 notSupport` path and
-    /// the 0.6.1 firmware-shape-mismatch fallback.
+    /// The camera refused to tell its schedule, or told it in an unknown form.
     private func showUnavailable() {
         original = WeeklySchedule()
         working = original
@@ -184,6 +183,8 @@ public struct RecordingScheduleView: View {
             }
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
             applyError = "Camera firmware rejected the write — schedule isn't writable here. (Reolink error -9)"
+            // Show what the camera has, not what it refused.
+            working = original
             loadPhase = .unsupported
         } catch {
             applyError = ConnectFailureMessage.text(for: error)

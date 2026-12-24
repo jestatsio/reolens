@@ -124,10 +124,11 @@ struct LivePlaceholderView: View {
     /// 0.5.1 — hubs auto-expand by default; collapse state syncs
     /// across devices through `HubExpansionStore` (iCloud KV).
     private func bindingForExpansion(deviceID: UUID) -> Binding<Bool> {
-        Binding(
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Binding(
             // A collapsed hub would hide the camera that was found.
-            get: { !searchText.isEmpty || store.hubExpansion.isExpanded(deviceID: deviceID) },
-            set: { if searchText.isEmpty { store.hubExpansion.setExpanded($0, for: deviceID) } }
+            get: { isSearching || store.hubExpansion.isExpanded(deviceID: deviceID) },
+            set: { if !isSearching { store.hubExpansion.setExpanded($0, for: deviceID) } }
         )
     }
 }

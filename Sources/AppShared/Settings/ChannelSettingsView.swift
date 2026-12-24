@@ -248,11 +248,12 @@ public struct ChannelSettingsView: View {
         }
     }
 
-    /// The saved picture, for the privacy-zone editor. Nil when the user turned
-    /// this camera's video: the saved picture may be turned too, and a zone drawn
-    /// on it would cover another part of what the camera sees.
+    /// The saved picture, for the privacy-zone editor. Nil when it may be turned
+    /// another way than the camera sees, because a zone drawn on it would then
+    /// cover another part: when the user turned the video, and with two lenses,
+    /// whose video the app turns.
     private var savedBackground: PrivacyZoneBackgroundImage? {
-        guard StreamKind.allCases.allSatisfy({
+        guard !session.isDualLens(channel: channel.channel), StreamKind.allCases.allSatisfy({
             store.rotation(for: session.entry.id, channel: channel.channel, stream: $0) == 0
         }) else { return nil }
         return CameraPreviewService.shared.cachedData(cameraID: session.entry.id, channel: channel.channel)

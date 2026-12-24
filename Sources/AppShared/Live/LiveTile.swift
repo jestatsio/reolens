@@ -34,6 +34,8 @@ public struct LiveTile: View {
     /// a start nobody wants any more gives up its turn. `preferPreview` and
     /// `paused` can't tell it: it holds the values from when it began.
     @State private var startTask: Task<Void, Never>?
+    /// Saves the picture for the grid and the widget.
+    @State private var previewTask: Task<Void, Never>?
     @State private var isVisible = false
     @State private var snapshotMessage: SnapshotMessage?
 
@@ -64,7 +66,7 @@ public struct LiveTile: View {
 
     public var body: some View {
         // Read here so the tile lays out again when the first frame arrives.
-        let rotation = LiveTileRules.rotation(user: userRotation, frame: player?.naturalSize, stream: stream)
+        let rotation = LiveTileRules.rotation(user: userRotation, turn: player?.uprightTurn ?? 0)
         let isBatteryIdle = needsWake && player == nil
 
         ZStack(alignment: .topLeading) {
@@ -131,6 +133,8 @@ public struct LiveTile: View {
         .task(id: channel.channel) { resume() }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
+            // The saved picture is turned the way the video was.
+            if player?.naturalSize != nil { capturePreviewWhenReady() }
         }
         // A new layout can keep the tile and its player.
         .onChange(of: centerCropPreview) { _, crops in
@@ -175,6 +179,8 @@ public struct LiveTile: View {
             onPlayerChanged?(nil)
         }
         .onChange(of: player == nil) { _, _ in
+            // The layout can change while the tile waits for its turn.
+            player?.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
             onPlayerChanged?(player)
         }
     }
@@ -449,9 +455,11 @@ public struct LiveTile: View {
             let channelName = (channel.name?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
             return channelName ?? session.entry.displayName
         }()
-        Task { @MainActor in
+        previewTask?.cancel()
+        previewTask = Task { @MainActor in
             for attempt in 1...5 {
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)
+                if Task.isCancelled { return }
                 guard let cgImage = player?.currentSnapshot() else { continue }
                 Task.detached(priority: .utility) {
                     await CameraPreviewService.shared.storeFromLiveAndPublishToWidget(
@@ -515,9 +523,9 @@ extension ChannelStatus {
 
 /// The live tile's decisions, apart from the view so they can be tested.
 enum LiveTileRules {
-    /// The user's rotation, plus the turn that puts a portrait frame upright.
-    static func rotation(user: Int, frame: CGSize?, stream: StreamKind) -> Int {
-        ((user + (frame.map(stream.uprightTurn) ?? 0)) % 360 + 360) % 360
+    /// The user's rotation, plus the turn that puts the video upright.
+    static func rotation(user: Int, turn: Int) -> Int {
+        ((user + turn) % 360 + 360) % 360
     }
 
     static func neighbors(of channel: Int, in order: [Int]) -> (earlier: Int?, later: Int?) {

@@ -1,7 +1,13 @@
 import CoreGraphics
+import Foundation
 import ReolinkAPI
 
-public extension StreamKind {
+extension StreamKind {
+    /// Which stream of the camera an address from `StreamURLs` asks for.
+    init(address: URL) {
+        self = StreamKind.allCases.first { address.path.hasSuffix("_\($0.rawValue)") } ?? .main
+    }
+
     /// Degrees clockwise that put a frame upright. Some dual-lens cameras send
     /// portrait frames, and turn the main stream the other way than the sub
     /// stream. Landscape frames are upright already.

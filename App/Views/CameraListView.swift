@@ -196,10 +196,11 @@ struct DeviceSidebarRow: View {
     /// first sight; collapse state syncs across the user's devices via
     /// `HubExpansionStore` (NSUbiquitousKeyValueStore-backed).
     private func bindingForExpansion(deviceID: UUID) -> Binding<Bool> {
-        Binding(
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Binding(
             // A collapsed hub would hide the camera that was found.
-            get: { !searchText.isEmpty || store.hubExpansion.isExpanded(deviceID: deviceID) },
-            set: { if searchText.isEmpty { store.hubExpansion.setExpanded($0, for: deviceID) } }
+            get: { isSearching || store.hubExpansion.isExpanded(deviceID: deviceID) },
+            set: { if !isSearching { store.hubExpansion.setExpanded($0, for: deviceID) } }
         )
     }
 }

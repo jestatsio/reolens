@@ -34,6 +34,7 @@ public struct WeeklyScheduleEditor: View {
 
     @State private var dragOrigin: WeeklySchedule.CellCoord?
     @State private var dragSetValue: Bool = true
+    @State private var gridWidth: CGFloat = 0
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -71,7 +72,10 @@ public struct WeeklyScheduleEditor: View {
                 ForEach(0..<24, id: \.self) { hour in
                     Text("\(hour)")
                         .font(.system(size: 9).monospacedDigit())
-                        .frame(width: 14, height: 14)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: 14)
+                        .frame(height: 14)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -83,6 +87,9 @@ public struct WeeklyScheduleEditor: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+        .contentShape(.rect)
+        .gesture(dragGesture)
     }
 
     private func cell(day: Int, hour: Int) -> some View {
@@ -90,13 +97,14 @@ public struct WeeklyScheduleEditor: View {
         let isOn = schedule.isEnabled(at: coord)
         return Rectangle()
             .fill(isOn ? Color.accentColor : Color.secondary.opacity(0.18))
-            .frame(width: 14, height: 18)
+            // Narrower on an iPhone, so that all 24 hours fit.
+            .frame(maxWidth: 14)
+            .frame(height: 18)
             .contentShape(.rect)
             .onTapGesture {
                 guard readOnlyReason == nil else { return }
                 schedule.toggle(coord)
             }
-            .gesture(dragGesture)
             // 0.6.1 — Each cell announces day/hour/state so VoiceOver
             // users can navigate the grid. Without this the 168 cells
             // are an opaque visual mass. AGENTS.md §9: never convey
@@ -115,23 +123,24 @@ public struct WeeklyScheduleEditor: View {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
                 guard readOnlyReason == nil else { return }
-                let coord = coordinate(from: value.location)
                 if dragOrigin == nil {
-                    dragOrigin = coord
-                    dragSetValue = !schedule.isEnabled(at: coord)
+                    let origin = Self.cell(at: value.startLocation, gridWidth: gridWidth)
+                    dragOrigin = origin
+                    dragSetValue = !schedule.isEnabled(at: origin)
+                    schedule.set(origin, to: dragSetValue)
                 }
-                schedule.set(coord, to: dragSetValue)
+                schedule.set(Self.cell(at: value.location, gridWidth: gridWidth), to: dragSetValue)
             }
             .onEnded { _ in
                 dragOrigin = nil
             }
     }
 
-    /// Snap a touch point back to a (day, hour) cell. Hard-coded to
-    /// the cell dimensions above; if those change, update here too.
-    private func coordinate(from point: CGPoint) -> WeeklySchedule.CellCoord {
-        let hour = max(0, min(23, Int(point.x / 15)))
-        let day = max(0, min(6, Int((point.y - 14) / 20)))
+    /// The cell under a point of `grid`, or the nearest one. Follows the sizes
+    /// above: 16 points of header, rows of 20, and 1 point between two hours.
+    static func cell(at point: CGPoint, gridWidth: CGFloat) -> WeeklySchedule.CellCoord {
+        let hour = max(0, min(23, Int(point.x / max(1, (gridWidth + 1) / 24))))
+        let day = max(0, min(6, Int((point.y - 16) / 20)))
         return WeeklySchedule.CellCoord(weekday: day, hour: hour)
     }
 

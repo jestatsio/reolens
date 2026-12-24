@@ -259,10 +259,7 @@ struct TVLiveFullscreenView: View {
                 )
             } else {
                 if let player {
-                    LiveVideoView(
-                        player: player,
-                        rotationDegrees: player.naturalSize.map(StreamKind.main.uprightTurn) ?? 0
-                    )
+                    LiveVideoView(player: player, rotationDegrees: player.uprightTurn)
                     .ignoresSafeArea()
                     .accessibilityElement()
                     .accessibilityLabel(tile.name)
