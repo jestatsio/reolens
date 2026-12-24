@@ -470,7 +470,7 @@ public struct RecordingsView: View {
                         if !Task.isCancelled { bookmarksStatus = "Export failed: \(ConnectFailureMessage.text(for: error))" }
                         return
                     }
-                    source = try await PlayableRecordingTransferable.fullDownload(from: url)
+                    source = try await PlayableRecordingTransferable.fullDownload(from: url, camera: session.entry.id)
                 }
                 let from = max(0, bookmark.startDate.timeIntervalSince(fileStart))
                 let to = max(from, bookmark.endDate.timeIntervalSince(fileStart))

@@ -62,12 +62,12 @@ extension PlayableRecordingTransferable: Transferable {
         }
 
         // Recording cache hit.
-        if let cached = RecordingDownloader.cachedFile(for: variant.url) {
+        if let cached = RecordingDownloader.cachedFile(for: variant.url, camera: item.recording.cameraID) {
             return try await applyTrimIfNeeded(sourceURL: cached, item: item)
         }
 
         // Cold path: spin up a fresh downloader and await completion.
-        let url = try await fullDownload(from: variant.url)
+        let url = try await fullDownload(from: variant.url, camera: item.recording.cameraID)
         return try await applyTrimIfNeeded(sourceURL: url, item: item)
     }
 
@@ -88,8 +88,8 @@ extension PlayableRecordingTransferable: Transferable {
     /// own downloader, so canceling one can't stop playback, Share or the
     /// Local API, which fetch for themselves.
     @MainActor
-    static func fullDownload(from url: URL) async throws -> URL {
-        let downloader = RecordingDownloader()
+    static func fullDownload(from url: URL, camera: UUID) async throws -> URL {
+        let downloader = RecordingDownloader(camera: camera)
         downloader.start(url: url)
         await withTaskCancellationHandler {
             await downloader.finish()

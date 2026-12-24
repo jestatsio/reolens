@@ -108,7 +108,7 @@ public struct LiveCameraAPI: CameraAPI {
             // RecordingDownloader when that matters.
             let token = try await session.client.login().name
             let url = await session.streamURLs.recordingDownload(source: recording, token: token)
-            let file = try await PlayableRecordingTransferable.fullDownload(from: url)
+            let file = try await PlayableRecordingTransferable.fullDownload(from: url, camera: session.entry.id)
             // Devices can report an error with HTTP 200, which would be cached as the clip.
             guard Self.isMP4(file) else {
                 try? FileManager.default.removeItem(at: file)

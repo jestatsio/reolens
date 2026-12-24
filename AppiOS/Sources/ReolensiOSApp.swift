@@ -63,6 +63,7 @@ struct ReolensiOSApp: App {
                     // handles the daily fire.
                     await DigestScheduler.shared.reconcileSchedule()
                     DescriptionSwitch.shared.start()
+                    Task.detached(priority: .background) { RecordingDownloader.removeOldCache() }
 
                     // CloudKit motion-event subscription (0.4.1).
                     // Installs idempotently on every launch — CloudKit

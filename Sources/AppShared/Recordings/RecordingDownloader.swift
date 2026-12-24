@@ -62,12 +62,14 @@ public final class RecordingDownloader {
     /// path has too much setup overhead to pay back for tiny files.
     private static let minSizeForParallel: Int64 = 512 * 1024
 
+    private let camera: UUID
     private let session: URLSession
     private var workTask: Task<Void, Never>?
     private var legacyTask: URLSessionDownloadTask?
     private var legacyObservations: [NSKeyValueObservation] = []
 
-    public init() {
+    public init(camera: UUID) {
+        self.camera = camera
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 1800
@@ -84,7 +86,7 @@ public final class RecordingDownloader {
 
     // MARK: - Cache
 
-    /// Cache directory under `~/Library/Caches/Reolens/recordings/`.
+    /// Cache directory under `~/Library/Caches/Reolens/clips/`.
     /// iOS may purge it under disk pressure; macOS persists it until
     /// the user clears system caches. The downloader writes every
     /// completed recording here so re-tapping a clip the user has
@@ -92,21 +94,29 @@ public final class RecordingDownloader {
     /// download. Reolink recordings are immutable for a given
     /// (camera, timestamp) — safe to cache without invalidation.
     nonisolated static func cacheDirectory() -> URL? {
+        if let folder = RecordingFiles.testFolder { return folder }
         let fm = FileManager.default
         guard let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
         let dir = caches.appendingPathComponent("Reolens", isDirectory: true)
-            .appendingPathComponent("recordings", isDirectory: true)
+            .appendingPathComponent("clips", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
+    /// Deletes the clips that version 0.10 and older stored under their name
+    /// alone. Nothing finds them anymore. Called at launch.
+    nonisolated public static func removeOldCache(in caches: URL = .cachesDirectory) {
+        try? FileManager.default.removeItem(at: caches.appending(path: "Reolens/recordings"))
+    }
+
     /// Compute the cache filename for a given Reolink download URL.
     /// Uses the `?source=` query parameter — that's the canonical
-    /// recording filename the CGI Download endpoint expects, and it
-    /// uniquely identifies the clip across cameras and time. Returns
+    /// recording filename the CGI Download endpoint expects. It is
+    /// unique on one hub or camera only, so `camera` (the device's
+    /// `CameraEntry.id`) is part of the name too. Returns
     /// nil if the URL doesn't have a `source` param (which means it
     /// isn't a Reolink Download URL we should be caching anyway).
-    nonisolated static func cacheFilename(for downloadURL: URL) -> String? {
+    nonisolated static func cacheFilename(for downloadURL: URL, camera: UUID) -> String? {
         guard let components = URLComponents(url: downloadURL, resolvingAgainstBaseURL: false),
               let items = components.queryItems,
               let source = items.first(where: { $0.name == "source" })?.value,
@@ -124,15 +134,15 @@ public final class RecordingDownloader {
         if !safe.lowercased().hasSuffix(".mp4") {
             safe += ".mp4"
         }
-        return safe
+        return "\(camera.uuidString)_\(safe)"
     }
 
     /// Return the cached file URL for `downloadURL` if one exists on
     /// disk, otherwise nil. Used by `start(url:)` to short-circuit
     /// the download flow.
-    nonisolated static func cachedFile(for downloadURL: URL) -> URL? {
+    nonisolated static func cachedFile(for downloadURL: URL, camera: UUID) -> URL? {
         guard let dir = cacheDirectory(),
-              let name = cacheFilename(for: downloadURL) else { return nil }
+              let name = cacheFilename(for: downloadURL, camera: camera) else { return nil }
         let path = dir.appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: path.path) ? path : nil
     }
@@ -141,9 +151,9 @@ public final class RecordingDownloader {
     /// taps don't re-download. Returns the cache URL on success, or
     /// the original temp URL if the move failed (we still hand the
     /// caller a playable file even if caching failed).
-    nonisolated static func promoteToCache(tempURL: URL, downloadURL: URL) -> URL {
+    nonisolated static func promoteToCache(tempURL: URL, downloadURL: URL, camera: UUID) -> URL {
         guard let dir = cacheDirectory(),
-              let name = cacheFilename(for: downloadURL) else { return tempURL }
+              let name = cacheFilename(for: downloadURL, camera: camera) else { return tempURL }
         let cachePath = dir.appendingPathComponent(name)
         // Overwrite any stale cache entry (shouldn't happen since we
         // check the cache before downloading, but harmless and keeps
@@ -197,8 +207,8 @@ public final class RecordingDownloader {
         // file. Reolink recordings are immutable (a given timestamped
         // clip never changes), so a content-stable cache hit is always
         // safe to serve without re-downloading.
-        if let cached = Self.cachedFile(for: url) {
-            log.info("Using cached recording at \(cached.path, privacy: .public)")
+        if let cached = Self.cachedFile(for: url, camera: camera) {
+            log.info("Using a cached recording")
             localURL = cached
             // Report the full size up front so the UI doesn't flash a
             // progress bar at zero before switching to .ready.
@@ -336,7 +346,7 @@ public final class RecordingDownloader {
             await finishWithFailure("Couldn't write file: \(error.localizedDescription)")
             return
         }
-        let final = Self.promoteToCache(tempURL: dest, downloadURL: downloadURL)
+        let final = Self.promoteToCache(tempURL: dest, downloadURL: downloadURL, camera: camera)
         let size = Int64(data.count)
         totalBytes = size
         bytesReceived = size
@@ -400,8 +410,8 @@ public final class RecordingDownloader {
 
         if ranges.isEmpty {
             // The first chunk was the whole file.
-            let final = Self.promoteToCache(tempURL: dest, downloadURL: url)
-            log.info("Parallel download complete in one chunk: \(total) bytes → \(final.lastPathComponent, privacy: .public)")
+            let final = Self.promoteToCache(tempURL: dest, downloadURL: url, camera: camera)
+            log.info("Parallel download complete in one chunk: \(total) bytes")
             localURL = final
             bytesReceived = total
             state = .ready
@@ -482,8 +492,8 @@ public final class RecordingDownloader {
         let finalSize = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? total
         // Move the completed file into the cache directory so a future
         // tap on the same recording skips the download entirely.
-        let final = Self.promoteToCache(tempURL: dest, downloadURL: url)
-        log.info("Parallel download complete: \(finalSize) bytes → \(final.lastPathComponent, privacy: .public)")
+        let final = Self.promoteToCache(tempURL: dest, downloadURL: url, camera: camera)
+        log.info("Parallel download complete: \(finalSize) bytes")
         localURL = final
         bytesReceived = total
         state = .ready
@@ -627,8 +637,8 @@ public final class RecordingDownloader {
             // Move the completed file into the cache so re-taps don't
             // re-download. Falls back to the original temp path on
             // failure — the file is still playable, just not cached.
-            let final = Self.promoteToCache(tempURL: dest, downloadURL: downloadURL)
-            log.info("Single-stream download done: \(size) bytes → \(final.lastPathComponent, privacy: .public)")
+            let final = Self.promoteToCache(tempURL: dest, downloadURL: downloadURL, camera: camera)
+            log.info("Single-stream download done: \(size) bytes")
             if totalBytes <= 0 { totalBytes = size }
             bytesReceived = size
             localURL = final

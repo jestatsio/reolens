@@ -46,21 +46,21 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
     /// completion / total size if needed.
     public let engine: StreamingEngine
 
-    public init(upstreamURL: URL) {
+    public init(upstreamURL: URL, camera: UUID) {
         self.upstreamURL = upstreamURL
-        // Use a stable host derived from the upstream URL's `source=`
-        // query item so two different clips never collide on the
+        // Use a stable host derived from the camera and the upstream URL's
+        // `source=` query item so two different clips never collide on the
         // resource-loader bookkeeping. Falls back to a UUID for URLs
         // missing the param (shouldn't happen for Reolink Download
         // endpoints but keeps us safe).
-        let host = Self.assetHost(for: upstreamURL)
+        let host = Self.assetHost(for: upstreamURL, camera: camera)
         var components = URLComponents()
         components.scheme = PlaybackScheme.value
         components.host = host
         components.path = "/clip.mp4"
         // safe: components are all valid characters
         self.placeholderURL = components.url!
-        self.engine = StreamingEngine(upstreamURL: upstreamURL)
+        self.engine = StreamingEngine(upstreamURL: upstreamURL, camera: camera)
         super.init()
     }
 
@@ -72,7 +72,7 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
 
     // MARK: - Host derivation
 
-    private static func assetHost(for url: URL) -> String {
+    private static func assetHost(for url: URL, camera: UUID) -> String {
         // safe: malformed URL → fall back to a UUID-derived host. The
         // host doesn't carry meaning, just uniqueness.
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -84,7 +84,7 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
         // punctuation chars. Reolink source names are mostly
         // filesystem-safe but contain `.` and `_`; map to `-`.
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
-        let lowered = source.lowercased()
+        let lowered = "\(camera.uuidString)-\(source)".lowercased()
         let mapped = lowered.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }
         var s = String(mapped)
         // Collapse runs of hyphens so the URL stays readable in
@@ -140,6 +140,7 @@ private extension String {
 public actor StreamingEngine {
 
     public let upstreamURL: URL
+    private let camera: UUID
 
     /// Total file size from the upstream. Nil until the first probe
     /// resolves. Reolink returns 206 with `Content-Range: bytes
@@ -200,8 +201,9 @@ public actor StreamingEngine {
         return URLSession(configuration: config)
     }()
 
-    public init(upstreamURL: URL) {
+    public init(upstreamURL: URL, camera: UUID) {
         self.upstreamURL = upstreamURL
+        self.camera = camera
     }
 
     // MARK: - Public entry points
@@ -215,7 +217,7 @@ public actor StreamingEngine {
         // completed file in the recordings cache (from a prior
         // session or a parallel `RecordingDownloader`), serve that
         // and skip the network entirely.
-        if !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL) {
+        if !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL, camera: camera) {
             let size = (try? FileManager.default.attributesOfItem(atPath: cached.path)[.size] as? Int64) ?? 0
             if size > 0 {
                 totalBytes = size
@@ -557,10 +559,10 @@ public actor StreamingEngine {
     /// the streaming loader share state.
     private func completePromotion() {
         guard let scratchURL else { return }
-        let cached = RecordingDownloader.promoteToCache(tempURL: scratchURL, downloadURL: upstreamURL)
+        let cached = RecordingDownloader.promoteToCache(tempURL: scratchURL, downloadURL: upstreamURL, camera: camera)
         completedFileURL = cached
         self.scratchURL = cached
         isComplete = true
-        log.info("Streaming complete; promoted to cache at \(cached.lastPathComponent, privacy: .public)")
+        log.info("Streaming complete; promoted to cache")
     }
 }

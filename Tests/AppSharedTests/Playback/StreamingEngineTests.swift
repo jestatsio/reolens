@@ -15,7 +15,7 @@ struct StreamingEngineCoverageTests {
     private func makeEngine() -> StreamingEngine {
         // The upstream URL doesn't matter for these tests — we only
         // exercise the in-memory coverage math.
-        StreamingEngine(upstreamURL: URL(string: "https://hub.test/clip.mp4")!)
+        StreamingEngine(upstreamURL: URL(string: "https://hub.test/clip.mp4")!, camera: UUID())
     }
 
     @Test("Adding a fresh range covers exactly its bytes")
@@ -127,9 +127,42 @@ struct FullDownloadTests {
     func finishes() async throws {
         let camera = try LoopbackCamera(clip: "whole clip")
         defer { camera.listener.cancel() }
-        let file = try await PlayableRecordingTransferable.fullDownload(from: try #require(await camera.start()))
+        let file = try await PlayableRecordingTransferable.fullDownload(from: try #require(await camera.start()), camera: UUID())
         defer { try? FileManager.default.removeItem(at: file) }
         #expect(try String(contentsOf: file, encoding: .utf8) == "whole clip")
+    }
+
+    @Test("two cameras with a clip of the same name each get their own", .ownRecordingFolder, .timeLimit(.minutes(1)))
+    func sameNameTwoCameras() async throws {
+        func save(_ clip: String, from cameraID: UUID) async throws -> String {
+            let camera = try LoopbackCamera(clip: clip)
+            defer { camera.listener.cancel() }
+            let url = try #require(await camera.start()).appending(queryItems: [.init(name: "source", value: "Mp4Record/RecM01.mp4")])
+            let recording = PlayableRecording(
+                id: "clip", displayName: "clip", cameraID: cameraID, cameraName: "Test", channel: 0, startDate: nil, endDate: nil,
+                highQuality: .init(url: url, file: nil), lowQuality: nil, initialQuality: .high
+            )
+            let file = try await RecordingPlaybackEngine(recording: recording).prepareFullDownload(quality: .high)
+            return try String(contentsOf: file, encoding: .utf8)
+        }
+        let porch = UUID(), driveway = UUID()
+        #expect(try await save("\0\0\0 ftyp porch", from: porch) == "\0\0\0 ftyp porch")
+        #expect(try await save("\0\0\0 ftyp driveway", from: driveway) == "\0\0\0 ftyp driveway")
+        // Found again, without asking the camera.
+        #expect(try await save("\0\0\0 ftyp asked again", from: porch) == "\0\0\0 ftyp porch")
+    }
+
+    @Test("clips stored under the old names are deleted, and nothing else")
+    func removeOldCache() throws {
+        let caches = FileManager.default.temporaryDirectory.appending(path: "caches-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: caches) }
+        for folder in ["recordings", "thumbs"] {
+            let folder = caches.appending(path: "Reolens/\(folder)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("clip".utf8).write(to: folder.appending(path: "file"))
+        }
+        RecordingDownloader.removeOldCache(in: caches)
+        #expect(try FileManager.default.subpathsOfDirectory(atPath: caches.path).sorted() == ["Reolens", "Reolens/thumbs", "Reolens/thumbs/file"])
     }
 
     /// What Cancel, or closing the screen, relies on. The camera never answers,
@@ -139,7 +172,7 @@ struct FullDownloadTests {
         let camera = try LoopbackCamera()
         defer { camera.listener.cancel() }
         let url = try #require(await camera.start())
-        let wait = Task { try await PlayableRecordingTransferable.fullDownload(from: url) }
+        let wait = Task { try await PlayableRecordingTransferable.fullDownload(from: url, camera: UUID()) }
         for await _ in camera.requested.stream { break }
         let elapsed = await ContinuousClock().measure {
             wait.cancel()
