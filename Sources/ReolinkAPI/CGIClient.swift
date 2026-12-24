@@ -69,6 +69,11 @@ public actor CGIClient {
         let rest = refusal.map { $0.until - now() } ?? .zero
         return rest > .zero ? rest : Self.firstRest
     }
+    /// After a new login failed that wasn't needed yet. Two in a row could end a
+    /// session that still works.
+    private var earlyLoginRests: ContinuousClock.Instant?
+    /// When the login that an early one replaced runs out on the camera.
+    private var replacedLoginEnds: Date?
     private var turnTaken = false
     private var turnWaiters: [CheckedContinuation<Void, any Error>] = []
     private var transportBusy = false
@@ -108,6 +113,8 @@ public actor CGIClient {
     }
 
     public var currentToken: Token? { token }
+    /// For tests: a login of any age.
+    func setToken(_ token: Token) { self.token = token }
 
     public func login() async throws -> Token {
         if let token, !token.isExpiring() {
@@ -115,6 +122,32 @@ public actor CGIClient {
         }
         // One that ran out is no login, and `currentToken` must not say so.
         token = nil
+        return try await newLogin()
+    }
+
+    /// A login that lasts at least `duration`, for an address that is used that
+    /// long, such as a recording's. If the camera gives shorter ones, one that is
+    /// less than ten minutes old is enough, or has half its time left. The one
+    /// before stays open on the camera until it runs out, because others may still
+    /// use it. If there is no new one, it has to do, for the next five minutes too.
+    public func login(lasting duration: TimeInterval) async throws -> Token {
+        let current = try await login()
+        // Not again while the replaced one is open: a camera allows only a few logins.
+        let isOneOpen = replacedLoginEnds.map { Date() < $0 } ?? false
+        let enough = min(duration, isOneOpen ? current.leaseTime / 2 : max(current.leaseTime / 2, current.leaseTime - 600))
+        guard current.isExpiring(within: enough), earlyLoginRests.map({ now() >= $0 }) ?? true else { return current }
+        do {
+            let new = try await newLogin()
+            replacedLoginEnds = current.expiresAt
+            return new
+        } catch {
+            try Task.checkCancellation()
+            earlyLoginRests = now() + Self.firstRest
+            return current
+        }
+    }
+
+    private func newLogin() async throws -> Token {
         if let loginRefusal { throw loginRefusal }
         if let existing = loginTask {
             return try await existing.value
