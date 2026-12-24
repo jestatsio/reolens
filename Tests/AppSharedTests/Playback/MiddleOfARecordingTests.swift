@@ -150,7 +150,7 @@ struct MiddleOfARecordingTests {
 
     @Test("one lost request while it waits paused doesn't keep the recording from playing")
     func lostRequest() async throws {
-        let clip = try await Self.tenMinutes.value, middle = middle(of: clip), lost = OSAllocatedUnfairLock(initialState: 0.0)
+        let clip = try await Self.tenMinutes.value, middle = middle(of: clip), lost = OSAllocatedUnfairLock(initialState: 0)
         let (camera, _) = try serve(clip) { start in
             guard middle.contains(start), lost.withLock({ $0 += 1; return $0 }) == 1 else { return nil }
             return Data(#"[{"cmd":"Download","code":1}]"#.utf8)
