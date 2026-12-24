@@ -4,6 +4,7 @@
 # Produces Resources/AppIcon.icns, embedding the canonical macOS icon
 # size ladder (16, 32, 64, 128, 256, 512, 1024 px — each at 1x and 2x).
 # The build-app.sh script copies this file into Reolens.app/Contents/Resources.
+# The App Store Mac app takes the same images from its asset catalog.
 #
 # Usage:
 #     ./Scripts/build-icns.sh
@@ -16,6 +17,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MASTER="${REPO_ROOT}/Resources/icon-master.png"
 OUT_ICNS="${REPO_ROOT}/Resources/AppIcon.icns"
 ICONSET="${REPO_ROOT}/Resources/AppIcon.iconset"
+CATALOG="${REPO_ROOT}/AppiOS/MacResources/Assets.xcassets/AppIcon.appiconset"
 
 if [[ ! -f "${MASTER}" ]]; then
     echo "Master icon missing at ${MASTER}" >&2
@@ -46,6 +48,7 @@ emit 512   icon_512x512.png
 emit 1024  icon_512x512@2x.png
 
 iconutil -c icns "${ICONSET}" -o "${OUT_ICNS}"
+cp "${ICONSET}"/*.png "${CATALOG}/"
 rm -rf "${ICONSET}"
 
 echo "wrote ${OUT_ICNS}"
