@@ -25,11 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A password iCloud refuses is never lost.** If any can't be moved, sync
   stays off, every password stays on this device, and Settings says so.
 - **The password screen, README, website and `SECURITY.md` say when
-  passwords can leave the device.** They said never. Two settings share
-  them, and both are off by default.
+  passwords can leave the device.** They said never. iCloud Keychain Sync
+  shares them if you turn it on. It is off by default.
 
 ### Removed
 
+- **The "Stream on Apple TV" setting**, until the Apple TV app is
+  released. If you had turned it on, you still see it until you turn it
+  off. If your passwords can't be removed from iCloud, it now stays on and
+  says so.
 - **Claims about apps that haven't been released.** The README and website
   listed Apple TV, Apple Watch and Mac widgets.
 

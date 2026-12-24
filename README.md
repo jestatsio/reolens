@@ -155,10 +155,9 @@ No third-party analytics, crash reporting, telemetry, or accounts.
 
 **Credentials are device-local by default** — camera passwords live in each
 device's Keychain (`kSecAttrSynchronizable: false`), and iCloud sync carries
-only metadata. You can opt in to two exceptions, both off by default: iCloud
-Keychain sync, which shares passwords with your other Apple devices, and
-"Stream on Apple TV", which stores them encrypted in your private iCloud
-database. The full model is in [AGENTS.md](AGENTS.md) §3, §4.
+only metadata. You can opt in to one exception, off by default: iCloud
+Keychain sync, which shares passwords with your other Apple devices. The full
+model is in [AGENTS.md](AGENTS.md) §3, §4.
 
 ## Documentation
 

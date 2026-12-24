@@ -99,15 +99,22 @@ public actor CloudKitCameraCredentialPublisher {
         }
     }
 
-    public func deleteAll(cameraIDs: [UUID]) async {
-        guard !cameraIDs.isEmpty else { return }
-        guard let db = await authorizedDatabase() else { return }
+    /// Returns whether every record is gone from iCloud.
+    public func deleteAll(cameraIDs: [UUID]) async -> Bool {
+        guard !cameraIDs.isEmpty else { return true }
+        guard let db = await authorizedDatabase() else { return false }
         let ids = cameraIDs.map { CKRecord.ID(recordName: CameraCredential.recordName(for: $0)) }
         do {
-            _ = try await db.modifyRecords(saving: [], deleting: ids, savePolicy: .allKeys, atomically: false)
+            let (_, deleted) = try await db.modifyRecords(saving: [], deleting: ids, savePolicy: .allKeys, atomically: false)
+            // Non-atomic, so one refused record doesn't throw by itself.
+            for case .failure(let error) in deleted.values where (error as? CKError)?.code != .unknownItem {
+                throw error
+            }
             log.info("Removed \(ids.count, privacy: .public) camera credential(s) from CloudKit")
+            return true
         } catch {
             log.warning("Credential delete failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
