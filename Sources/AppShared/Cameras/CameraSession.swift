@@ -796,21 +796,22 @@ public final class CameraSession {
     }
 
     public func ptz(channel: Int, op: PtzOp, speed: Int = 32, presetID: Int? = nil) async {
-        if usingBaichuanControl {
-            // CGI is off — drive PTZ over the Baichuan control plane. Presets
-            // aren't wired over Baichuan yet; directional / zoom / focus / stop
-            // all work. GitHub #76.
+        // A lost stop would leave the camera turning.
+        for _ in 1...(op == .stop ? 3 : 1) {
             do {
-                try await baichuanClient?.ptzControl(channel: UInt8(clamping: channel), op: op)
+                if usingBaichuanControl {
+                    // CGI is off — drive PTZ over the Baichuan control plane. Presets
+                    // aren't wired over Baichuan yet; directional / zoom / focus / stop
+                    // all work. GitHub #76.
+                    try await baichuanClient?.ptzControl(channel: UInt8(clamping: channel), op: op)
+                } else {
+                    try await client.sendIgnoringValue(Commands.ptzCtrl(channel: channel, op: op, speed: speed, id: presetID))
+                }
+                return
             } catch {
-                log.warning("Baichuan PTZ failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+                // Surface to UI later via an alert pipeline.
+                log.warning("PTZ failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             }
-            return
-        }
-        do {
-            try await client.sendIgnoringValue(Commands.ptzCtrl(channel: channel, op: op, speed: speed, id: presetID))
-        } catch {
-            // Surface to UI later via an alert pipeline.
         }
     }
 

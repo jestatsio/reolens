@@ -66,7 +66,8 @@ struct TalkButton: View {
                 if isOverVideo, let error = talk.error {
                     Text(error)
                         .font(.caption)
-                        .fixedSize()
+                        .frame(width: 240, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .reolensGlassBadge()
                         .alignmentGuide(.top) { $0[.bottom] + 8 }
                 }

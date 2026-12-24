@@ -158,6 +158,10 @@ struct ChannelDetailView: View {
                         .frame(width: size.width, height: size.height)
                         // On top of the tile's own tap, which wakes a battery camera.
                         .simultaneousGesture(TapGesture().onEnded { fade.tap() }, isEnabled: isOver && showsControls)
+                        // For Voice Control and a keyboard, which can't tap the video.
+                        .accessibilityActions {
+                            if isOver, showsControls { Button("Show Controls") { fade.show() } }
+                        }
                         .overlay(alignment: .bottom) {
                             if isOver, showsControls, fade.isShown || keepsControls {
                                 // Wider than a small picture, such as on an iPhone on its side.

@@ -36,6 +36,17 @@ struct PTZPressTests {
         #expect(camera.sent == [.left, .up, .stop])
     }
 
+    @Test("letting go while the camera is busy sends no other direction after the stop")
+    func stopsWhileSteering() async {
+        press.move(.left, send: camera.send)
+        press.move(.up, send: camera.send)
+        press.halt(send: camera.send)
+        await until { camera.sent.count == 2 }
+        camera.answers.release()
+        for _ in 1...100 { await Task.yield() }
+        #expect(camera.sent == [.left, .stop])
+    }
+
     @Test("stops once, without waiting for the move, and the next press moves at once")
     func stopsOnce() async {
         press.halt(send: camera.send)   // nothing is moving yet
@@ -57,7 +68,7 @@ struct CameraMovesTests {
         let every = CameraMoves.everyDirection
         #expect(CameraMoves(ptzType: 0) == .init(directions: [], zooms: false))
         #expect(CameraMoves(ptzType: 1) == .init(directions: [], zooms: true))
-        #expect(CameraMoves(ptzType: 3) == .init(directions: every, zooms: false))
+        for noZoom in [3, 6] { #expect(CameraMoves(ptzType: noZoom) == .init(directions: every, zooms: false)) }
         #expect(CameraMoves(ptzType: 7) == .init(directions: [.left, .right], zooms: false))
         for unknown in [nil, 2, 5, 99] { #expect(CameraMoves(ptzType: unknown) == .init(directions: every, zooms: true)) }
     }
@@ -126,7 +137,11 @@ struct ControlsFadeTests {
         await fade.hideWhenUnused()
         fade.tap()
         #expect(fade.isShown)
+        fade.keep(.pointing, true)
         fade.keep(.moving, false)
+        await fade.hideWhenUnused()
+        #expect(fade.isShown)
+        fade.keep(.pointing, false)
         await fade.hideWhenUnused()
         #expect(!fade.isShown)
     }

@@ -61,12 +61,13 @@ struct CameraControls: View {
             fade.keep(.moving, op != nil)
             if op == nil { press.halt(send: send) }
         }
-        // Closing the controls during a press doesn't reset `pressed`.
+        // Closing the controls during a press doesn't reset `pressed`, nor does
+        // the camera's answer that it doesn't have the key that is held.
         .onDisappear {
-            press.halt(send: send)
-            fade.keep(.moving, false)
+            stop()
             fade.keep(.pointing, false)
         }
+        .onChange(of: moves) { stop() }
     }
 
     private var isOverVideo: Bool { place != .belowVideo }
@@ -102,6 +103,8 @@ struct CameraControls: View {
                     guard let op = CameraMoves.direction(at: value.location, padSize: size, of: directions) else { return }
                     press.move(op, send: send)
                 }
+                // A quick tap can end before `pressed` was seen to change.
+                .onEnded { _ in stop() }
         )
         // Left is left in every language.
         .environment(\.layoutDirection, .leftToRight)
@@ -122,8 +125,9 @@ struct CameraControls: View {
         .foregroundStyle(isPressed ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         .scaleEffect(isPressed ? 1.4 : 1)
         .frame(width: size * 0.26, height: size * 0.26)
-        .offset(x: way.dx * size * 0.35, y: way.dy * size * 0.35)
         .button(Self.name(op)) { hold(op) }
+        // Last, so that VoiceOver and Voice Control find it where it is.
+        .offset(x: way.dx * size * 0.35, y: way.dy * size * 0.35)
     }
 
     private static func arrow(_ op: PtzOp) -> String? {
@@ -184,8 +188,14 @@ struct CameraControls: View {
                 DragGesture(minimumDistance: 0)
                     .updating($pressed) { _, pressed, _ in pressed = op }
                     .onChanged { _ in press.move(op, send: send) }
+                    .onEnded { _ in stop() }
             )
             .button(name) { hold(op) }
+    }
+
+    private func stop() {
+        press.halt(send: send)
+        fade.keep(.moving, false)
     }
 
     /// VoiceOver can't press and hold.
