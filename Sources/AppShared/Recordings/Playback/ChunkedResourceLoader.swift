@@ -356,18 +356,17 @@ public actor StreamingEngine {
                 }
                 for offset in stride(from: start, to: endExclusive, by: Int(Self.piece)) {
                     let bytes = try await bytes(in: offset..<min(offset + Self.piece, endExclusive))
-                    if Task.isCancelled { return }
+                    try Task.checkCancellation()
                     dataReq.respond(with: bytes)
                 }
             }
 
-            if !Task.isCancelled {
-                request.finishLoading()
-            }
+            try Task.checkCancellation()
+            request.finishLoading()
         } catch is CancellationError {
-            // Loader was torn down. AVPlayer doesn't need a finish
-            // call after a didCancel.
-            return
+            // AVFoundation needs no answer after a didCancel. After
+            // `cancelAll()` it still waits for one, and so does its caller.
+            if isClosed { request.finishLoading(with: CancellationError()) }
         } catch {
             // A canceled request ends here too, with an error of its own.
             if !Task.isCancelled { hasFailed = true }
