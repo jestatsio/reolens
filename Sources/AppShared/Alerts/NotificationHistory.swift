@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.Reolens", category: "NotificationHistory")
 
@@ -117,6 +118,9 @@ public actor NotificationHistory {
     /// only meaningful in a real signed build.
     public static let shared = NotificationHistory()
 
+    /// Posted after the log changed, with the actor as its object, on no particular thread.
+    public static let didChange = Notification.Name("com.reolens.notificationHistoryDidChange")
+
     private let storeURL: URL?
     private let errors: AppErrorRecorder
     private let cap: Int
@@ -142,8 +146,12 @@ public actor NotificationHistory {
     // MARK: - Read
 
     public func snapshot() -> [NotificationRecord] {
-        ensureLoaded()
-        return cache
+        load() ?? []
+    }
+
+    /// Like `snapshot`, but nil when the log is there and can't be read.
+    func load() -> [NotificationRecord]? {
+        ensureLoaded() ? cache : nil
     }
 
     /// Snapshot filtered + sorted for the UI. Reverse-chronological by
@@ -175,6 +183,7 @@ public actor NotificationHistory {
             cache = Array(cache.prefix(cap))
         }
         persist()
+        postChange()
     }
 
     /// Mark a record as tapped. Used by `NotificationTapDelegate` so
@@ -188,14 +197,21 @@ public actor NotificationHistory {
         guard let idx = cache.firstIndex(where: { $0.id == id }) else { return }
         cache[idx].tappedAt = when
         persist()
+        postChange()
     }
 
     /// Wipe the log, also one that can't be read. Called from the
-    /// user-facing "Clear all" button and from unit tests.
+    /// user-facing "Clear All" button and from unit tests.
     public func clear() {
+        let changes = load() != []
         loaded = true
         cache.removeAll()
         persist()
+        if changes { postChange() }
+    }
+
+    private func postChange() {
+        NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
     // MARK: - Lazy load
@@ -218,7 +234,7 @@ public actor NotificationHistory {
                 }
                 cache = file?.records ?? []
             } catch {
-                log.error("Couldn't read the notification history: \(error.localizedDescription, privacy: .public)")
+                log.error("Couldn't read the notification history: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 if !reportedUnreadable {
                     reportedUnreadable = true
                     errors.recordUnreadable(url, error, context: "notificationHistory.load")
@@ -246,7 +262,7 @@ public actor NotificationHistory {
             // renames, so a crash mid-write can't truncate the log.
             try data.write(to: url, options: .atomic)
         } catch {
-            log.error("Failed to persist notification history: \(error.localizedDescription, privacy: .public)")
+            log.error("Failed to persist notification history: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
     }
 
