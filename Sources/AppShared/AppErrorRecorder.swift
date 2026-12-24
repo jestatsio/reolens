@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.Reolens", category: "AppErrorRecorder")
 
