@@ -85,11 +85,14 @@ public final class LiveVideoPlayer {
     /// lazily on the first sample whose format description we see;
     /// recreated whenever the format changes (rare — only on stream
     /// restart). Nil when no samples have flowed through yet, or
-    /// after `stop()`.
+    /// after `removePicture()`.
     @ObservationIgnored
-    private var snapshotSession: VTDecompressionSession?
+    private(set) var snapshotSession: VTDecompressionSession?
     @ObservationIgnored
     private var snapshotFormatDescription: CMFormatDescription?
+    /// Goes up when the picture is removed.
+    @ObservationIgnored
+    private var pictureGeneration = 0
     @ObservationIgnored
     private lazy var snapshotCIContext = CIContext(options: nil)
 
@@ -159,15 +162,20 @@ public final class LiveVideoPlayer {
         // from a stream the camera dropped.
         t?.cancel()
         Task.detached { await c?.teardown() }
-        // Tear down the parallel snapshot decoder so a stopped player
-        // doesn't hold a VT session or a frame of memory.
+        removePicture()
+        state = .stopped
+    }
+
+    /// A picture is shown, or saved as a snapshot, only while it is live.
+    private func removePicture() {
+        pictureGeneration += 1
+        displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
         if let session = snapshotSession {
             VTDecompressionSessionInvalidate(session)
         }
         snapshotSession = nil
         snapshotFormatDescription = nil
         latestPixelBuffer = nil
-        state = .stopped
     }
 
     private func runSession(urls: [URL], username: String, password: String) async {
@@ -184,6 +192,7 @@ public final class LiveVideoPlayer {
             } catch {
                 // `stop()` has set the state, and a new session may own it now.
                 if Task.isCancelled { return }
+                removePicture()
                 // Shown to the user, so no error may quote the camera or name
                 // an address.
                 let detail = String(describing: error)
@@ -367,7 +376,7 @@ public final class LiveVideoPlayer {
     private var ttffSignpostID: OSSignpostID?
     private var ttffSignpostState: OSSignpostIntervalState?
 
-    private func enqueue(_ sample: CMSampleBuffer) {
+    func enqueue(_ sample: CMSampleBuffer) {
         if !didSetTimebase {
             // Pin the layer's clock to the first sample's PTS so that the camera's
             // arbitrary RTP-timestamp-derived PTS values render in real time
@@ -445,7 +454,7 @@ public final class LiveVideoPlayer {
     // MARK: - Snapshot
 
     /// Capture the current live frame as a `CGImage`. Returns nil if
-    /// the player hasn't decoded any frames yet (still connecting,
+    /// there is no live frame (still connecting, the stream dropped,
     /// or VT session creation failed).
     ///
     /// Applies the rotation the host view is showing so the saved
@@ -489,6 +498,7 @@ public final class LiveVideoPlayer {
             createSnapshotSession(formatDescription: fd)
         }
         guard let session = snapshotSession else { return }
+        let generation = pictureGeneration
         var infoFlagsOut = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(
             session,
@@ -506,7 +516,9 @@ public final class LiveVideoPlayer {
             guard status == noErr, let imageBuffer else { return }
             let boxed = SendablePixelBuffer(buffer: imageBuffer)
             Task { @MainActor [weak self] in
-                self?.latestPixelBuffer = boxed.buffer
+                // A late frame from before the picture was removed isn't live.
+                guard let self, generation == pictureGeneration else { return }
+                latestPixelBuffer = boxed.buffer
             }
         }
         if status != noErr && enqueuedSampleCount <= 5 {

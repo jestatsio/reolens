@@ -1,6 +1,9 @@
 import Testing
 import Foundation
+import Metal
 import Network
+import QuartzCore
+import VideoToolbox
 @testable import ReolinkStreaming
 
 /// What the player does when a stream ends, either because the camera closes
@@ -45,6 +48,59 @@ struct LiveVideoPlayerTests {
         camera.release()
         try await until { player.state == .playing }
         player.stop()
+    }
+
+    @Test(
+        "A dropped stream leaves no picture, and the next one shows its own",
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "Needs a GPU to draw the video layer")
+    )
+    func pictureOnlyWhileLive() async throws {
+        let camera = try await FakeCamera.start { request in
+            if request.isPlaying { return .video }
+            return request.connection == 2 ? .wait : .ok
+        }
+        defer { camera.stop() }
+        let player = camera.player(["main", "sub"])
+        let screen = try Screen(showing: player.displayLayer)
+
+        player.start()
+        try await until { player.currentSnapshot() != nil && screen.hasPicture }
+
+        camera.drop()
+        try await until { camera.saw("OPTIONS", on: 2) }
+        #expect(player.state == .connecting)
+        #expect(player.currentSnapshot() == nil)
+        // The layer clears itself a moment after it is told to.
+        try await until { !screen.hasPicture }
+
+        camera.release()
+        try await until { player.currentSnapshot() != nil && screen.hasPicture }
+        camera.drop()
+        await player.task?.value
+        guard case .failed = player.state else {
+            Issue.record("Expected failed, got \(player.state)")
+            return
+        }
+        #expect(player.currentSnapshot() == nil)
+        try await until { !screen.hasPicture }
+    }
+
+    @Test("A frame the old decoder delivers late is not kept")
+    func lateFrame() async throws {
+        let player = LiveVideoPlayer(
+            url: try #require(URL(string: "rtsp://127.0.0.1/main")), username: "admin", password: "secret"
+        )
+        let assembler = H264SampleBufferAssembler(initialSPS: TestPicture.sps, initialPPS: TestPicture.pps)
+        _ = try assembler.ingest(nalType: 5, bytes: TestPicture.keyframe, rtpTimestamp: 0)
+        player.enqueue(try #require(try assembler.flush()))
+        // The frame is decoded and on its way to the main actor, which this
+        // test holds until the first `await`.
+        VTDecompressionSessionWaitForAsynchronousFrames(try #require(player.snapshotSession))
+
+        player.stop()
+        await Task { @MainActor in }.value
+
+        #expect(player.latestPixelBuffer == nil)
     }
 
     @Test("stop() during play stays stopped and tries no other address")
@@ -177,10 +233,52 @@ struct LiveVideoPlayerTests {
     }
 }
 
+// MARK: - Screen
+
+/// Draws a video layer off screen. The layer's own `isReadyForDisplay` can stay
+/// true after its picture is gone.
+@MainActor
+private final class Screen {
+    private let texture: any MTLTexture
+    private let renderer: CARenderer
+
+    init(showing layer: CALayer) throws {
+        let size = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 64, height: 64, mipmapped: false)
+        size.usage = .renderTarget
+        size.storageMode = .shared
+        texture = try #require(MTLCreateSystemDefaultDevice()?.makeTexture(descriptor: size))
+        renderer = CARenderer(mtlTexture: texture)
+        layer.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        renderer.layer = layer
+        renderer.bounds = layer.frame
+    }
+
+    /// The test picture is gray, and the layer's background is black or clear.
+    var hasPicture: Bool {
+        CATransaction.flush()
+        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.addUpdate(renderer.bounds)
+        renderer.render()
+        renderer.endFrame()
+        var center: [UInt8] = [0, 0, 0, 0]
+        texture.getBytes(&center, bytesPerRow: 256, from: MTLRegionMake2D(32, 32, 1, 1), mipmapLevel: 0)
+        return center[0] > 0
+    }
+}
+
 // MARK: - Fake camera
 
-/// Speaks enough RTSP to start a stream, and sends no video. The test's script
-/// picks the reply to each request.
+/// One gray 64×64 picture, encoded as H.264.
+private enum TestPicture {
+    static let spsText = "J0IAC6sWGG8CDCKA"
+    static let ppsText = "KM48gA=="
+    static let sps = Data(base64Encoded: spsText) ?? Data()
+    static let pps = Data(base64Encoded: ppsText) ?? Data()
+    static let keyframe = Data(base64Encoded: "JbggHkxW+++4Mr7777776gzrrrqDKuuuuuuuoM6666gyrrrrrrrqDOuuuoMq6666666666666666666666666666668=") ?? Data()
+}
+
+/// Speaks enough RTSP to start a stream. The test's script picks the reply to
+/// each request.
 private final class FakeCamera: @unchecked Sendable {
 
     struct Request {
@@ -195,15 +293,18 @@ private final class FakeCamera: @unchecked Sendable {
         case ok
         case describe(String)
         case status(String)
+        /// `ok`, then the same picture until the connection closes.
+        case video
         /// `ok`, but only once the test calls `release()`.
         case wait
         case close
     }
 
-    private static let video = """
+    private static let description = """
         v=0\r
         m=video 0 RTP/AVP 96\r
         a=rtpmap:96 H264/90000\r
+        a=fmtp:96 sprop-parameter-sets=\(TestPicture.spsText),\(TestPicture.ppsText)\r
         a=control:track1\r\n
         """
 
@@ -266,9 +367,14 @@ private final class FakeCamera: @unchecked Sendable {
         }
     }
 
+    /// Closes every open connection, as a camera or hub does.
+    func drop() {
+        queue.sync { connections.forEach { $0.cancel() } }
+    }
+
     func stop() {
         listener.cancel()
-        queue.sync { connections.forEach { $0.cancel() } }
+        drop()
     }
 
     private func read(from connection: NWConnection, number: Int, buffer: Data) {
@@ -300,13 +406,28 @@ private final class FakeCamera: @unchecked Sendable {
             let reply = "RTSP/1.0 \(status)\r\n\(sequence)\r\nSession: 1\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
             connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in })
         }
-        let ok = { send("200 OK", method == "DESCRIBE" ? Self.video : "") }
+        let ok = { send("200 OK", method == "DESCRIBE" ? Self.description : "") }
         switch script(request) {
         case .ok: ok()
         case .describe(let body): send("200 OK", body)
         case .status(let status): send(status, "")
+        case .video:
+            ok()
+            sendPicture(on: connection, time: 0)
         case .wait: if released { ok() } else { waiting.append(ok) }
         case .close: connection.cancel()
         }
+    }
+
+    private func sendPicture(on connection: NWConnection, time: UInt32) {
+        let clock = withUnsafeBytes(of: time.bigEndian) { Data($0) }
+        let packet = Data([0x80, 96, 0, 0]) + clock + Data(count: 4) + TestPicture.keyframe
+        let frame = Data([0x24, 0, 0, UInt8(packet.count)]) + packet
+        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+            guard let self, error == nil else { return }
+            queue.asyncAfter(deadline: .now() + .milliseconds(5)) {
+                self.sendPicture(on: connection, time: time + 450)
+            }
+        })
     }
 }

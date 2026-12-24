@@ -19,8 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **A live view no longer keeps showing the last picture when a camera or
-  hub closes the stream.** It tries the camera's other streams, and says
-  live video is unavailable if none works.
+  hub closes the stream.** The picture goes away, so Save Snapshot can't
+  save an old one either. The app then tries the camera's other streams,
+  and says live video is unavailable if none works.
 
 ### Removed
 
