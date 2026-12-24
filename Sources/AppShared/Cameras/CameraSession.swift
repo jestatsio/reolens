@@ -67,6 +67,9 @@ public final class CameraSession {
     /// saved: no polling, no events, and no coming back after a refused password.
     @ObservationIgnored
     var onlyChecksLogin = false
+    /// Port 9000 answered this connect, but neither yes nor no to the login.
+    @ObservationIgnored
+    private var baichuanAnswered = false
 
     public var status: ConnectionStatus = .disconnected
     /// Why the last connect failed.
@@ -237,6 +240,7 @@ public final class CameraSession {
         connectionAttempt = 0
         usingHTTPSFallback = false
         usingBaichuanControl = false
+        baichuanAnswered = false
         let deadline = Date().addingTimeInterval(policy.overallDeadlineSeconds)
 
         // iOS only: a missing Local Network permission silently
@@ -290,13 +294,15 @@ public final class CameraSession {
             failRefused(reason)
         case .unreachable(let err):
             if maySignInOverBaichuan, Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
-            failure = ConnectFailureMessage.classify(err)
+            // Closed web ports aren't the reason if something answered on port 9000.
+            failure = baichuanAnswered && Self.suggestsClosedAPIPort(err) ? .unreadable : ConnectFailureMessage.classify(err)
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
             status = .error(reason)
             connectionStage = .failed(reason: reason)
         case .deadlineExceeded(let err?):
             if maySignInOverBaichuan, Self.suggestsClosedAPIPort(err), await tryBaichuanControlFallback() { return }
-            failure = ConnectFailureMessage.classify(err)
+            // Closed web ports aren't the reason if something answered on port 9000.
+            failure = baichuanAnswered && Self.suggestsClosedAPIPort(err) ? .unreadable : ConnectFailureMessage.classify(err)
             let reason = Self.connectionFailureMessage(for: err, bothWebPortsRefused: Self.suggestsClosedAPIPort(err) && usingHTTPSFallback)
             status = .error(reason)
             connectionStage = .failed(reason: reason)
@@ -547,11 +553,7 @@ public final class CameraSession {
         } catch {
             await probe.close()
             log.warning("Baichuan control fallback failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-            // Something answered, so for a check this is the result, and not the closed web ports.
-            if onlyChecksLogin, case BaichuanError.loginFailed = error {
-                failRefused(.unreadable)
-                return true
-            }
+            if case BaichuanError.loginFailed = error { baichuanAnswered = true }
             guard case BaichuanError.loginRefused = error else { return false }
             await client.refuseLogins()
             failRefused(.authRejected)
