@@ -5,7 +5,7 @@ description: What Reolens stores, where it is kept and how you delete it.
 
 # Privacy Policy
 
-Last changed: December 24, 2026. This policy covers Reolens 0.10.4 and 0.11, and this website.
+Last changed: December 24, 2026. This policy covers Reolens 0.10.5 and 0.11, and this website.
 
 Reolens is an app for Reolink cameras. It is made by [J&E Stats](https://jestats.io) ("we") and is not affiliated with Reolink.
 
@@ -48,7 +48,7 @@ If you use iCloud, Reolens keeps the following in your own iCloud account. Apple
 - **Alerts, only if you let a Mac send them to your other devices:** the camera's name, what was detected, the time and often a picture.
 - **A Mac that watches your cameras all the time, if you set one up:** its name, its version of Reolens, when it was last online and what it does with alerts. This stays after you turn it off.
 
-For each alert, Apple also sends your iPhone and iPad a notification. It says only "Motion detected". The device then gets the rest from your iCloud.
+For each alert, Apple also sends your iPhone and iPad a notification with only the words "Motion detected". Your device then gets the rest from your iCloud and shows it.
 
 Alerts stay in your iCloud until you delete them. There is one exception: from version 0.11 on, a Mac that watches your cameras all the time and sends alerts deletes those that are more than 30 days old. It does this about once a day, for the cameras in its list.
 
@@ -97,9 +97,9 @@ We use these only to find problems and improve Reolens.
 
 ### Your data in iCloud
 
-1. Remove your cameras in Reolens. Without its camera list, Reolens can no longer delete their passwords.
-2. Close Reolens on all your devices. A running app can save its list again.
-3. On iPhone or iPad, open Settings, tap your name, then iCloud, then Storage. Choose Reolens and delete its data. On a Mac, open System Settings, click your name, then iCloud, then Manage, and choose Reolens there.
+1. Remove your cameras in Reolens. Without its camera list, Reolens can no longer delete their passwords. If a Mac watches your cameras all the time, turn that off too.
+2. Quit Reolens on all your devices. On a Mac, choose Quit Reolens, because it can keep running after you close its window. A running app can save its data again.
+3. On iPhone or iPad, open Settings, tap your name, then iCloud, then Storage. Choose Reolens and delete its data. On a Mac, open System Settings, click your name, then iCloud, then Manage. Choose Reolens and delete its data there.
 
 This deletes the camera list, bookmarks and alerts for all your devices. Passwords in iCloud Keychain are not part of it.
 
