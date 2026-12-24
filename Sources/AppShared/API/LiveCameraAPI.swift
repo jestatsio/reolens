@@ -108,23 +108,11 @@ public struct LiveCameraAPI: CameraAPI {
             // RecordingDownloader when that matters.
             let token = try await session.client.login().name
             let url = await session.streamURLs.recordingDownload(source: recording, token: token)
-            let file = try await PlayableRecordingTransferable.fullDownload(from: url)
-            // Devices can report an error with HTTP 200, which would be cached as the clip.
-            guard Self.isMP4(file) else {
-                try? FileManager.default.removeItem(at: file)
-                throw APIError.upstreamUnreachable("The camera didn't return a video for that clip")
-            }
+            let file = try await PlayableRecordingTransferable.fullDownload(from: url, camera: session.entry.id)
             try FileManager.default.copyItem(at: file, to: destination)
         } catch {
             throw Self.mapUpstream(error)
         }
-    }
-
-    /// Whether the file starts the way every MP4 does, with an `ftyp` box.
-    static func isMP4(_ file: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
-        defer { try? handle.close() }
-        return (try? handle.read(upToCount: 8))?.dropFirst(4) == Data("ftyp".utf8)
     }
 
     // MARK: Settings
@@ -476,8 +464,11 @@ public struct LiveCameraAPI: CameraAPI {
         return max(0, value)
     }
 
-    private static func mapUpstream(_ error: any Error) -> APIError {
+    static func mapUpstream(_ error: any Error) -> APIError {
         if let apiError = error as? APIError { return apiError }
+        if error.localizedDescription == RecordingDownloader.notAVideo {
+            return .upstreamUnreachable(RecordingDownloader.notAVideo)
+        }
         switch ConnectFailureMessage.classify(error) {
         case .authRejected: return .unauthorized("The camera rejected the stored credentials")
         case .accountLocked: return .unauthorized(ConnectFailureMessage.text(for: error))

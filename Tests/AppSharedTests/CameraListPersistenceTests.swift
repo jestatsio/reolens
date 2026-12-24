@@ -72,7 +72,7 @@ struct CameraListPersistenceTests {
     func loadMalformed() {
         let backend = InMemoryBackend()
         backend.buffer = Data([0xff, 0xfe, 0xfd])
-        let persistence = CameraListPersistence(backend: backend)
+        let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
         #expect(persistence.load() == nil)
     }
 

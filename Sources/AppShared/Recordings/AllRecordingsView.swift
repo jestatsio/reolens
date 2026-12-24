@@ -941,9 +941,8 @@ public struct AllRecordingsView: View {
 
     private func playBookmark(_ bm: RecordingBookmark, cameraKey: CameraFilterBar.CameraChannelKey) {
         // 1. Local copy wins — offline, no network, fastest start.
-        let localURL = BookmarkAutoDownloader.localFileURL(for: bm)
-        if FileManager.default.fileExists(atPath: localURL.path) {
-            nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: localURL)
+        if BookmarkAutoDownloader.hasLocalClip(for: bm) {
+            nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: BookmarkAutoDownloader.localFileURL(for: bm))
             return
         }
         // 2. No local file. Stream from the camera right away (same
@@ -1003,7 +1002,9 @@ public struct AllRecordingsView: View {
         scheduleBookmarkToastDismiss()
     }
 
+    /// Also reads the toast to VoiceOver, which doesn't notice it by itself.
     private func scheduleBookmarkToastDismiss() {
+        if let bookmarkToast { AccessibilityNotification.Announcement(bookmarkToast).post() }
         Task {
             try? await Task.sleep(for: .seconds(3))
             await MainActor.run { bookmarkToast = nil }
@@ -1018,7 +1019,13 @@ public struct AllRecordingsView: View {
         // clip file, removing the JSON entry).
         bookmarks.removeAll { $0.id == bm.id }
         Task {
-            await BookmarkAutoDownloader.shared.removeBookmark(bm)
+            if await BookmarkAutoDownloader.shared.removeBookmark(bm) {
+                if bookmarkToast == BookmarksSheet.removeFailed { bookmarkToast = nil }
+                return
+            }
+            bookmarks.append(bm)
+            bookmarkToast = BookmarksSheet.removeFailed
+            scheduleBookmarkToastDismiss()
         }
     }
 
@@ -1077,7 +1084,7 @@ public struct AllRecordingsView: View {
             do {
                 try RecordingBookmarkStore.add(bookmark)
             } catch {
-                log.warning("Bookmark save failed: \(String(describing: error), privacy: .public)")
+                log.warning("Bookmark save failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 bookmarkToast = "Couldn't save the bookmark."
                 scheduleBookmarkToastDismiss()
                 return

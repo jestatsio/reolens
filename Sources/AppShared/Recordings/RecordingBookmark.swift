@@ -86,6 +86,11 @@ public struct RecordingBookmark: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+enum RecordingFiles {
+    /// Replaces the real folders of bookmarks and clips in tests.
+    @TaskLocal static var testFolder: URL?
+}
+
 /// Persistence façade. Stores per-camera bookmark lists at
 /// `bookmarks_v1.json` files inside the iCloud Drive container, with
 /// a local-only fallback under the user's Documents directory when
@@ -107,17 +112,27 @@ public enum RecordingBookmarkStore {
     }
 
     public static func bookmarksURL(for cameraID: UUID) -> URL {
-        let base = rootDirectory ?? localFallback
+        let base = RecordingFiles.testFolder ?? rootDirectory ?? localFallback
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base.appending(path: "\(cameraID.uuidString)-bookmarks_v1.json")
     }
 
+    /// For showing the list. Empty also when it can't be read, so never save what this returns.
     public static func read(cameraID: UUID) -> [RecordingBookmark] {
+        (try? load(cameraID: cameraID)) ?? []
+    }
+
+    /// Nil when nothing was saved yet. Throws when the list is there but can't be read.
+    private static func load(cameraID: UUID) throws -> [RecordingBookmark]? {
         let url = bookmarksURL(for: cameraID)
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([RecordingBookmark].self, from: data)) ?? []
+        do {
+            return try VersionedDecoder.iso8601.decodeSaved([RecordingBookmark].self, at: url)
+        } catch {
+            log.error("Couldn't read the bookmarks: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            // Does nothing for a file that isn't in iCloud or is already here.
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            throw error
+        }
     }
 
     public static func write(_ bookmarks: [RecordingBookmark], for cameraID: UUID) throws {
@@ -129,16 +144,18 @@ public enum RecordingBookmarkStore {
         try data.write(to: url, options: .atomic)
     }
 
-    /// Convenience: append a bookmark to the camera's list.
+    /// Convenience: append a bookmark to the camera's list. Throws, and
+    /// changes nothing, when the list can't be read.
     public static func add(_ bookmark: RecordingBookmark) throws {
-        var existing = read(cameraID: bookmark.cameraID)
+        var existing = try load(cameraID: bookmark.cameraID) ?? []
         existing.append(bookmark)
         try write(existing, for: bookmark.cameraID)
     }
 
-    /// Convenience: delete a bookmark by ID.
+    /// Convenience: delete a bookmark by ID. Throws, and changes nothing,
+    /// when the list can't be read.
     public static func remove(id: UUID, cameraID: UUID) throws {
-        var existing = read(cameraID: cameraID)
+        guard var existing = try load(cameraID: cameraID) else { return }
         existing.removeAll { $0.id == id }
         try write(existing, for: cameraID)
     }

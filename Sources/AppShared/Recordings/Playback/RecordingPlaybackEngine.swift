@@ -141,7 +141,7 @@ public final class RecordingPlaybackEngine {
 
         // Streaming path: pre-cached file in our recording cache?
         // Same behavior as file:// — skip the resource loader.
-        if let cached = RecordingDownloader.cachedFile(for: variant.url) {
+        if let cached = RecordingDownloader.cachedFile(for: variant.url, camera: recording.cameraID) {
             let asset = AVURLAsset(url: cached)
             let item = AVPlayerItem(asset: asset)
             let player = AVPlayer(playerItem: item)
@@ -158,7 +158,7 @@ public final class RecordingPlaybackEngine {
 
         // Streaming path: install the resource loader against a
         // `reolens-stream://` placeholder URL.
-        let loader = ChunkedResourceLoader(upstreamURL: variant.url)
+        let loader = ChunkedResourceLoader(upstreamURL: variant.url, camera: recording.cameraID)
         self.loader = loader
         let asset = AVURLAsset(url: loader.placeholderURL)
         asset.resourceLoader.setDelegate(loader, queue: .main)
@@ -256,7 +256,7 @@ public final class RecordingPlaybackEngine {
            FileManager.default.fileExists(atPath: variant.url.path) {
             return variant.url
         }
-        if let cached = RecordingDownloader.cachedFile(for: variant.url) {
+        if let cached = RecordingDownloader.cachedFile(for: variant.url, camera: recording.cameraID) {
             return cached
         }
         // If the active variant is already streaming and complete,
@@ -271,7 +271,7 @@ public final class RecordingPlaybackEngine {
         // is faster than the resource-loader path for full files
         // because the resource loader is keyed off AVPlayer's read
         // pattern, not raw throughput.
-        return try await PlayableRecordingTransferable.fullDownload(from: variant.url)
+        return try await PlayableRecordingTransferable.fullDownload(from: variant.url, camera: recording.cameraID)
     }
 
     public enum EngineError: Error, LocalizedError, Sendable, Equatable {

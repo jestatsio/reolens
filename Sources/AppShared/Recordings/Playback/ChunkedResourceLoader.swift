@@ -46,21 +46,21 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
     /// completion / total size if needed.
     public let engine: StreamingEngine
 
-    public init(upstreamURL: URL) {
+    public init(upstreamURL: URL, camera: UUID) {
         self.upstreamURL = upstreamURL
-        // Use a stable host derived from the upstream URL's `source=`
-        // query item so two different clips never collide on the
+        // Use a stable host derived from the camera and the upstream URL's
+        // `source=` query item so two different clips never collide on the
         // resource-loader bookkeeping. Falls back to a UUID for URLs
         // missing the param (shouldn't happen for Reolink Download
         // endpoints but keeps us safe).
-        let host = Self.assetHost(for: upstreamURL)
+        let host = Self.assetHost(for: upstreamURL, camera: camera)
         var components = URLComponents()
         components.scheme = PlaybackScheme.value
         components.host = host
         components.path = "/clip.mp4"
         // safe: components are all valid characters
         self.placeholderURL = components.url!
-        self.engine = StreamingEngine(upstreamURL: upstreamURL)
+        self.engine = StreamingEngine(upstreamURL: upstreamURL, camera: camera)
         super.init()
     }
 
@@ -72,7 +72,7 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
 
     // MARK: - Host derivation
 
-    private static func assetHost(for url: URL) -> String {
+    private static func assetHost(for url: URL, camera: UUID) -> String {
         // safe: malformed URL → fall back to a UUID-derived host. The
         // host doesn't carry meaning, just uniqueness.
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -84,7 +84,7 @@ public final class ChunkedResourceLoader: NSObject, @unchecked Sendable {
         // punctuation chars. Reolink source names are mostly
         // filesystem-safe but contain `.` and `_`; map to `-`.
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
-        let lowered = source.lowercased()
+        let lowered = "\(camera.uuidString)-\(source)".lowercased()
         let mapped = lowered.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }
         var s = String(mapped)
         // Collapse runs of hyphens so the URL stays readable in
@@ -140,6 +140,7 @@ private extension String {
 public actor StreamingEngine {
 
     public let upstreamURL: URL
+    private let camera: UUID
 
     /// Total file size from the upstream. Nil until the first probe
     /// resolves. Reolink returns 206 with `Content-Range: bytes
@@ -200,8 +201,9 @@ public actor StreamingEngine {
         return URLSession(configuration: config)
     }()
 
-    public init(upstreamURL: URL) {
+    public init(upstreamURL: URL, camera: UUID) {
         self.upstreamURL = upstreamURL
+        self.camera = camera
     }
 
     // MARK: - Public entry points
@@ -215,7 +217,7 @@ public actor StreamingEngine {
         // completed file in the recordings cache (from a prior
         // session or a parallel `RecordingDownloader`), serve that
         // and skip the network entirely.
-        if !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL) {
+        if !isComplete, let cached = RecordingDownloader.cachedFile(for: upstreamURL, camera: camera) {
             let size = (try? FileManager.default.attributesOfItem(atPath: cached.path)[.size] as? Int64) ?? 0
             if size > 0 {
                 totalBytes = size
@@ -360,11 +362,11 @@ public actor StreamingEngine {
     /// is already covered; otherwise fetches the missing portions
     /// from upstream, writes them to the scratch file, marks them
     /// covered, and returns the concatenated bytes.
-    private func bytes(in range: Range<Int64>) async throws -> Data {
+    func bytes(in range: Range<Int64>) async throws -> Data {
         try await ensureScratch()
-        let missing = missingRanges(within: range)
-        for sub in missing {
-            _ = try await fetch(range: sub, isProbe: false)
+        // Again and again, because a camera can send less than was asked for.
+        while let missing = missingRanges(within: range).first {
+            _ = try await fetch(range: missing, isProbe: false)
         }
         return try readScratch(range: range)
     }
@@ -424,14 +426,22 @@ public actor StreamingEngine {
             }
         }
 
-        if http.statusCode >= 400 {
+        // Any later piece comes with 206. With 200 it's an error text.
+        if http.statusCode >= 400 || (!isProbe && http.statusCode != 206) {
             throw URLError(.badServerResponse, userInfo: ["status": http.statusCode])
+        }
+        if http.statusCode == 206 {
+            // With fewer bytes per answer, a clip would take thousands of requests.
+            let least = min(Int64(range.count), (totalBytes ?? .max) - range.lowerBound, 64 * 1024)
+            guard http.isPiece(from: range.lowerBound), !data.isEmpty, data.count >= least else { throw MissingPiece() }
         }
 
         try await ensureScratch()
-        guard let scratchURL else {
+        guard let scratchURL, let total = totalBytes else {
             throw URLError(.cannotCreateFile)
         }
+        // More than the clip is said to have left: that length is wrong.
+        guard Int64(data.count) <= total - range.lowerBound else { throw MissingPiece() }
 
         // Write the bytes at their offset. The scratch file is
         // pre-truncated to total size, so seek+write is safe and
@@ -440,20 +450,12 @@ public actor StreamingEngine {
         defer { try? handle.close() }
         let offset = range.lowerBound
         try handle.seek(toOffset: UInt64(offset))
-        // If upstream returned 200, `data` is the full body — clamp
-        // to the requested range size so we don't write past the
-        // scratch file's end (truncation should catch it but be safe).
-        let writeable: Data
-        if http.statusCode == 200, totalBytes.map({ Int64(data.count) > $0 - offset }) ?? false {
-            // Shouldn't happen, but defensive.
-            writeable = data.prefix(Int(Int64(data.count)))
-        } else {
-            writeable = data
-        }
-        try handle.write(contentsOf: writeable)
+        // Not cut to `range`: a camera that sends the whole clip every time
+        // would start the next piece at 0 again.
+        try handle.write(contentsOf: data)
 
         // Record coverage and bump received bytes by the new union.
-        let written = Int64(writeable.count)
+        let written = Int64(data.count)
         let writtenRange = offset..<(offset + written)
         let added = addCoverage(writtenRange)
         bytesReceived += added
@@ -461,11 +463,11 @@ public actor StreamingEngine {
         // Promote-to-cache if we've now covered the whole file. Use
         // the existing RecordingDownloader cache layout so the next
         // play (or an Export action) is a zero-fetch hit.
-        if let total = totalBytes, !isComplete, coverage == [0..<total] {
+        if !isComplete, coverage == [0..<total] {
             completePromotion()
         }
 
-        return writeable
+        return data
     }
 
     /// Compute the sub-ranges within `range` that aren't covered yet.
@@ -543,7 +545,8 @@ public actor StreamingEngine {
         guard let header else { return nil }
         guard let slash = header.lastIndex(of: "/") else { return nil }
         let totalPart = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        return Int64(totalPart)
+        // The scratch file can't have a negative size; asking for one ends the app.
+        return Int64(totalPart).flatMap { $0 > 0 ? $0 : nil }
     }
 
     private func parseContentRangeTotal(http: HTTPURLResponse) -> Int64? {
@@ -556,11 +559,12 @@ public actor StreamingEngine {
     /// layout (path + naming) so the parallel-Range downloader and
     /// the streaming loader share state.
     private func completePromotion() {
-        guard let scratchURL else { return }
-        let cached = RecordingDownloader.promoteToCache(tempURL: scratchURL, downloadURL: upstreamURL)
+        guard let scratchURL,
+              let cached = RecordingDownloader.promoteToCache(tempURL: scratchURL, downloadURL: upstreamURL, camera: camera)
+        else { return }
         completedFileURL = cached
         self.scratchURL = cached
         isComplete = true
-        log.info("Streaming complete; promoted to cache at \(cached.lastPathComponent, privacy: .public)")
+        log.info("Streaming complete; promoted to cache")
     }
 }

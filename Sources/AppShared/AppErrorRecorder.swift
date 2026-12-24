@@ -222,4 +222,13 @@ public extension AppErrorRecorder {
             await AppErrorRecorder.shared.record(error, context: context)
         }
     }
+
+    /// For a saved file that is there but can't be read.
+    internal nonisolated func recordUnreadable(_ file: URL, _ error: any Error, context: String) {
+        // Capped: a decoding error can name very long key paths.
+        let failure: AppError.Persistence = error is CocoaError
+            ? .read(path: file.lastPathComponent)
+            : .decode(reason: "\(file.lastPathComponent): \(String(describing: error).prefix(120))")
+        Task { await record(.persistence(failure), context: context) }
+    }
 }

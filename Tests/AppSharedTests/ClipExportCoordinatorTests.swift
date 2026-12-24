@@ -9,7 +9,11 @@ import Foundation
 /// every time it stages an export: the filename builder, the staging
 /// directory, the cleanup pruner.
 @Suite("ClipExportCoordinator file-side helpers")
-struct ClipExportCoordinatorTests {
+final class ClipExportCoordinatorTests {
+
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "exports-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     // MARK: - Filename builder
 
@@ -80,12 +84,11 @@ struct ClipExportCoordinatorTests {
 
     // MARK: - Staging directory
 
-    @Test("Ensuring the staging directory creates it under caches/Reolens/exports")
+    @Test("The staging directory is caches/Reolens/exports, and ensuring one creates it")
     func stagingDirectoryCreated() throws {
-        let dir = try ClipExportCoordinator.ensureStagingDirectory()
+        #expect(ClipExportCoordinator.stagingDirectory.pathComponents.suffix(2) == ["Reolens", "exports"])
+        let dir = try ClipExportCoordinator.ensureStagingDirectory(at: folder)
         #expect(FileManager.default.fileExists(atPath: dir.path))
-        #expect(dir.lastPathComponent == "exports")
-        #expect(dir.deletingLastPathComponent().lastPathComponent == "Reolens")
     }
 
     @Test("stagedURL returns an MP4 path inside the staging directory")
@@ -94,17 +97,17 @@ struct ClipExportCoordinatorTests {
             sources: [],
             suggestedFilename: "Driveway_2026-05-15_19-32-00"
         )
-        let url = try ClipExportCoordinator.stagedURL(for: request)
+        let url = try ClipExportCoordinator.stagedURL(for: request, in: folder)
         #expect(url.pathExtension == "mp4")
         #expect(url.lastPathComponent == "Driveway_2026-05-15_19-32-00.mp4")
-        #expect(url.deletingLastPathComponent() == ClipExportCoordinator.stagingDirectory)
+        #expect(url.deletingLastPathComponent() == folder)
     }
 
     @Test("stagedURL falls back to a timestamp-based name when none is supplied")
     func stagedURLFallback() throws {
         let request = ClipExportRequest(sources: [])
         let fixedNow = Date(timeIntervalSince1970: 1_715_802_764)
-        let url = try ClipExportCoordinator.stagedURL(for: request, now: fixedNow)
+        let url = try ClipExportCoordinator.stagedURL(for: request, in: folder, now: fixedNow)
         #expect(url.pathExtension == "mp4")
         #expect(url.lastPathComponent == "Clip_2024-05-15_19-52-44.mp4")
     }
@@ -115,10 +118,10 @@ struct ClipExportCoordinatorTests {
             sources: [],
             suggestedFilename: "../etc/passwd"
         )
-        let url = try ClipExportCoordinator.stagedURL(for: request)
+        let url = try ClipExportCoordinator.stagedURL(for: request, in: folder)
         // The path traversal collapses to safe underscores; the file
         // still lands inside the staging directory.
-        #expect(url.deletingLastPathComponent() == ClipExportCoordinator.stagingDirectory)
+        #expect(url.deletingLastPathComponent() == folder)
         #expect(!url.path.contains("/etc/"))
     }
 
@@ -126,12 +129,10 @@ struct ClipExportCoordinatorTests {
 
     @Test("Prune removes files older than the cutoff, keeps fresh files")
     func pruneEvictsOldFilesOnly() throws {
-        let dir = try ClipExportCoordinator.ensureStagingDirectory()
+        let dir = try ClipExportCoordinator.ensureStagingDirectory(at: folder)
         // Two scratch files: one stamped well in the past, one fresh.
         let oldURL = dir.appendingPathComponent("test_prune_old.mp4")
         let freshURL = dir.appendingPathComponent("test_prune_fresh.mp4")
-        try? FileManager.default.removeItem(at: oldURL)
-        try? FileManager.default.removeItem(at: freshURL)
         FileManager.default.createFile(atPath: oldURL.path, contents: Data([0x00]))
         FileManager.default.createFile(atPath: freshURL.path, contents: Data([0x00]))
         let twoHoursAgo = Date().addingTimeInterval(-7200)
@@ -140,16 +141,9 @@ struct ClipExportCoordinatorTests {
             ofItemAtPath: oldURL.path
         )
 
-        // Don't assert on the returned count — the staging
-        // directory is shared across tests (and across CI
-        // workers) so concurrent prunes can leave it racy.
-        // The per-file assertions below are the real
-        // contract: this run's `oldURL` was removed and this
-        // run's `freshURL` survived.
-        _ = ClipExportCoordinator.pruneStaging(olderThan: 3600)
+        #expect(ClipExportCoordinator.pruneStaging(in: dir, olderThan: 3600) == 1)
         #expect(!FileManager.default.fileExists(atPath: oldURL.path))
         #expect(FileManager.default.fileExists(atPath: freshURL.path))
-        try? FileManager.default.removeItem(at: freshURL)
     }
 
     @Test("Prune never crashes — fresh-launch path where the directory hasn't been created yet")
@@ -157,7 +151,6 @@ struct ClipExportCoordinatorTests {
         // The function's contract is "return Int, never throw" so a
         // device that's never exported a clip (and therefore has no
         // staging directory) calls it safely from the launch hook.
-        let removed = ClipExportCoordinator.pruneStaging(olderThan: 60)
-        #expect(removed >= 0)
+        #expect(ClipExportCoordinator.pruneStaging(in: folder, olderThan: 60) == 0)
     }
 }

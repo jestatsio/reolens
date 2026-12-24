@@ -118,15 +118,19 @@ public actor NotificationHistory {
     public static let shared = NotificationHistory()
 
     private let storeURL: URL?
+    private let errors: AppErrorRecorder
     private let cap: Int
     private var cache: [NotificationRecord]
     private var loaded: Bool = false
+    private var reportedUnreadable = false
 
     public init(
         storeURL: URL? = NotificationHistory.defaultStoreURL(),
-        cap: Int = 1_000
+        cap: Int = 1_000,
+        errors: AppErrorRecorder = .shared
     ) {
         self.storeURL = storeURL
+        self.errors = errors
         self.cap = cap
         self.cache = []
     }
@@ -165,7 +169,7 @@ public actor NotificationHistory {
     /// Insert a new record at the head (newest-first). Trims to `cap`
     /// and persists atomically.
     public func record(_ record: NotificationRecord) {
-        ensureLoaded()
+        guard ensureLoaded() else { return }
         cache.insert(record, at: 0)
         if cache.count > cap {
             cache = Array(cache.prefix(cap))
@@ -186,10 +190,10 @@ public actor NotificationHistory {
         persist()
     }
 
-    /// Wipe the log. Called from the user-facing "Clear all" button
-    /// and from unit tests.
+    /// Wipe the log, also one that can't be read. Called from the
+    /// user-facing "Clear all" button and from unit tests.
     public func clear() {
-        ensureLoaded()
+        loaded = true
         cache.removeAll()
         persist()
     }
@@ -200,51 +204,30 @@ public actor NotificationHistory {
     /// in `init`) and lets the actor adopt the storeURL after init for
     /// tests.
     ///
-    /// 0.6.2 — read / decode failures now route through
-    /// `AppErrorRecorder` (category `.persistence`) so a corrupted
-    /// notification log shows up in Diagnostics Center rather than
-    /// presenting as a mysteriously-empty history when the user is
-    /// trying to assemble a support thread.
-    private func ensureLoaded() {
-        guard !loaded else { return }
+    /// False when the log is there but can't be read. Then nothing is kept or
+    /// saved, and the next call tries again. The failure shows in Diagnostics
+    /// Center, once, so the log isn't just mysteriously empty.
+    @discardableResult
+    private func ensureLoaded() -> Bool {
+        if loaded { return true }
+        if let url = storeURL {
+            do {
+                let file = try Self.decoder.decodeSaved(NotificationHistoryFile.self, at: url)
+                if let file, file.version != NotificationHistoryFile.currentVersion {
+                    throw VersionedCodableError.versionMismatch(found: file.version, expected: NotificationHistoryFile.currentVersion)
+                }
+                cache = file?.records ?? []
+            } catch {
+                log.error("Couldn't read the notification history: \(error.localizedDescription, privacy: .public)")
+                if !reportedUnreadable {
+                    reportedUnreadable = true
+                    errors.recordUnreadable(url, error, context: "notificationHistory.load")
+                }
+                return false
+            }
+        }
         loaded = true
-        guard let url = storeURL, FileManager.default.fileExists(atPath: url.path) else {
-            return
-        }
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            log.error("Failed to read notification history: \(error.localizedDescription, privacy: .public)")
-            Task {
-                await AppErrorRecorder.shared.record(
-                    .persistence(.read(path: url.lastPathComponent)),
-                    context: "notificationHistory.read"
-                )
-            }
-            return
-        }
-        let file: NotificationHistoryFile
-        do {
-            file = try Self.decoder.decode(NotificationHistoryFile.self, from: data)
-        } catch {
-            log.warning("Failed to decode notification history; starting fresh")
-            // Pre-compute the Sendable string so the Task body doesn't
-            // capture the non-Sendable `any Error` binding.
-            let reason = String(describing: error)
-            Task {
-                await AppErrorRecorder.shared.record(
-                    .persistence(.decode(reason: reason)),
-                    context: "notificationHistory.decode"
-                )
-            }
-            return
-        }
-        guard file.version == NotificationHistoryFile.currentVersion else {
-            log.notice("Notification history schema version \(file.version) — current is \(NotificationHistoryFile.currentVersion). No migration available; starting fresh.")
-            return
-        }
-        cache = file.records
+        return true
     }
 
     private func persist() {

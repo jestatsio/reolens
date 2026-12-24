@@ -37,31 +37,27 @@ public actor CameraPreviewService {
     /// asking for the same preview only trigger one HTTP fetch.
     private var inflight: [String: Task<Data?, Never>] = [:]
 
-    public init(urlSession: URLSession? = nil) {
+    public init(urlSession: URLSession? = nil, directory: URL? = nil) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 4
         config.timeoutIntervalForResource = 8
         self.session = urlSession ?? URLSession(configuration: config)
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        self.directory = caches
-            .appendingPathComponent("Reolens", isDirectory: true)
-            .appendingPathComponent("previews", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.directory = directory ?? Self.cachesPreviewDirectory
+        try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
     }
 
     /// Synchronous read of the cached preview, if present. Safe to call
     /// from a SwiftUI view body via a small wrapper that schedules an
     /// `await` for the live data.
     nonisolated public func cachedData(cameraID: UUID, channel: Int) -> Data? {
-        let url = Self.fileURL(in: Self.cachesPreviewDirectory, cameraID: cameraID, channel: channel)
+        let url = Self.fileURL(in: directory, cameraID: cameraID, channel: channel)
         return try? Data(contentsOf: url)
     }
 
     /// File modification time, used to show "↻ updated <ago>" overlays
     /// on tiles. Nil if there's no cached preview yet.
     nonisolated public func cachedAt(cameraID: UUID, channel: Int) -> Date? {
-        let url = Self.fileURL(in: Self.cachesPreviewDirectory, cameraID: cameraID, channel: channel)
+        let url = Self.fileURL(in: directory, cameraID: cameraID, channel: channel)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let mod = attrs[FileAttributeKey.modificationDate] as? Date else { return nil }
         return mod
@@ -258,18 +254,13 @@ public actor CameraPreviewService {
         directory.appendingPathComponent(fileName(cameraID: cameraID, channel: channel))
     }
 
-    /// Stand-alone directory accessor for the synchronous nonisolated
-    /// reads. Computed identically to the instance `directory` —
-    /// duplicated so it doesn't have to touch actor state.
-    private static let cachesPreviewDirectory: URL = {
+    private static var cachesPreviewDirectory: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let dir = caches
+        return caches
             .appendingPathComponent("Reolens", isDirectory: true)
             .appendingPathComponent("previews", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }()
+    }
 }
 
 /// UserDefaults key controlling whether the camera grid uses live RTSP

@@ -6,11 +6,15 @@ import Foundation
 /// so a future server-driven sender can update Live Activities
 /// remotely. Round-trip and forget contracts pinned here.
 @Suite("LiveActivityPushTokenRegistry")
-struct LiveActivityPushTokenRegistryTests {
+final class LiveActivityPushTokenRegistryTests {
+
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "tokens-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     @Test("Register + snapshot round-trips a token")
     func registerRoundTrips() async {
-        let registry = LiveActivityPushTokenRegistry()
+        let registry = LiveActivityPushTokenRegistry(folder: folder)
         let token = LiveActivityPushTokenRegistry.Token(
             activityID: "act-123",
             cameraID: UUID(),
@@ -24,7 +28,7 @@ struct LiveActivityPushTokenRegistryTests {
 
     @Test("forget(activityID:) removes the token")
     func forgetRemoves() async {
-        let registry = LiveActivityPushTokenRegistry()
+        let registry = LiveActivityPushTokenRegistry(folder: folder)
         let token = LiveActivityPushTokenRegistry.Token(
             activityID: "act-456",
             cameraID: UUID(),
@@ -39,7 +43,7 @@ struct LiveActivityPushTokenRegistryTests {
 
     @Test("Re-registering the same activity ID overwrites the previous token")
     func reRegisterOverwrites() async {
-        let registry = LiveActivityPushTokenRegistry()
+        let registry = LiveActivityPushTokenRegistry(folder: folder)
         let cameraID = UUID()
         let first = LiveActivityPushTokenRegistry.Token(
             activityID: "act-789",

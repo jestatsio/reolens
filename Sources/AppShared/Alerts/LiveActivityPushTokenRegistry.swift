@@ -43,8 +43,12 @@ public actor LiveActivityPushTokenRegistry {
 
     private var tokens: [String: Token] = [:]
     private var didLoad = false
+    private let folder: URL?
 
-    public init() {}
+    /// Without a `folder`, iCloud Drive or Documents, looked up on first use.
+    public init(folder: URL? = nil) {
+        self.folder = folder
+    }
 
     public func register(_ token: Token) async {
         await ensureLoaded()
@@ -79,16 +83,16 @@ public actor LiveActivityPushTokenRegistry {
         return docs.appending(path: "Reolens/live-activity-tokens")
     }
 
-    private static func storageURL() -> URL {
-        let base = rootDirectory ?? localFallback
+    private func storageURL() -> URL {
+        let base = folder ?? Self.rootDirectory ?? Self.localFallback
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appending(path: fileName)
+        return base.appending(path: Self.fileName)
     }
 
     private func ensureLoaded() async {
         guard !didLoad else { return }
         didLoad = true
-        let url = Self.storageURL()
+        let url = storageURL()
         guard let data = try? Data(contentsOf: url) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -98,7 +102,7 @@ public actor LiveActivityPushTokenRegistry {
     }
 
     private func persist() {
-        let url = Self.storageURL()
+        let url = storageURL()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

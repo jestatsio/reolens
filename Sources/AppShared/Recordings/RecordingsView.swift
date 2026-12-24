@@ -372,7 +372,7 @@ public struct RecordingsView: View {
             bookmarks = RecordingBookmarkStore.read(cameraID: session.entry.id)
             Task { await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session) }
         } catch {
-            log.warning("Couldn't save bookmark: \(error.localizedDescription, privacy: .public)")
+            log.warning("Couldn't save bookmark: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             reportBookmarkFailure()
         }
     }
@@ -470,7 +470,7 @@ public struct RecordingsView: View {
                         if !Task.isCancelled { bookmarksStatus = "Export failed: \(ConnectFailureMessage.text(for: error))" }
                         return
                     }
-                    source = try await PlayableRecordingTransferable.fullDownload(from: url)
+                    source = try await PlayableRecordingTransferable.fullDownload(from: url, camera: session.entry.id)
                 }
                 let from = max(0, bookmark.startDate.timeIntervalSince(fileStart))
                 let to = max(from, bookmark.endDate.timeIntervalSince(fileStart))

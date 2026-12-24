@@ -13,7 +13,7 @@ import Foundation
 ///   trips through JSON encode/decode for forward-compat.
 /// - `BookmarkAutoDownloader.EnqueueOutcome` is `Equatable` so call
 ///   sites can assert against it without string-comparing.
-@Suite("RecordingBookmark.sourceFileName + EnqueueOutcome")
+@Suite("RecordingBookmark.sourceFileName + EnqueueOutcome", .ownRecordingFolder)
 struct BookmarkAutoDownloaderTests {
 
     @Test("sourceFileName defaults to nil so legacy bookmarks_v1.json files decode cleanly")
@@ -85,6 +85,26 @@ struct BookmarkAutoDownloaderTests {
         #expect(!BookmarkAutoDownloader.hasLocalClip(for: bookmark))
     }
 
+    @Test("an error text isn't kept as the bookmark's clip, and the next download replaces one from an older version")
+    func errorTextIsNoClip() throws {
+        let bookmark = RecordingBookmark(cameraID: UUID(), channel: 0, startEpoch: 0, endEpoch: 60)
+        let clip = BookmarkAutoDownloader.localFileURL(for: bookmark)
+        func download(_ answer: String) throws {
+            let file = clip.appendingPathExtension("download")
+            try Data(answer.utf8).write(to: file)
+            BookmarkAutoDownloader.shared.finalize(taskKey: bookmark.id.uuidString, tempLocation: file)
+        }
+        let errorText = #"[{"cmd":"Download","code":1}]"#
+
+        try download(errorText)
+        #expect(!FileManager.default.fileExists(atPath: clip.path))
+
+        try Data(errorText.utf8).write(to: clip)
+        #expect(!BookmarkAutoDownloader.hasLocalClip(for: bookmark))
+        try download("\0\0\0 ftyp video")
+        #expect(BookmarkAutoDownloader.hasLocalClip(for: bookmark))
+    }
+
     // MARK: - Sharing
 
     @Test("sharing needs the offline copy, and cuts it from its start")
@@ -93,7 +113,7 @@ struct BookmarkAutoDownloaderTests {
         #expect(BookmarkClipTransferable.make(bookmark: bookmark, cameraName: "Driveway") == nil)
 
         let url = BookmarkAutoDownloader.localFileURL(for: bookmark)
-        try Data("synthetic".utf8).write(to: url)
+        try Data("\0\0\0 ftyp synthetic".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let source = try #require(BookmarkClipTransferable.make(bookmark: bookmark, cameraName: "Driveway")?.request.sources.first)
         #expect(source.url == url)
@@ -115,14 +135,11 @@ struct BookmarkAutoDownloaderTests {
         // Plant a clip file at the bookmark's storage URL so the
         // cleanup helper has something to remove.
         let url = BookmarkAutoDownloader.localFileURL(for: bookmark)
-        try Data("synthetic".utf8).write(to: url)
+        try Data("\0\0\0 ftyp synthetic".utf8).write(to: url)
         #expect(FileManager.default.fileExists(atPath: url.path))
 
         // Also drop a JSON entry so the store-removal half exercises
-        // the read-modify-write path. Using the production
-        // `RecordingBookmarkStore` because the store URL is derived
-        // from the iCloud container with a local-fallback that
-        // tests can write to safely.
+        // the read-modify-write path.
         try RecordingBookmarkStore.add(bookmark)
         #expect(RecordingBookmarkStore.read(cameraID: cameraID).count == 1)
 
@@ -160,7 +177,5 @@ struct BookmarkAutoDownloaderTests {
 
         #expect(RecordingBookmarkStore.read(cameraID: cameraA).isEmpty)
         #expect(RecordingBookmarkStore.read(cameraID: cameraB).count == 1)
-        // Teardown so the test doesn't leave cross-test detritus.
-        try? RecordingBookmarkStore.remove(id: bookmarkB.id, cameraID: cameraB)
     }
 }

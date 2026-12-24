@@ -129,7 +129,8 @@ public struct BookmarksSheet: View {
         .frame(minWidth: 480, minHeight: 360)
         #endif
         .onChange(of: exportStatus) { _, status in
-            if let status { AccessibilityNotification.Announcement(status).post() }
+            // A failed removal is announced where it happens: a second one doesn't change the text.
+            if let status, status != Self.removeFailed { AccessibilityNotification.Announcement(status).post() }
         }
         .confirmationDialog(
             "Remove bookmark?",
@@ -161,10 +162,17 @@ public struct BookmarksSheet: View {
     /// the swipe-to-delete route here so the in-flight-download
     /// cancel + local-clip-file cleanup always runs.
     private func performDelete(_ bookmark: RecordingBookmark) async {
-        await BookmarkAutoDownloader.shared.removeBookmark(bookmark)
-        bookmarks = RecordingBookmarkStore.read(cameraID: cameraID)
+        if await BookmarkAutoDownloader.shared.removeBookmark(bookmark) {
+            bookmarks.removeAll { $0.id == bookmark.id }
+            if exportStatus == Self.removeFailed { exportStatus = nil }
+        } else {
+            exportStatus = Self.removeFailed
+            AccessibilityNotification.Announcement(Self.removeFailed).post()
+        }
         pendingDelete = nil
     }
+
+    static let removeFailed = "Couldn't remove the bookmark."
 
     private func bookmarkRow(_ bookmark: RecordingBookmark) -> some View {
         HStack(spacing: 12) {
@@ -329,10 +337,7 @@ public struct BookmarksSheet: View {
                 // swipe-delete also cancels an in-flight download +
                 // removes the downloaded clip file. Previously this
                 // path only removed the JSON entry.
-                await BookmarkAutoDownloader.shared.removeBookmark(target)
-            }
-            await MainActor.run {
-                bookmarks = RecordingBookmarkStore.read(cameraID: cameraID)
+                await performDelete(target)
             }
         }
     }

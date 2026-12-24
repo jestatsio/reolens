@@ -162,8 +162,7 @@ public enum ClipExportCoordinator {
     /// Materialize the staging directory if it doesn't exist. Returns
     /// the directory URL or throws if the filesystem refuses.
     @discardableResult
-    public static func ensureStagingDirectory() throws -> URL {
-        let dir = stagingDirectory
+    public static func ensureStagingDirectory(at dir: URL = stagingDirectory) throws -> URL {
         do {
             try FileManager.default.createDirectory(
                 at: dir,
@@ -182,9 +181,10 @@ public enum ClipExportCoordinator {
     /// output) or falls back to a timestamp-based name.
     public static func stagedURL(
         for request: ClipExportRequest,
+        in directory: URL = stagingDirectory,
         now: Date = Date()
     ) throws -> URL {
-        let dir = try ensureStagingDirectory()
+        let dir = try ensureStagingDirectory(at: directory)
         let base = request.suggestedFilename.map(sanitize) ?? ""
         let cleaned = base.isEmpty
             ? suggestedFilename(cameraName: "Clip", start: now)
@@ -224,8 +224,7 @@ public enum ClipExportCoordinator {
     /// hour — long enough for a slow share-sheet user to finish
     /// picking a destination, short enough that the cache doesn't grow.
     @discardableResult
-    public static func pruneStaging(olderThan seconds: TimeInterval = 3600) -> Int {
-        let dir = stagingDirectory
+    public static func pruneStaging(in dir: URL = stagingDirectory, olderThan seconds: TimeInterval = 3600) -> Int {
         guard FileManager.default.fileExists(atPath: dir.path) else { return 0 }
         // safe: best-effort prune. Unreadable directory → skip and let
         // the next sweep retry; we never block staging on cleanup.
