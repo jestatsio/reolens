@@ -116,10 +116,9 @@ struct ChannelDetailContent: View {
                     .aspectRatio(isDual ? 32.0 / 9.0 : 16.0 / 9.0, contentMode: .fit)
                     // Force SwiftUI to rebuild the tile when the user
                     // switches channels. Without an explicit identity,
-                    // the persisting `@State` `player` keeps showing
-                    // the previous channel's stream because the
-                    // `.task(id: channel.channel)` guard sees
-                    // `didStart=true` from the prior session and bails.
+                    // the tile keeps its `@State`: it sees a start for
+                    // the previous channel, begins no new one, and goes
+                    // on showing that channel's stream.
                     // The macOS grid uses the same idiom on its tiles.
                     .id(channel.channel)
             }

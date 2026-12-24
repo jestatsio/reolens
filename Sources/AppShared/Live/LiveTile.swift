@@ -30,11 +30,10 @@ public struct LiveTile: View {
 
     @Environment(CameraStore.self) private var store
     @State private var player: LiveVideoPlayer?
-    /// The start this tile is waiting on or showing. Stopping clears it, so
-    /// a start still waiting its turn finds out it isn't wanted any more.
-    /// `preferPreview` and `paused` can't tell it: it holds the values from
-    /// when it began.
-    @State private var startID: UUID?
+    /// The start this tile is waiting on or showing. Stopping cancels it, so
+    /// a start nobody wants any more gives up its turn. `preferPreview` and
+    /// `paused` can't tell it: it holds the values from when it began.
+    @State private var startTask: Task<Void, Never>?
     @State private var isVisible = false
     @State private var snapshotMessage: SnapshotMessage?
 
@@ -105,7 +104,7 @@ public struct LiveTile: View {
             if let onTap {
                 onTap()
             } else if isBatteryIdle {
-                Task { await startPlayer(mayWake: true) }
+                startPlayer(mayWake: true)
             }
         }
         .contextMenu { menu }
@@ -129,7 +128,7 @@ public struct LiveTile: View {
             guard LiveTileRules.startsOnItsOwn(
                 showsStill: preferPreview, paused: paused, needsWake: needsWake, opensOnTap: onTap != nil
             ) else { return }
-            await startPlayer(mayWake: onTap == nil)
+            startPlayer(mayWake: onTap == nil)
         }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
@@ -158,6 +157,15 @@ public struct LiveTile: View {
                 resume()
             }
         }
+        // The camera woke up by itself, or a tile in a grid learned that its
+        // camera sleeps and gives up its turn.
+        .onChange(of: needsWake) { _, needsWake in
+            if !needsWake {
+                resume()
+            } else if onTap != nil, player == nil {
+                stopPlayer()
+            }
+        }
         .onDisappear {
             isVisible = false
             stopPlayer()
@@ -175,9 +183,10 @@ public struct LiveTile: View {
     }
 
     private func stopPlayer() {
+        startTask?.cancel()
+        startTask = nil
         player?.stop()
         player = nil
-        startID = nil
     }
 
     /// After a pause, or a switch from stills to live. Unlike opening the
@@ -186,34 +195,34 @@ public struct LiveTile: View {
         guard !needsWake, LiveTileRules.startsOnItsOwn(
             showsStill: preferPreview, paused: paused, needsWake: false, opensOnTap: onTap != nil
         ) else { return }
-        Task { await startPlayer(mayWake: false) }
+        startPlayer(mayWake: false)
     }
 
     /// - Parameter mayWake: False in a grid and after a pause. A tile can
     ///   learn that its camera runs on a battery while it waits its turn.
-    private func startPlayer(mayWake: Bool) async {
+    private func startPlayer(mayWake: Bool) {
         // A tile that shows a still or is off screen must not open a stream.
         if preferPreview || !isVisible { return }
-        guard startID == nil else { return }
-        let id = UUID()
-        startID = id
+        guard startTask == nil else { return }
+        startTask = Task { await openStream(mayWake: mayWake) }
+    }
+
+    /// Runs in `startTask` only. Whoever cancels it also clears it.
+    private func openStream(mayWake: Bool) async {
         // A hub drops streams when too many open at once, so tiles take turns.
-        guard await LivePlayerStartGate.shared.acquire() else {
-            if startID == id { startID = nil }
-            return
-        }
-        if startID != id || preferPreview || !isVisible { return }
+        guard await LivePlayerStartGate.shared.acquire() else { return }
+        if Task.isCancelled || preferPreview || !isVisible { return }
         // A sleeping camera is off the network and doesn't answer RTSP.
         if needsWake {
             guard mayWake else {
-                startID = nil
+                startTask = nil
                 return
             }
             await wakeCamera(context: "liveTile.startPlayer")
         }
         let credentials = await session.client.credentials
         // Waking took seconds, so ask again.
-        if startID != id || preferPreview || !isVisible { return }
+        if Task.isCancelled || preferPreview || !isVisible { return }
         let urls = StreamURLs(credentials: credentials).candidatesForLive(
             channel: channel.channel,
             stream: stream,
@@ -234,6 +243,8 @@ public struct LiveTile: View {
         do {
             _ = try await baichuan.wakeBatteryCamera(channelID: UInt8(channel.channel))
         } catch {
+            // Stopping the tile ends the wait early, which isn't a failure.
+            if Task.isCancelled { return }
             // The raw error can hold the camera's address. The category can't.
             AppErrorRecorder.recordAsync(AppError.categorizeBaichuanFailure(error), context: context)
         }
@@ -306,7 +317,7 @@ public struct LiveTile: View {
                 .foregroundStyle(.white)
             Button {
                 stopPlayer()
-                Task { await startPlayer(mayWake: true) }
+                startPlayer(mayWake: true)
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .foregroundStyle(.white)
@@ -314,6 +325,9 @@ public struct LiveTile: View {
             .buttonStyle(.plain)
             .help(message)
             .accessibilityLabel("Retry live stream")
+            // After `help`, which would read out the error and any camera
+            // address in it.
+            .accessibilityHint("Connects to the camera again.")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -325,7 +339,7 @@ public struct LiveTile: View {
     private var sleepingOverlay: some View {
         let isBattery = session.isBatteryPowered(channel: channel.channel)
         return VStack(spacing: 10) {
-            if startID != nil {
+            if startTask != nil {
                 // Waking takes seconds. Without a sign of it, people tap again.
                 ProgressView().tint(.white)
                 Text("Waking…")
