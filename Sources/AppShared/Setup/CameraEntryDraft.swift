@@ -12,23 +12,18 @@ import ReolinkAPI
 /// embedded in the stored host.
 public struct CameraEntryDraft: Sendable {
     public var displayName: String
-    public var host: String {
-        // A picked camera's connection type belongs to its address only.
-        didSet { if host != oldValue { controlTransport = nil } }
-    }
+    public var host: String
     /// Raw port text from the field; parsed and range-checked here.
     public var port: String
     public var username: String
     public var useHTTPS: Bool
     public var preferredCodec: VideoCodec
     /// The control plane discovery detected for this device, when it came from
-    /// the auto-detect picker. Carried into the stored `CameraEntry` so a
+    /// a scan. Carried into the stored `CameraEntry` so a
     /// web-API-off (`.baichuan`) camera connects straight over port 9000 on its
     /// very first connect instead of burning the HTTP→HTTPS refusal budget
     /// first (GitHub #76). `nil` for manual entry (unknown until first connect).
     public var controlTransport: ControlTransport?
-    /// The name `apply` last filled in. Any other name is the user's to keep.
-    private var filledName = ""
 
     public init(
         displayName: String,
@@ -48,23 +43,23 @@ public struct CameraEntryDraft: Sendable {
         self.controlTransport = controlTransport
     }
 
-    /// Fill the form from a camera found by the scan.
-    public mutating func apply(_ device: DiscoveredDevice) {
-        host = device.host
-        if displayName.isEmpty || displayName == filledName {
-            // An unnamed camera reports its address as its name. Leave the field
-            // empty so `validate` falls back to whatever address is saved.
-            filledName = device.displayName == device.host ? "" : device.displayName
-            displayName = filledName
-        }
-        // 9000 is the Baichuan listener, not a web API port: the stored
-        // `.baichuan` transport already sends the connect there (GitHub #76).
-        port = device.controlTransport == .baichuan ? "80" : String(device.port)
-        controlTransport = device.controlTransport
-        // The scan knows which one answered. Following it keeps the password
-        // from going out over plain HTTP first.
-        useHTTPS = device.controlTransport == .https
+    /// A camera found by a scan. Without a name, it gets its address.
+    init(_ device: DiscoveredDevice, username: String) {
+        self.init(
+            displayName: device.name ?? "",
+            host: device.host,
+            // 9000 is the Baichuan listener, not a web API port: the stored
+            // `.baichuan` transport already sends the connect there (GitHub #76).
+            port: device.controlTransport == .baichuan ? "80" : String(device.port),
+            username: username,
+            // The scan knows which one answered. Following it keeps the password
+            // from going out over plain HTTP first.
+            useHTTPS: device.controlTransport == .https,
+            controlTransport: device.controlTransport
+        )
     }
+
+    static let alreadyAdded = "A camera at this address is already added."
 
     public enum Field: Hashable, Sendable { case host, port, username }
 
@@ -111,7 +106,7 @@ public struct CameraEntryDraft: Sendable {
                     || (controlTransport == .https && entry.isAt(host: trimmedHost, port: 80, username: trimmedUser))
             }
             if isDuplicate {
-                errors[.host] = "A camera at this address is already added."
+                errors[.host] = Self.alreadyAdded
             }
         }
 
