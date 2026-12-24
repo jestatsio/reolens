@@ -16,13 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
 
-### Fixed
-
-- **A live view no longer keeps showing the last picture when a camera or
-  hub closes the stream.** The picture goes away, so Save Snapshot can't
-  save an old one either. The app then tries the camera's other streams,
-  and says live video is unavailable if none works.
-
 ### Removed
 
 - **The HomeKit switch.** It never added a camera to the Home app.
