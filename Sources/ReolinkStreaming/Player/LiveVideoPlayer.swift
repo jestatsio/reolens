@@ -31,6 +31,7 @@ public enum LivePlayerState: Sendable, Equatable {
     case idle
     case connecting
     case playing
+    /// Someone called `stop()`. A stream that ends on its own is `failed`.
     case stopped
     case failed(String)
 }
@@ -99,7 +100,8 @@ public final class LiveVideoPlayer {
     private let username: String
     private let password: String
     private var client: RTSPClient?
-    private var task: Task<Void, Never>?
+    /// Readable so a test can wait for a session to end.
+    private(set) var task: Task<Void, Never>?
 
     public convenience init(url: URL, username: String, password: String) {
         self.init(urls: [url], username: username, password: password)
@@ -153,10 +155,10 @@ public final class LiveVideoPlayer {
         task = nil
         let c = client
         client = nil
-        Task.detached {
-            await c?.teardown()
-            t?.cancel()
-        }
+        // Cancel before closing the connection, so the session can tell this
+        // from a stream the camera dropped.
+        t?.cancel()
+        Task.detached { await c?.teardown() }
         // Tear down the parallel snapshot decoder so a stopped player
         // doesn't hold a VT session or a frame of memory.
         if let session = snapshotSession {
@@ -172,36 +174,59 @@ public final class LiveVideoPlayer {
         var attempts: [String] = []
         for (index, url) in urls.enumerated() {
             if Task.isCancelled { return }
-            let pathLabel = url.path.isEmpty ? url.absoluteString : url.lastPathComponent
+            // Logged as public and shown to the user, so never the address.
+            let pathLabel = url.path.isEmpty ? "(no path)" : url.lastPathComponent
+            // `LogRedaction` drops the credentials. The host that is left is
+            // private too: AGENTS.md §3.
+            log.info("Attempting \(index + 1) of \(urls.count) path=\(pathLabel, privacy: .public) address=\(LogRedaction.redact(url), privacy: .private)")
             do {
                 try await playOne(url: url, username: username, password: password)
-                return // ended normally
             } catch {
-                let detail = String(describing: error)
+                // `stop()` has set the state, and a new session may own it now.
+                if Task.isCancelled { return }
+                let detail = Self.removingCredentials(
+                    from: String(describing: error), url: url, username: username, password: password
+                )
                 attempts.append("\(pathLabel): \(detail)")
-                log.warning("Live candidate failed path=\(pathLabel, privacy: .public): \(detail, privacy: .public)")
+                log.warning("Live candidate \(index + 1) failed path=\(pathLabel, privacy: .public): \(detail, privacy: .private)")
                 let isLast = index == urls.count - 1
                 if isLast {
                     state = .failed("All streams failed:\n" + attempts.joined(separator: "\n"))
                 } else {
-                    if let c = client { await c.teardown() }
+                    state = .connecting
+                    // Let go of the client first: during the wait, `stop()` and
+                    // `start()` can put a new one here.
+                    let c = client
                     client = nil
+                    await c?.teardown()
                 }
             }
         }
     }
 
-    /// Run one URL's worth of session. Throws on failure so the caller can try a fallback.
-    private func playOne(url: URL, username: String, password: String) async throws {
+    /// A camera can put its own address, with credentials, in the stream
+    /// description that `RTSPError` quotes. This text is shown to the user.
+    private nonisolated static func removingCredentials(
+        from text: String, url: URL, username: String, password: String
+    ) -> String {
+        // Whatever sits before the `@` of an address, even one cut short.
+        var result = text.replacingOccurrences(of: "//[^/\\s]*(@|$)", with: "//", options: .regularExpression)
+        for secret in [password, username, url.password() ?? "", url.user() ?? ""] where !secret.isEmpty {
+            result = result.replacingOccurrences(of: secret, with: "REDACTED")
+        }
+        // The hex dump repeats the start of the description.
+        if result != text {
+            result = result.replacingOccurrences(of: "first80HEX: .*", with: "first80HEX: REDACTED", options: .regularExpression)
+        }
+        return result
+    }
+
+    /// Run one URL's worth of session. Always throws, so the caller can try a
+    /// fallback: a live stream that ends was dropped by the camera or the hub.
+    private func playOne(url: URL, username: String, password: String) async throws -> Never {
         enqueuedSampleCount = 0
         droppedSampleCount = 0
         didSetTimebase = false
-        // Never log the bare absoluteString — RTSP URLs embed
-        // `user:password@host`. `LogRedaction.redact(_:)` drops the
-        // userInfo segment and any token / user / password query
-        // items while preserving the LAN host + path for diagnosis.
-        // AGENTS.md §11.
-        log.info("Attempting \(LogRedaction.redact(url), privacy: .public)")
         let client = RTSPClient(configuration: .init(url: url, username: username, password: password))
         self.client = client
 
@@ -215,6 +240,7 @@ public final class LiveVideoPlayer {
 
         try await client.setupVideo()
         let stream = try await client.play()
+        try Task.checkCancellation()
         state = .playing
         log.info("PLAY ok, awaiting frames")
 
@@ -268,7 +294,10 @@ public final class LiveVideoPlayer {
             }
             group.cancelAll()
         }
-        if state == .playing { state = .stopped }
+        throw NSError(
+            domain: "Reolens.LivePlayer", code: 4,
+            userInfo: [NSLocalizedDescriptionKey: "the camera or hub closed the stream"]
+        )
     }
 
     /// Maximum number of seconds without any new decoded sample before we
