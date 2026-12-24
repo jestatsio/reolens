@@ -197,6 +197,8 @@ package final class ICloudCameraStorage {
         NSFileCoordinator().coordinate(with: [intent], queue: .main) { error in
             MainActor.assumeIsolated {
                 if let error { return self.logUndiscarded(error) }
+                // iCloud moved it while we waited. It can be the list itself now.
+                guard intent.url.pathComponents.suffix(2) == list.url.pathComponents.suffix(2) else { return }
                 // Changed since we read it: it stays and is joined again.
                 guard let date = list.date, self.savedDate(of: intent.url) == date else { return }
                 do { try FileManager.default.removeItem(at: intent.url) } catch { self.logUndiscarded(error) }

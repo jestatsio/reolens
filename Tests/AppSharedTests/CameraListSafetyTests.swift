@@ -767,6 +767,33 @@ struct CameraListSafetyTests {
         #expect(!exists(second))
     }
 
+    @Test("iCloud makes the renamed list the file just before we delete it: it stays")
+    func renamedListBecomesTheFile() async throws {
+        let folder = try Folder()
+        let file = try folder.save([porch], as: "cameras.json", date: 10)
+        let second = try folder.save([yard], as: "cameras 2.json", date: 20)
+        let storage = ICloudCameraStorage(file: file)
+        let search = Search()
+        search.names = [file, second]
+        storage.observe(search)
+        let neighbor = Neighbor(of: second) { neighbor in
+            let iCloud = NSFileCoordinator(filePresenter: neighbor)
+            iCloud.coordinate(writingItemAt: second, options: .forMoving, writingItemAt: file, options: .forReplacing, error: nil) {
+                try? FileManager.default.removeItem(at: $1)
+                try? FileManager.default.moveItem(at: $0, to: $1)
+                iCloud.item(at: $0, didMoveTo: $1)
+            }
+        }
+        NSFileCoordinator.addFilePresenter(neighbor)
+        defer { NSFileCoordinator.removeFilePresenter(neighbor) }
+        #expect(launch(FileBackend(storage: storage)).cameras == [porch, yard])
+        await othersAreDone(with: second)
+        await othersAreDone(with: file)
+        #expect(!exists(second))
+        // Moved here, not the joined list: the move did happen.
+        #expect(try JSONDecoder().decode([CameraEntry].self, from: Data(contentsOf: file)) == [yard])
+    }
+
     @Test("A renamed list that can't be deleted is joined once per run, so a camera can still be removed")
     func renamedListStays() async throws {
         let folder = try Folder()
