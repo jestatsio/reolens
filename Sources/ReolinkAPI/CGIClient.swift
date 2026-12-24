@@ -264,6 +264,7 @@ public actor CGIClient {
     /// line: a snapshot waits for the login, not for the requests ahead of it.
     /// Never call this during a turn, which would wait for itself.
     private func waitForTurn() async throws {
+        try Task.checkCancellation()
         if turnTaken {
             try await withCheckedThrowingContinuation { turnWaiters.append($0) }
         }

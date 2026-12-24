@@ -6,9 +6,9 @@ import Testing
 /// passes its "move" leaves the camera turning with nobody holding the key.
 ///
 /// `StubCamera` holds a reply until the test has every request waiting, so
-/// timing never decides a result. The time limit only turns a deadlock into a
-/// failure. `.serialized` because `StubCameraProtocol` finds its camera through
-/// a static.
+/// timing never decides a result. The time limit is there to name the test that
+/// deadlocks; the run itself then has to be stopped. `.serialized` because
+/// `StubCameraProtocol` finds its camera through a static.
 @Suite("Requests reach the camera in order", .serialized, .timeLimit(.minutes(1)))
 struct RequestOrderTests {
     private let camera = StubCamera()
@@ -105,6 +105,23 @@ struct RequestOrderTests {
         await #expect(throws: CancellationError.self) { try await canceled.value }
         try await stop.value
         await expectRequests(["Login", "PtzCtrl Left T1", "PtzCtrl Stop T1"])
+    }
+
+    @Test("A request that is already canceled returns at once and is never sent")
+    func alreadyCanceled() async throws {
+        _ = try await client.login()
+        await camera.hold("PtzCtrl Left T1")
+        let move = await press(.left)
+        let canceled = Task.immediate {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await client.sendIgnoringValue(Commands.ptzCtrl(channel: 0, op: .up))
+        }
+        // The move still has no answer, so a call that waited in line would not return.
+        await #expect(throws: CancellationError.self) { try await canceled.value }
+
+        await camera.release("PtzCtrl Left T1")
+        try await move.value
+        await expectRequests(["Login", "PtzCtrl Left T1"])
     }
 
     @Test("Canceling the request that is logging in keeps the login for the next one")
