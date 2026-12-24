@@ -164,6 +164,59 @@ struct CameraStoreNavigationTests {
         #expect(store.selection == .device(yard.id))
     }
 
+    private var moved: CameraEntry {
+        var camera = yard
+        (camera.host, camera.port, camera.useHTTPS) = ("10.0.0.9", 443, true)
+        return camera
+    }
+
+    @Test("a new address keeps everything else, and the next session uses it")
+    func changeAddress() throws {
+        let store = makeStore()
+        store.recordTLSFingerprint("pin", for: yard.id)
+        store.recordControlTransport(.baichuan, for: yard.id)
+        store.setRotation(90, for: yard.id, channel: 0, stream: .main)
+        let porchSession = openSession(porch, in: store)
+        _ = openSession(yard, in: store)
+        guard case .valid(let new) = CameraEntryDraft(displayName: "", host: " 10.0.0.9 ", port: "443", username: "admin", useHTTPS: true)
+            .validate(existing: [porch]) else { throw CocoaError(.coderInvalidValue) }
+
+        #expect(store.changeAddress(of: yard.id, to: new))
+        var expected = moved
+        expected.tlsFingerprint = "pin"
+        expected.channelStreamRotations = ["0:main": 90]
+        #expect(store.cameras == [porch, expected])
+        #expect(try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).load() == [porch, expected])
+        #expect(store.sessions[yard.id] == nil)
+        #expect(store.sessions[porch.id] === porchSession)
+    }
+
+    @Test("a new address from another device ends the session with the old one")
+    func syncedAddress() throws {
+        let store = makeStore()
+        let porchSession = openSession(porch, in: store)
+        _ = openSession(yard, in: store)
+        try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).update { _ in [porch, moved] }
+        store.reloadFromStorageIfChanged()
+        #expect(store.sessions[yard.id] == nil)
+        #expect(store.sessions[porch.id] === porchSession)
+    }
+
+    @Test("Save waits for another address, and one of another camera is refused")
+    func addressForm() {
+        var draft = CameraEntryDraft(yard)
+        #expect(draft.isAddress(of: yard))
+        draft.host = " 10.0.0.2 "
+        #expect(draft.isAddress(of: yard))
+        draft.host = porch.host
+        #expect(!draft.isAddress(of: yard))
+        guard case .invalid(let errors) = draft.validate(existing: [porch]) else {
+            Issue.record("Two cameras at one address")
+            return
+        }
+        #expect(errors[.host] != nil)
+    }
+
     @Test("a camera can move to either end of the list")
     func moves() {
         let store = makeStore()

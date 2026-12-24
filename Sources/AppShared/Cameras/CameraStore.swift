@@ -552,6 +552,20 @@ public final class CameraStore {
         save()
     }
 
+    /// For a camera that got a new address from the router. It keeps its ID, and so its
+    /// password, name and settings. Its certificate has to be the same as before, so
+    /// another device at the new address isn't trusted without asking.
+    @discardableResult
+    public func changeAddress(of id: CameraEntry.ID, to new: CameraEntry) -> Bool {
+        guard let i = cameras.firstIndex(where: { $0.id == id }) else { return false }
+        cameras[i].host = new.host
+        cameras[i].port = new.port
+        cameras[i].useHTTPS = new.useHTTPS
+        // How to reach it belongs to the old address. The next connection finds out.
+        cameras[i].controlTransport = nil
+        return save()
+    }
+
     public func remove(_ id: CameraEntry.ID) {
         cameras.removeAll { $0.id == id }
         guard save() else { return }
@@ -989,7 +1003,13 @@ public final class CameraStore {
         saved = entries
         committed = entries
         for entry in entries {
-            sessions[entry.id]?.entry.displayName = entry.displayName
+            guard let session = sessions[entry.id] else { continue }
+            // Here or on another device, its address was changed. The screen makes a new session.
+            if !session.entry.isReached(like: entry) {
+                sessions[entry.id] = nil
+                Task { await session.disconnect() }
+            }
+            session.entry.displayName = entry.displayName
         }
     }
 

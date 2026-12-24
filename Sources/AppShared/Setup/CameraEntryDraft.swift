@@ -48,6 +48,14 @@ public struct CameraEntryDraft: Sendable {
         self.controlTransport = controlTransport
     }
 
+    /// To change a camera that is in the list.
+    init(_ entry: CameraEntry) {
+        self.init(
+            displayName: entry.displayName, host: entry.host, port: String(entry.port),
+            username: entry.username, useHTTPS: entry.useHTTPS, preferredCodec: entry.preferredCodec
+        )
+    }
+
     /// Fill the form from a camera found by the scan.
     public mutating func apply(_ device: DiscoveredDevice) {
         host = device.host
@@ -64,6 +72,11 @@ public struct CameraEntryDraft: Sendable {
         // The scan knows which one answered. Following it keeps the password
         // from going out over plain HTTP first.
         useHTTPS = device.controlTransport == .https
+    }
+
+    func isAddress(of entry: CameraEntry) -> Bool {
+        host.trimmingCharacters(in: .whitespacesAndNewlines) == entry.host
+            && port.trimmingCharacters(in: .whitespacesAndNewlines) == String(entry.port) && useHTTPS == entry.useHTTPS
     }
 
     public enum Field: Hashable, Sendable { case host, port, username }
@@ -143,6 +156,11 @@ extension CameraEntry {
 
     func isAt(_ other: CameraEntry) -> Bool {
         isAt(host: other.host, port: other.port, username: other.username)
+    }
+
+    /// Whether a session for one still works for the other.
+    func isReached(like other: CameraEntry) -> Bool {
+        host == other.host && port == other.port && username == other.username && useHTTPS == other.useHTTPS
     }
 
     /// With the certificate fingerprint of the same camera in another list, if

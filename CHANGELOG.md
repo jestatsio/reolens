@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **More on the Mac:** you can hide the camera controls, and a slow connection
   shows "Still connecting…" with Try Again.
 
+- **Change a camera's address.** When a camera or hub can't be reached, "Change
+  Address…" moves it to its new address. It keeps its name, password and settings.
+
 ### Changed
 
 - **Reolens needs macOS 27, iOS 27 or iPadOS 27.** Devices on version 26

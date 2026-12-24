@@ -92,15 +92,15 @@ public enum ConnectFailureMessage {
 
     static func text(for reason: Reason, bothWebPortsRefused: Bool = false) -> String {
         if bothWebPortsRefused {
-            return "Reolens couldn't reach this camera's web API on HTTP or HTTPS — it may be turned off. Open the Reolink app: Network → Advanced → Port Settings, enable HTTP/HTTPS, turn off Privacy Mode, then reconnect. (Reolens also tries the camera's Baichuan port automatically.)"
+            return "Reolens couldn't reach this camera's web API on HTTP or HTTPS — it may be turned off, or the camera has a new address. To turn it on, open the Reolink app: Network → Advanced → Port Settings, enable HTTP/HTTPS, turn off Privacy Mode, then reconnect. (Reolens also tries the camera's Baichuan port automatically.)"
         }
         switch reason {
         case .refusedPort:
             return "The camera refused the connection. If you recently updated its firmware, its HTTP/HTTPS API may be off — open the Reolink app, enable HTTP/HTTPS under Network → Advanced → Port Settings, turn off Privacy Mode, then try again."
         case .timedOut:
-            return "Reolens couldn't reach the camera in time. Check that it's powered on and on the same Wi-Fi, then try again."
+            return "Reolens couldn't reach the camera in time. Check that it's powered on and on the same Wi-Fi, then try again. If it is, your router may have given it a new address."
         case .hostNotFound:
-            return "Reolens couldn't find the camera at that address. Double-check the IP or hostname in Settings → Cameras."
+            return "Reolens couldn't find the camera at that address. Check that the address is still right, then try again."
         case .tls:
             return "The camera's HTTPS certificate couldn't be verified — it may have changed. Remove and re-add the camera to trust the new certificate."
         case .offline:
