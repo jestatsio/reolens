@@ -10,6 +10,10 @@ name: Release
 #   • tvos-testflight — the same for the ReolensTVOS scheme (Apple TV).
 # The uploads run in parallel and are independent.
 #
+# A tag with a `-` (v0.11.0-beta.1) is a test build: it uploads the same way
+# but makes no GitHub Release. The version comes from the files, not the tag.
+# Any other tag makes a draft release, published by hand (docs/RELEASE.md).
+#
 # 0.7.0 retired the macOS Developer-ID DMG + Sparkle pipeline: the Mac app
 # now ships exclusively through the App Store (it updates via the store,
 # not Sparkle), and iOS + macOS live under one App Store Connect record.
@@ -42,10 +46,10 @@ on:
         required: true
 
 permissions:
-  contents: write  # github-release job creates a GitHub Release per tag
+  contents: read  # only github-release may write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -82,16 +86,28 @@ jobs:
     steps:
       - name: Resolve tag
         id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            TAG="${GITHUB_REF#refs/tags/}"
           fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            printf '::error::Not a release tag: %q. Use v1.2.3 or v1.2.3-beta.4.\n' "$TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+
+      - name: Verify the tag matches the version
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: ./Scripts/check-tag-version.sh "$TAG"
 
       # Newest released Xcode 27. The xcode-27 image also carries betas and
       # release candidates, and links like Xcode_27.3.app can point at one,
@@ -229,16 +245,28 @@ jobs:
     steps:
       - name: Resolve tag
         id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            TAG="${GITHUB_REF#refs/tags/}"
           fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            printf '::error::Not a release tag: %q. Use v1.2.3 or v1.2.3-beta.4.\n' "$TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+
+      - name: Verify the tag matches the version
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: ./Scripts/check-tag-version.sh "$TAG"
 
       # Apple requires the iOS 27 SDK for iPhone and iPad uploads from
       # April 2027 (ITMS-90725). Pick the newest released Xcode 27: the
@@ -430,16 +458,28 @@ jobs:
     steps:
       - name: Resolve tag
         id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            TAG="${GITHUB_REF#refs/tags/}"
           fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            printf '::error::Not a release tag: %q. Use v1.2.3 or v1.2.3-beta.4.\n' "$TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+
+      - name: Verify the tag matches the version
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: ./Scripts/check-tag-version.sh "$TAG"
 
       - name: Select newest Xcode 27
         run: |
@@ -561,16 +601,28 @@ jobs:
     steps:
       - name: Resolve tag
         id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            TAG="${GITHUB_REF#refs/tags/}"
           fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            printf '::error::Not a release tag: %q. Use v1.2.3 or v1.2.3-beta.4.\n' "$TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+
+      - name: Verify the tag matches the version
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: ./Scripts/check-tag-version.sh "$TAG"
 
       - name: Select newest Xcode 27
         run: |
@@ -603,21 +655,31 @@ jobs:
     runs-on: ubuntu-latest
     # Apple TV isn't listed, so its problems never hold back iPhone and Mac.
     needs: [mac-testflight, ios-testflight, cli]
+    permissions:
+      contents: write  # creates the GitHub Release
+    # A test build (tag with `-`) gets no GitHub Release.
+    if: ${{ !contains(github.event.inputs.tag || github.ref_name, '-') }}
     steps:
       - name: Resolve tag
         id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            printf '::error::Not a release tag: %q. Use v1.2.3 or v1.2.3-beta.4.\n' "$TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
           fetch-depth: 0
 
       - name: Download CLI artifact
@@ -631,8 +693,10 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: Reolens ${{ steps.tag.outputs.version }}
+          # The release page stays hidden until it is published by hand.
+          draft: true
           files: dist/reolens-cli-*-macos-arm64.tar.gz
           generate_release_notes: true
           body: |
-            Reolens ships on the App Store / TestFlight for iPhone, iPad, and Mac.
+            Reolens is in the App Store for iPhone, iPad, Mac, Apple TV and Apple Watch.
             See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for the full notes.
