@@ -131,6 +131,7 @@ struct MultiChannelGridView: View {
         }
         .sheet(item: $richViewerChannel) { channel in
             RichViewerSheet(session: session, channel: channel)
+                .cameraListSaveAlert(for: store)
         }
         // 0.5.1 — All Recordings sheet, reachable from the grid
         // control bar so users with multi-channel hubs can browse
@@ -541,7 +542,7 @@ struct MultiChannelGridView: View {
     /// look pixelated blown up to 75% of the window.
     @ViewBuilder
     private func tile(for channel: ChannelStatus, stream: StreamKind = .sub, richViewerOpen: Bool, centerCrop: Bool = false) -> some View {
-        LiveCameraTile(
+        LiveTile(
             session: session,
             channel: channel,
             stream: stream,
@@ -565,7 +566,7 @@ struct MultiChannelGridView: View {
             // own burned-in OSD timestamp.
             forcesNameBadge: true
         )
-        // Force a fresh view (and therefore a fresh `LiveCameraTile`
+        // Force a fresh view (and therefore a fresh `LiveTile`
         // @State + `LiveVideoPlayer`) whenever a slot's channel changes.
         // Without this, SwiftUI sees the tile at position N as the same
         // view across renders and reuses the cached player — so changing

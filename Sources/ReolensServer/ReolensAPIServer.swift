@@ -20,23 +20,37 @@ public final class ReolensAPIServer: @unchecked Sendable {
     private let config: ServerConfig
     private let queue = DispatchQueue(label: "com.reolens.server.http", attributes: .concurrent)
     private var listener: NWListener?
+    private let lock = NSLock()
+    /// Open connections, guarded by `lock`, so `stop()` can end live streams.
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+    var openConnections: Int { lock.withLock { connections.count } }
+    /// A peer needs no token to connect, and each connection takes one of the
+    /// few hundred files that the app may have open. Tests set both limits.
+    var maxConnections = 64
+    /// How long a peer has to send its whole request.
+    var requestTimeout: Duration = .seconds(10)
 
-    public init(api: any CameraAPI, token: String?, config: ServerConfig = ServerConfig()) {
+    public init(
+        api: any CameraAPI, token: String?, snapshotToken: String? = nil,
+        snapshotTokenReadsRecordings: Bool = false, config: ServerConfig = ServerConfig()
+    ) {
         self.config = config
         // The facade owns its externally-visible base URL (used to fill MJPEG
         // stream references the adapter can't know).
         let base = "http://localhost:\(config.port)"
-        self.gateway = APIGateway(api: api, token: token, publicBaseURL: base)
+        self.gateway = APIGateway(
+            api: api, token: token, snapshotToken: snapshotToken,
+            snapshotTokenReadsRecordings: snapshotTokenReadsRecordings, publicBaseURL: base
+        )
     }
 
     /// Start listening. Resolves when the listener is ready (or throws on bind
     /// failure). Pass `ServerConfig(port: 0)` for an OS-assigned port (tests).
     public func start() async throws {
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
+        let params = Self.listenerParameters(for: config)
 
         let listener: NWListener
-        if config.port == 0 {
+        if config.port == 0 || params.requiredLocalEndpoint != nil {
             listener = try NWListener(using: params)
         } else {
             listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: config.port)!)
@@ -64,9 +78,26 @@ public final class ReolensAPIServer: @unchecked Sendable {
         }
     }
 
+    /// Loopback scope binds `127.0.0.1` itself, so the port is closed to the
+    /// network rather than open and refusing peers.
+    static func listenerParameters(for config: ServerConfig) -> NWParameters {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        if config.bindScope == .loopback {
+            params.requiredLocalEndpoint = .hostPort(
+                host: .ipv4(.loopback),
+                port: NWEndpoint.Port(rawValue: config.port) ?? .any
+            )
+        }
+        return params
+    }
+
+    /// Stop listening and end open connections. Live streams would otherwise
+    /// outlast a revoked token or a switch to loopback.
     public func stop() {
         listener?.cancel()
         listener = nil
+        lock.withLock { connections.values.forEach { $0.cancel() } }
     }
 
     /// The port actually bound (resolves an OS-assigned port). nil before ready.
@@ -80,21 +111,46 @@ public final class ReolensAPIServer: @unchecked Sendable {
             connection.cancel()
             return
         }
+        let id = ObjectIdentifier(connection)
+        let hasRoom = lock.withLock {
+            guard connections.count < maxConnections else { return false }
+            connections[id] = connection
+            return true
+        }
+        guard hasRoom else {
+            log.info("too many connections; turned one away")
+            connection.cancel()
+            return
+        }
         connection.start(queue: queue)
         let box = ConnectionBox(connection: connection)
         let gateway = self.gateway
+        let requestTimeout = self.requestTimeout
         Task {
-            await Self.serve(box.connection, gateway: gateway)
+            await Self.serve(box.connection, gateway: gateway, requestTimeout: requestTimeout)
+            _ = self.lock.withLock { self.connections.removeValue(forKey: id) }
         }
     }
 
-    private static func serve(_ connection: NWConnection, gateway: APIGateway) async {
+    private static func serve(_ connection: NWConnection, gateway: APIGateway, requestTimeout: Duration) async {
         defer { connection.cancel() }
+        let deadline = Task {
+            try await Task.sleep(for: requestTimeout)
+            connection.cancel()
+        }
+        defer { deadline.cancel() }
         do {
             guard let request = try await readRequest(connection) else { return }
+            deadline.cancel()   // an answer or a stream may take longer
             switch await gateway.handle(request) {
             case .response(let response):
-                try await connection.sendData(response.serialized())
+                try await connection.sendData(response.serializedHead())
+                // In pieces, so a clip mapped from disk never sits in memory whole.
+                var rest = response.body[...]
+                while !rest.isEmpty {
+                    try await connection.sendData(Data(rest.prefix(maxBodyBytes)))
+                    rest = rest.dropFirst(maxBodyBytes)
+                }
             case .events(let stream):
                 try await streamEvents(connection, stream: stream)
             case .mjpeg(let stream):

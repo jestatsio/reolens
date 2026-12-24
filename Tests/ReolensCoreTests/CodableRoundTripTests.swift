@@ -70,6 +70,44 @@ struct CodableRoundTripTests {
         #expect(try roundTrip(value) == value)
     }
 
+    @Test("A description is left out when there is none, so clips and events read as they did before 0.11")
+    func optionalDescription() throws {
+        let clip = RecordingResource(id: "REC-1", start: Self.date0, end: Self.date1, description: "Dog lying on a couch")
+        let event = EventResource(id: "E1", cameraID: "CAM-1", channel: 0, kind: .described, detection: .pet, timestamp: Self.date0, description: "Dog lying on a couch")
+        #expect(try roundTrip(clip) == clip)
+        #expect(try roundTrip(event) == event)
+        for value: any Encodable in [
+            RecordingResource(id: "REC-1", start: Self.date0, end: Self.date1),
+            EventResource(id: "E1", cameraID: "CAM-1", channel: 0, kind: .ai, detection: .pet, timestamp: Self.date0),
+        ] {
+            #expect(!String(decoding: try JSONEncoder().encode(value), as: UTF8.self).contains("description"))
+        }
+    }
+
+    @Test("Every word must be in the description or be the name of a trigger, in any case", arguments: [
+        (nil, true), ("", true), ("  ", true), ("DOOR standing", true), ("person", true), ("Vehicle door", true),
+        ("truck", false), ("standing truck", false), ("vehicl", false),
+    ] as [(String?, Bool)])
+    func textMatches(text: String?, isMatch: Bool) {
+        let query = RecordingQuery(from: Self.date0, to: Self.date1, text: text)
+        #expect(query.matches(description: "Person standing by a door", triggers: [.vehicle]) == isMatch)
+    }
+
+    @Test("Words are whole: case, accents, punctuation and a final s don't matter, pieces of words don't count", arguments: [
+        ("tree", "Car parked on street", false), ("red truck", "Truck covered in snow", false), ("car", "Cardboard on a porch", false),
+        ("dogs", "Dog lying on a couch", true), ("dog", "Dogs lying on a couch", true),
+        ("dog's", "Dog lying on a couch", true), ("s", "Dog's bed by a door", false), ("12", "Person outside unit 12", true),
+        ("cafe", "Person outside a CAF\u{C9}", true), ("caf\u{E9}", "Person outside a cafe\u{301}", true), ("Caf\u{E9}", "Person outside a cafe", true),
+        ("door.", "Person standing by a door", true), ("\"by a door\"", "Person standing by a door", true), ("a+door", "Person standing by a door", true),
+        ("vehicles", "Truck by a tree", true),
+        // Nothing to search by is not the same as no search.
+        ("🚚", "Truck by a tree 🚚", false), ("?!", "Truck by a tree", false), ("\n", "Truck by a tree", true),
+    ])
+    func wholeWords(text: String, description: String, isMatch: Bool) {
+        let query = RecordingQuery(from: Self.date0, to: Self.date1, text: text)
+        #expect(query.matches(description: description, triggers: [.vehicle]) == isMatch)
+    }
+
     @Test("RecordingPage round-trips")
     func recordingPage() throws {
         let page = RecordingPage(
@@ -130,7 +168,7 @@ struct CodableRoundTripTests {
 
     @Test("RecordingQuery round-trips")
     func recordingQuery() throws {
-        let value = RecordingQuery(from: Self.date0, to: Self.date1, types: [.person], cursor: "c1", limit: 50)
+        let value = RecordingQuery(from: Self.date0, to: Self.date1, types: [.person], cursor: "c1", limit: 50, text: "red truck")
         #expect(try roundTrip(value) == value)
     }
 }

@@ -254,7 +254,7 @@ struct RecordingIndexTests {
         """
         try Data(payload.utf8).write(to: url)
 
-        let index = RecordingIndex(storeURL: url)
+        let index = RecordingIndex(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
         #expect(await index.count() == 0)
     }
 

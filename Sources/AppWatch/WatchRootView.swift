@@ -1,12 +1,15 @@
 #if !os(macOS)
 import SwiftUI
 
-/// Top-level scene for the Reolens watch app. The companion iPhone
-/// app must be running for fresh data (live snapshot polling reads
-/// the App Group container that the iPhone's widget pipeline keeps
-/// up-to-date). Watch-only behavior: notifications still arrive via
-/// Apple's automatic iPhone → Watch forwarding.
+/// Top-level view of the Reolens watch app. Everything on screen comes
+/// from the package the iPhone app sends over WatchConnectivity.
 public struct WatchRootView: View {
+    @State private var model = WatchModel()
+    #if os(watchOS)
+    /// Held here because `WCSession.delegate` is weak.
+    @State private var receiver: WatchReceiver?
+    #endif
+
     public init() {}
 
     public var body: some View {
@@ -14,6 +17,15 @@ public struct WatchRootView: View {
             WatchCameraListView()
                 .navigationTitle("Reolens")
         }
+        .environment(model)
+        #if os(watchOS)
+        .task {
+            guard receiver == nil else { return }
+            let started = WatchReceiver(model: model)
+            receiver = started
+            started.start()
+        }
+        #endif
     }
 }
 #endif

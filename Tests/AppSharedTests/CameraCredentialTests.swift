@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import CloudKit
+import ReolinkAPI
 @testable import AppShared
 
 /// 0.7.0 — `CameraCredential` carries an encrypted camera password to
@@ -44,5 +45,33 @@ struct CameraCredentialTests {
         let record = CKRecord(recordType: CameraCredential.recordType)
         record[CameraCredential.RecordKey.cameraID] = id.uuidString as NSString
         #expect(CameraCredential.decode(record: record) == nil)
+    }
+
+    private let camera = CameraCredential.Camera(
+        displayName: "Porch", host: "10.0.0.5", port: 443, username: "admin", useHTTPS: true,
+        tlsFingerprint: "abc=", preferredCodec: .h265, channelOrder: [2, 0])
+
+    @Test("Camera details travel in one encrypted field")
+    func cameraDetails() throws {
+        let record = CameraCredential(cameraID: id, password: "s3cr3t-pass", camera: camera).toRecord()
+        #expect(record[CameraCredential.RecordKey.camera] == nil)
+        #expect(record.encryptedValues[CameraCredential.RecordKey.camera] is Data)
+        #expect(try #require(CameraCredential.decode(record: record)).camera == camera)
+    }
+
+    @Test("A record from 0.10 has a password and no camera details")
+    func olderRecord() throws {
+        let record = CameraCredential(cameraID: id, password: "x").toRecord()
+        #expect(record.encryptedValues[CameraCredential.RecordKey.camera] == nil)
+        #expect(try #require(CameraCredential.decode(record: record)).camera == nil)
+    }
+
+    @Test("Unreadable camera details still leave the password usable")
+    func unreadableDetails() throws {
+        let record = CameraCredential(cameraID: id, password: "x").toRecord()
+        record.encryptedValues[CameraCredential.RecordKey.camera] = Data("not json".utf8) as NSData
+        let decoded = try #require(CameraCredential.decode(record: record))
+        #expect(decoded.password == "x")
+        #expect(decoded.camera == nil)
     }
 }

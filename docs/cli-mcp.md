@@ -14,7 +14,7 @@ coexist fine — they just talk to your cameras through different paths.)
 
 | Piece | Role |
 |---|---|
-| Reolens for Mac, Local API on | Holds camera sessions + passwords; serves `/v1` on your LAN |
+| Reolens for Mac, Local API on | Holds camera sessions + passwords; serves `/v1` on that Mac, or your LAN |
 | `reolens-cli` | Sends requests with the API bearer token; prints JSON |
 | `reolens-cli mcp-server` | Same runtime as typed MCP tools over stdio |
 
@@ -25,13 +25,15 @@ holds is the Local API token, which you control and can regenerate.
 
 1. On your Mac: Reolens → Settings → Advanced → turn on **Developer
    Mode**, then enable the **Local HTTP API** in the section it
-   reveals. Copy the token shown there (you can copy it again any
-   time; Regenerate invalidates the old one).
+   reveals. Copy a token shown there (you can copy it again any
+   time; Regenerate invalidates the old one). For an AI agent that
+   only needs to look, copy the **snapshot-only token**: Reolens
+   refuses anything but listing cameras and taking snapshots.
 2. In your shell:
 
 ```bash
 export REOLENS_API_TOKEN=...            # the token you copied
-# Only if the Mac is another machine on your LAN:
+# Only if the Mac is another machine on your LAN ("This Mac only" off):
 export REOLENS_API_URL=http://192.168.1.20:8443
 reolens-cli health
 ```
@@ -78,15 +80,21 @@ reolens-cli --output text cameras list                   # human rendering
 
 Rules worth knowing:
 
-- `--camera` takes an id from `cameras list` or the exact display
-  name. `--channel` defaults to 0.
+- `--camera` takes an id or exact display name from `cameras list`, or
+  the exact name of one camera on a hub or NVR (from `channels`). A
+  `--channel` that disagrees with that name is an error. With only the
+  hub named, `--channel` defaults to 0.
+- `cameras show`, `channels`, `diagnostics`, and `reboot` act on the
+  whole device, so they don't accept the name of a camera on a hub.
 - JSON is the default: `{"ok":true,"command":"…","data":…}` on stdout,
   errors as `{"ok":false,…,"error":{"code","message"}}` on stderr.
   Branch on `error.code`, not message text.
 - Exit codes: `0` ok, `1` API error, `2` usage, `3` server unreachable.
 - `reboot` requires `--yes` (the camera is offline 30–60s).
-- `recordings download` returns reference metadata only; clip bytes
-  are not relayed yet, and camera URLs/credentials are never exposed.
+- `recordings download <id>` saves an MP4 in `~/Downloads/Reolens` and
+  prints its path. It never replaces a file. List the same camera's
+  recordings first; the app refuses a clip it hasn't listed for that
+  camera since the Local API started. Camera URLs and credentials are never exposed.
 - `stream` returns the Reolens-hosted MJPEG reference — point Home
   Assistant / Frigate / go2rtc at it without sharing camera passwords.
 
@@ -112,8 +120,21 @@ Notes for agents and their operators:
 
 - The server speaks JSON-RPC 2.0 over stdio; one process per host
   session. Reolens for Mac must be running with the Local API enabled.
+- Use the camera's own name (`"camera": "Front Door"`), on a hub or NVR
+  too. That name is then what your client's approval prompt shows.
+- With only a hub or NVR named, tools that need one camera return an
+  error listing the names. They never fall back to channel 0.
 - Snapshots return MCP image content — they are personal data; treat
-  transcripts accordingly.
+  transcripts accordingly. They are at most 1920 pixels on the longest
+  side; pass `"fullSize": true` for the original. The CLI's `snapshot`
+  always saves the original.
+- `recordings_search` covers every camera at once and returns times and
+  triggers, never pictures. `camera_recording_frames` returns stills from
+  one clip, which are personal data like snapshots.
+  `camera_recording_download` saves the MP4 in `~/Downloads/Reolens`. A
+  reasonable setup allows the search and asks before the other two.
+- With the snapshot-only token, recordings also need **Also allow
+  recordings** in Reolens → Settings → Local API.
 - `camera_reboot` requires `"confirm": true`.
 - Tool errors carry only the API's sanitized `code`/`message` — never
   hosts in raw transport text, never credentials.
@@ -122,9 +143,11 @@ Notes for agents and their operators:
 
 ## Security
 
-LAN-only by construction: the Local API binds loopback + RFC-1918,
-is off by default, and requires the bearer token on every route
-(including `/v1/health`). Prefer `REOLENS_API_TOKEN` over `--token`
+The Local API is off by default, listens on `127.0.0.1` unless you turn
+off **This Mac only** (then loopback + RFC-1918 peers), and requires a
+bearer token on every route (including `/v1/health`). Your MCP client's
+own permission prompts are a convenience; the snapshot-only token is a
+limit the app enforces. Prefer `REOLENS_API_TOKEN` over `--token`
 (argv shows in `ps`). CLI JSON can include LAN hostnames (already
 visible to any authenticated API consumer) — redact before sharing
 output, and protect snapshot files like camera footage.

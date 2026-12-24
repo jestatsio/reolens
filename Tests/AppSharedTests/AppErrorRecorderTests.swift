@@ -159,6 +159,30 @@ struct AppErrorRecorderTests {
         #expect(AppError.bookmark(.fileMissing).errorDescription != nil)
     }
 
+    // MARK: - Files that can't be read
+
+    @Test("An unreadable file is recorded without its path, whatever the error")
+    func unreadableFile() async {
+        let userInfo = [NSFilePathErrorKey: "/Users/someone/cameras.json"]
+        let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Unexpected end of file"))
+        for (error, expected) in [
+            (CocoaError(.fileReadNoPermission, userInfo: userInfo), "persistence: read cameras.json"),
+            (NSError(domain: NSPOSIXErrorDomain, code: 13, userInfo: userInfo), "NSPOSIXErrorDomain 13"),
+            (decoding, "Unexpected end of file"),
+            (VersionedCodableError.versionMismatch(found: 9, expected: 1), "found: 9"),
+        ] as [(any Error, String)] {
+            let recorder = AppErrorRecorder(storeURL: nil)
+            recorder.recordUnreadable(URL(filePath: "/Users/someone/cameras.json"), error, context: "test")
+            var items = await recorder.snapshot()
+            while items.isEmpty {
+                await Task.yield()
+                items = await recorder.snapshot()
+            }
+            #expect(items.first?.detail.contains(expected) == true)
+            #expect(items.first?.detail.contains("someone") == false)
+        }
+    }
+
     // MARK: - H-1 redaction guard
 
     /// 0.6.1 H-1 — `categorizeBaichuanFailure(_:)` must never embed

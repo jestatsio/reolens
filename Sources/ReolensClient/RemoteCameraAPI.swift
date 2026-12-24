@@ -104,16 +104,26 @@ public struct RemoteCameraAPI: CameraAPI {
         }
         if let cursor = query.cursor { params["cursor"] = cursor }
         if let limit = query.limit { params["limit"] = String(limit) }
+        if let text = query.text { params["text"] = text }
         let (items, meta): ([RecordingResource], APIMeta?) =
             try await getWithMeta(["cameras", id, "channels", String(channel), "recordings"], query: params)
-        return RecordingPage(items: items, nextCursor: meta?.nextCursor)
+        // An app older than 0.11 ignores `text` and returns every clip.
+        let matches = items.filter { query.matches(description: $0.description, triggers: $0.triggers) }
+        return RecordingPage(items: matches, nextCursor: meta?.nextCursor)
     }
 
-    public func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef {
-        // The contract method carries no channel; the HTTP route includes
-        // one but the server ignores it (the recording id locates the
-        // clip). Channel 0 fills the segment.
-        try await get(["cameras", id, "channels", "0", "recordings", recording, "download"])
+    public func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {
+        let request = makeRequest("GET", ["cameras", id, "channels", String(channel), "recordings", recording, "download"])
+        let response = try await transport.download(request, to: destination)
+        try throwIfError(response)
+        guard (200..<300).contains(response.status) else {
+            throw ReolensClientError.malformedResponse("Download returned HTTP \(response.status)")
+        }
+        guard response.header("content-type") == "video/mp4" else {
+            // Before 0.10.2 the app answered with a JSON description of the clip.
+            try? FileManager.default.removeItem(at: destination)
+            throw APIError(code: "app_update_required", message: "This Reolens app can't send clips yet. Update it to 0.10.2 or later.", status: 501)
+        }
     }
 
     // MARK: Settings
@@ -227,16 +237,17 @@ public struct RemoteCameraAPI: CameraAPI {
     }
 
     private func makeRequest(_ method: String, _ segments: [String], query: [String: String] = [:], body: Data = Data()) -> ClientRequest {
-        var url = baseURL
+        // Encode slashes too: a recording id can be a path on the camera.
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) ?? URLComponents()
+        while components.percentEncodedPath.hasSuffix("/") { components.percentEncodedPath.removeLast() }
         for segment in [APIVersion.current] + segments {
-            url = url.appendingPathComponent(segment)
+            components.percentEncodedPath += "/" + (segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment)
         }
         if !query.isEmpty {
-            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            components?.queryItems = query
+            components.queryItems = query
                 .sorted { $0.key < $1.key }
                 .map { URLQueryItem(name: $0.key, value: $0.value) }
-            if let withQuery = components?.url { url = withQuery }
         }
         var headers: [String: String] = ["Accept": "application/json"]
         if let token, !token.isEmpty {
@@ -245,6 +256,6 @@ public struct RemoteCameraAPI: CameraAPI {
         if !body.isEmpty {
             headers["Content-Type"] = "application/json"
         }
-        return ClientRequest(method: method, url: url, headers: headers, body: body)
+        return ClientRequest(method: method, url: components.url ?? baseURL, headers: headers, body: body)
     }
 }

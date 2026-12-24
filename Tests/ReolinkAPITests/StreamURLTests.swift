@@ -40,19 +40,10 @@ struct StreamURLTests {
         #expect(!url.absoluteString.contains("password="))
     }
 
-    @Test func snapshot_url_falls_back_to_user_pass() {
-        let urls = StreamURLs(credentials: creds)
-        let url = urls.snapshot(channel: 0, token: nil)
-        #expect(url.absoluteString.contains("user=admin"))
-        #expect(url.absoluteString.contains("password="))
-    }
-
-    @Test func flv_url_formats_channel_and_stream() {
-        let urls = StreamURLs(credentials: creds)
-        let url = urls.flv(channel: 1, stream: .sub)
-        let s = url.absoluteString
-        #expect(s.contains("stream=channel1_sub.bcs"))
-        #expect(s.contains("app=bcs"))
+    @Test func recording_url_holds_the_token_and_no_password() {
+        let url = StreamURLs(credentials: creds).recordingDownload(source: "Mp4Record/a.mp4", token: "abc123")
+        #expect(url.absoluteString.contains("token=abc123"))
+        #expect(!url.absoluteString.contains("admin") && !url.absoluteString.contains("password="))
     }
 
     @Test func token_expiry_logic() {

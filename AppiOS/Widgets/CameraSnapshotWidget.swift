@@ -6,6 +6,9 @@ import AppShared
 /// last-motion-event timestamp. Configurable via `SelectCameraIntent`.
 /// Reads everything from the App-Group container — no network, no
 /// Keychain. AGENTS.md §16.
+///
+/// `#if os(...)`: the snapshot decodes to `NSImage` on Mac and `UIImage`
+/// on iPhone and iPad, and SwiftUI has a separate `Image` init for each.
 public struct CameraSnapshotWidget: Widget {
 
     public static let kind = "io.reolens.widget.cameraSnapshot"
@@ -99,13 +102,23 @@ public struct CameraSnapshotProvider: AppIntentTimelineProvider {
     }
 }
 
+private extension Image {
+    init(platformImage: PlatformImage) {
+        #if os(macOS)
+        self.init(nsImage: platformImage)
+        #else
+        self.init(uiImage: platformImage)
+        #endif
+    }
+}
+
 struct CameraSnapshotView: View {
     let entry: CameraSnapshotEntry
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            if let data = entry.snapshotImageData, let uiImage = UIImage(data: data) {
-                Image(uiImage: uiImage)
+            if let data = entry.snapshotImageData, let image = PlatformImage(data: data) {
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else {

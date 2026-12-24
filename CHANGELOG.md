@@ -5,6 +5,145 @@ All notable changes to Reolens are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Reolens needs macOS 27, iOS 27 or iPadOS 27.** Devices on version 26
+  stay on 0.10. The Mac app needs Apple silicon.
+- **The daily summary states the counts.** It no longer uses Apple's
+  on-device model, which could say nothing happened on a busy day.
+- **`reolens-cli` is Apple silicon only.** The download's name now ends in
+  `macos-arm64`.
+
+### Removed
+
+- **The HomeKit switch.** It never added a camera to the Home app.
+
+## [0.10.4] — 2026-12-24
+
+The last 0.10 release. It stops password sharing and search from losing
+things, and tells people on version 26 that the next Reolens needs 27.
+
+### Added
+
+- **A one-time notice on iOS, iPadOS and macOS 26.** Reolens 0.11 needs
+  version 27. The notice says how to update, or that this device can't.
+
+### Changed
+
+- **Recording search follows the words you type.** It no longer uses
+  Apple's on-device model, which guessed filters nobody asked for:
+  "anything yesterday" could hide vehicle, pet and package clips. Search
+  now also understands deliveries, parcels, trucks, vans, kids and
+  children, and matches whole words, so "carport" isn't a car.
+- **Turning on iCloud Keychain Sync keeps the newer password** when this
+  device and iCloud hold different ones for a camera.
+
+### Fixed
+
+- **Turning off iCloud Keychain Sync no longer deletes passwords from your
+  other devices.** Settings said they would stay, but the app removed the
+  iCloud copy first. That copy now goes only when you remove the camera.
+- **A password iCloud refuses is never lost.** If any can't be moved, sync
+  stays off, every password stays on this device, and Settings says so.
+- **The password screen, README, website and `SECURITY.md` say when
+  passwords can leave the device.** They said never. iCloud Keychain Sync
+  shares them if you turn it on. It is off by default.
+
+### Removed
+
+- **The "Stream on Apple TV" setting**, until the Apple TV app is
+  released. If you had turned it on, you still see it until you turn it
+  off. If your passwords can't be removed from iCloud, it now stays on and
+  says so. If an older version left some behind, they are removed when the
+  app opens.
+- **Claims about apps that haven't been released.** The README and website
+  listed Apple TV, Apple Watch and Mac widgets.
+
+## [0.10.3] — 2026-12-23
+
+Searching recordings for people or vehicles now works on more hubs.
+
+### Fixed
+
+- **Searching recordings by type now works on hubs that don't label their
+  clips.** `recordings_search`, `recordings list --types` and the Local API
+  read labels only from the hub's clip list, which many hubs leave blank,
+  so asking for people or vehicles found nothing. They now also use the
+  hub's alarm clips and the alerts Reolens saw live, like the app's
+  Recordings screen. If a camera's labels can't be looked up, a search by
+  type reports that camera as not searched instead of finding nothing.
+
+## [0.10.2] — 2026-12-23
+
+Recordings for AI agents and scripts. Ask what happened last night, look
+inside a clip, and save the one you want.
+
+### Added
+
+- **Recordings over MCP.** `recordings_search` searches every camera at
+  once, `camera_recording_frames` returns up to 8 stills from a clip, and
+  `camera_recording_download` saves the clip as an MP4 in
+  `~/Downloads/Reolens`. It never replaces a file.
+- **A snapshot-only token for the Local API.** Settings → Local API now
+  has a second token that can list cameras and take snapshots, and
+  nothing else. It can't move or reboot a camera, change settings, or
+  see a camera's network address. Made for AI agents. Your current token
+  is unchanged.
+- **"Also allow recordings" for the snapshot-only token.** Off by
+  default. Lets that token search and download recordings, and still
+  nothing else.
+- **"This Mac only" for the Local API.** Closes the port to your network
+  instead of refusing devices after they connect. On by default, except
+  on a Mac already running the API when it updates.
+- **Use a camera's own name on a hub or NVR.** `--camera "Front Door"`
+  and the MCP `camera` argument now find the right channel, so an AI
+  agent's approval prompt shows the camera's name instead of an id and a
+  number. A channel number that disagrees with the name is an error.
+- **`fullSize` for the MCP `camera_snapshot` tool.**
+
+### Fixed
+
+- **Turning off the Local API or regenerating a token now ends live
+  streams that are already open.** They used to keep running until the
+  other device disconnected.
+- **Searching recordings across midnight.** The API now asks the camera
+  for one day at a time, the way the app does.
+
+### Changed
+
+- **Downloading a recording now gives you the recording.** The Local API
+  returns the MP4 and `reolens-cli recordings download` saves it in
+  `~/Downloads/Reolens`; both used to return only a description. A clip
+  has to be listed by a search of the same camera first, and one search
+  covers at most 31 days.
+- **MCP snapshots are at most 1920 pixels on the longest side** unless
+  `fullSize` is true. Snapshots saved with the CLI stay full size.
+- **MCP tools no longer guess a camera.** Naming only a hub or NVR used
+  to mean channel 0; it now returns an error listing its cameras. The
+  CLI still defaults to channel 0.
+- **`reolens-cli events` exits 1 if the stream ends before any event.** It
+  used to exit 0, which hid a refused stream.
+
+## [0.10.1] — 2026-12-22
+
+### Changed
+
+- **Failed connects now say what failed.** The log line and a new
+  Diagnostics Center entry name the camera request that failed (`Login`,
+  `GetDevInfo`, `GetChannelstatus`), HTTP or HTTPS, how long it took, and
+  the full error codes instead of only "The network connection was lost."
+  Never the host, URL, token, or credentials.
+
+### Fixed
+
+- **A Mac without Local Network permission now gets told so.** Reolens
+  assumed macOS always allows local network access and showed "Your
+  device isn't on the camera's network." It now points to the setting.
+- **A dropped connection no longer claims your device is on the wrong
+  network.**
+
 ## [0.10.0] — 2026-11-16
 
 The 0.10.0 line — "Drive it from anywhere local".
@@ -2310,6 +2449,10 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
+[0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3
+[0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2
+[0.10.1]: https://github.com/jestatsio/reolens/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jestatsio/reolens/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jestatsio/reolens/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/jestatsio/reolens/compare/v0.8.2...v0.8.3

@@ -23,8 +23,11 @@ struct SettingsView: View {
     @AppStorage(MenuBarController.launchAtLoginKey) private var launchAtLogin: Bool = false
     @AppStorage(AppPreferences.runAsHubKey) private var runAsHub: Bool = false
     @AppStorage(AppPreferences.runLocalAPIKey) private var runLocalAPI: Bool = false
+    @AppStorage(AppPreferences.localAPIThisMacOnlyKey) private var apiThisMacOnly: Bool = true
+    @AppStorage(AppPreferences.localAPISnapshotTokenRecordingsKey) private var apiSnapshotTokenRecordings: Bool = false
     @State private var hubEngine: HubEngine?
     @State private var apiToken: String?
+    @State private var apiSnapshotToken: String?
     @Environment(CameraStore.self) private var store
 
     var body: some View {
@@ -134,7 +137,7 @@ struct SettingsView: View {
                     HubController.shared.setRunAsHub(newValue, store: store)
                     hubEngine = HubController.shared.activeEngine
                 }
-            Text("New in 0.7.0. Pick one Mac (a Mac mini is ideal) as your Hub — it watches every camera and relays motion to your iPhone, iPad, Apple TV, and Watch using your own iCloud, no Reolens server. It keeps watching after you close the window; turn on “Launch at login” to have it start automatically. Turn it off here anytime.")
+            Text("New in 0.7.0. Pick one Mac (a Mac mini is ideal) as your Hub — it watches every camera and relays motion to your iPhone and iPad using your own iCloud, no Reolens server. It keeps watching after you close the window; turn on “Launch at login” to have it start automatically. Turn it off here anytime.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if runAsHub, let engine = hubEngine {
@@ -180,30 +183,26 @@ struct SettingsView: View {
                         MenuBarController.shared.uninstall()
                         if launchAtLogin {
                             launchAtLogin = false
-                            if #available(macOS 13.0, *) {
-                                MenuBarController.shared.setLaunchAtLogin(false)
-                            }
+                            MenuBarController.shared.setLaunchAtLogin(false)
                         }
                     }
                 }
             Text("New in 0.4.0. Closing the window keeps Reolens running in the menu bar so motion notifications keep firing. Quit from the menu bar item to fully stop the app.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if #available(macOS 13.0, *) {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .disabled(!menuBarMode)
-                    .onChange(of: launchAtLogin) { _, newValue in
-                        MenuBarController.shared.setLaunchAtLogin(newValue)
-                    }
-                Text("Reolens starts in the menu bar at login so events from the moment you sit down at the Mac aren't missed.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
+            Toggle("Launch at login", isOn: $launchAtLogin)
+                .disabled(!menuBarMode)
+                .onChange(of: launchAtLogin) { _, newValue in
+                    MenuBarController.shared.setLaunchAtLogin(newValue)
+                }
+            Text("Reolens starts in the menu bar at login so events from the moment you sit down at the Mac aren't missed.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
         }
     }
 
     /// 0.9.0 — macOS-only "Local API" section, shown under Developer Mode.
-    /// Opt-in LAN HTTP API (`docs/api/`) secured with a bearer token; off by
+    /// Opt-in HTTP API (`docs/api/`) secured with bearer tokens; off by
     /// default. No iOS analog (iPhone/iPad can't hold a background listener) —
     /// AGENTS.md §1 carve-out, mirroring the Hub.
     private var localAPISection: some View {
@@ -211,40 +210,71 @@ struct SettingsView: View {
             Toggle("Enable the Local HTTP API", isOn: $runLocalAPI)
                 .onChange(of: runLocalAPI) { _, newValue in
                     LocalAPIController.shared.setEnabled(newValue, store: store)
-                    apiToken = newValue ? LocalAPITokenStore.current() : nil
+                    loadAPITokens()
                 }
-            Text("Serves a read/control REST API for your cameras on this Mac's LAN, secured with a bearer token. Off by default. For Home Assistant, scripts, other local integrations, and the reolens-cli command-line tool (docs/cli-mcp.md) — never the public internet. macOS only; see docs/api/.")
+            Text("Serves a read/control REST API for your cameras, secured with a bearer token. Off by default. For Home Assistant, scripts, other local integrations, and the reolens-cli command-line tool (docs/cli-mcp.md) — never the public internet. macOS only; see docs/api/.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if runLocalAPI {
+                Toggle("This Mac only", isOn: $apiThisMacOnly)
+                    .onChange(of: apiThisMacOnly) { _, newValue in
+                        LocalAPIController.shared.setThisMacOnly(newValue, store: store)
+                    }
+                Text("Closes the API to the rest of your network. Turn off if another device, such as Home Assistant, uses it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 LabeledContent("URL") {
-                    Text("http://\(Self.lanHost):\(store.preferences.localAPIPort)/v1")
+                    Text("http://\(apiThisMacOnly ? "127.0.0.1" : Self.lanHost):\(store.preferences.localAPIPort)/v1")
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                 }
-                if let token = apiToken {
-                    LabeledContent("Token") {
-                        Text(token)
-                            .font(.caption.monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                    }
-                    HStack {
-                        Button("Copy Token") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(token, forType: .string)
-                        }
-                        Button("Regenerate") {
-                            apiToken = LocalAPITokenStore.regenerate()
-                            LocalAPIController.shared.restart(store: store)
-                        }
-                    }
+                apiTokenRow("Full access token", token: apiToken, kind: .full)
+                apiTokenRow("Snapshot-only token", token: apiSnapshotToken, kind: .snapshotOnly)
+                Text("The snapshot-only token can list cameras and take snapshots. It can't move or restart a camera, change settings, or see camera addresses. Use it for AI agents.")
                     .font(.caption)
-                }
+                    .foregroundStyle(.secondary)
+                Toggle("Also allow recordings", isOn: $apiSnapshotTokenRecordings)
+                    .onChange(of: apiSnapshotTokenRecordings) { _, newValue in
+                        LocalAPIController.shared.setSnapshotTokenRecordings(newValue, store: store)
+                    }
+                Text("Lets the snapshot-only token find and download every camera's recordings and read their descriptions.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .onAppear { apiToken = LocalAPITokenStore.current() }
+        .onAppear { loadAPITokens() }
+    }
+
+    @ViewBuilder
+    private func apiTokenRow(_ title: String, token: String?, kind: LocalAPITokenStore.Kind) -> some View {
+        if let token {
+            LabeledContent(title) {
+                Text(token)
+                    .font(.caption.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            HStack {
+                Button("Copy Token") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(token, forType: .string)
+                }
+                .accessibilityLabel("Copy \(title)")
+                Button("Regenerate") {
+                    LocalAPITokenStore.regenerate(kind)
+                    loadAPITokens()
+                    LocalAPIController.shared.restart(store: store)
+                }
+                .accessibilityLabel("Regenerate \(title)")
+            }
+            .font(.caption)
+        }
+    }
+
+    private func loadAPITokens() {
+        apiToken = LocalAPITokenStore.current()
+        apiSnapshotToken = LocalAPITokenStore.current(.snapshotOnly)
     }
 
     /// This Mac's LAN-reachable host name (e.g. "Mac.local"), shown so the

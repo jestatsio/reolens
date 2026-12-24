@@ -19,12 +19,10 @@ app — a few rules upfront save us all time.
 
 Tooling:
 
-- Xcode 26 (both platforms). 0.5.0 raised the deployment floor to
-  macOS 26 / iOS 26 to adopt Liquid Glass + ActivityKit + WidgetKit
-  desktop widgets; 0.5.1 leans on the same floor for
-  `FoundationModels`; 0.6.0 keeps it. The macOS app builds through
-  SwiftPM; iOS uses an xcodegen-managed Xcode project.
-- Swift 6.2 (strict concurrency on by default).
+- Xcode 27 (both platforms). 0.11 requires macOS 27 / iOS 27. The
+  macOS app builds through SwiftPM; iOS uses an xcodegen-managed Xcode
+  project.
+- Swift 6.4 (strict concurrency on by default).
 - An Apple Developer account for code signing iOS builds locally;
   unsigned macOS dev builds run fine via `./Scripts/build-app.sh run`.
 
@@ -70,12 +68,11 @@ the diagram. The short version:
 | RTSP / VideoToolbox / sample buffer / H.264 + H.265 decode | `Sources/ReolinkStreaming/` |
 | CGI commands, Codable models, URL building, `MaskSettings` | `Sources/ReolinkAPI/` |
 | Baichuan (port 9000, talkback, push, `findAlarmVideo`, XML helpers) | `Sources/ReolinkBaichuan/` |
-| State, persistence, iCloud, Keychain, App Intents, EventNotifier, SharedContainer, DigestScheduler, ThumbnailCache, ClipExporter, RecordingBookmarkStore, PrivacyZoneEditor*, ReolensGlass, ScrubberView, MotionEventActivityAttributes, ReolensScene, AllRecordingsView, AllRecordingsLoader, RecordingsCache, CameraFilterBar, HubExpansionStore, CameraNotificationPreferences, PerCameraNotificationsSection, BookmarkAutoDownloader, BackgroundDownloadPreferences, EventSummarizer, LiveActivityPushTokenRegistry, **RecordingsLoader, RecordingIndex, RecordingNLSearcher, PollManager, AppPreferences, CameraKeychainStore, CameraListPersistence, RecordingsScreenHeader, WeeklyScheduleEditor, NotificationHistory, RelayDiagnostics, CameraNotificationHealth, AdaptivePollSchedule, HomeKitBridge** | `Sources/AppShared/` |
+| State, persistence, iCloud, Keychain, App Intents, EventNotifier, SharedContainer, DigestScheduler, ThumbnailCache, ClipExporter, RecordingBookmarkStore, PrivacyZoneEditor*, ReolensGlass, ScrubberView, MotionEventActivityAttributes, ReolensScene, AllRecordingsView, AllRecordingsLoader, RecordingsCache, CameraFilterBar, HubExpansionStore, CameraNotificationPreferences, PerCameraNotificationsSection, BookmarkAutoDownloader, BackgroundDownloadPreferences, EventSummarizer, LiveActivityPushTokenRegistry, **RecordingsLoader, RecordingIndex, RecordingNLSearcher, PollManager, AppPreferences, CameraKeychainStore, CameraListPersistence, RecordingsScreenHeader, WeeklyScheduleEditor, NotificationHistory, RelayDiagnostics, CameraNotificationHealth, AdaptivePollSchedule** | `Sources/AppShared/` |
 | macOS SwiftUI views | `App/Views/` |
 | macOS menu-bar item + Recent-events popover | `App/MenuBar/` |
-| macOS desktop widgets (extension target) | `App/Widgets/` |
 | iOS / iPadOS SwiftUI views | `AppiOS/Sources/Views/` |
-| iOS WidgetKit + Control Center + ActivityKit extension | `AppiOS/Widgets/` |
+| Widgets + Control Center (iOS and macOS) + iOS Live Activity | `AppiOS/Widgets/` |
 | iOS Live Activity controller + bridge adapter | `AppiOS/Sources/LiveActivities/` |
 | Build/sign/notarize/DMG | `Scripts/` |
 | Landing page | `docs/` |
@@ -171,9 +168,9 @@ one. Short version:
    [`CHANGELOG.md`](CHANGELOG.md).
 4. Tag and push: `git tag v0.6.0 && git push --tags`.
 
-The `release.yml` workflow handles signing, notarization, DMG
-packaging, appcast regeneration, and publishing the GitHub Release
-automatically from the tag.
+The `release.yml` workflow signs and uploads the apps to App Store Connect and
+creates a draft GitHub Release from the tag.
+[`docs/RELEASE.md`](docs/RELEASE.md) has the details.
 
 ## Code of conduct
 

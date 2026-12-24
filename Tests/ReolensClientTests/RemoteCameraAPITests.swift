@@ -126,6 +126,50 @@ struct RemoteCameraAPITests {
         #expect(query.contains("from="))
     }
 
+    @Test("text is sent, and an app that ignores it doesn't pass off every clip as a match")
+    func recordingText() async throws {
+        let stub = StubTransport()
+        let start = Date(timeIntervalSince1970: 100), end = Date(timeIntervalSince1970: 160)
+        let items = [
+            RecordingResource(id: "door", start: start, end: end, triggers: [.person], description: "Person standing by a door"),
+            RecordingResource(id: "street", start: start, end: end, triggers: [.vehicle]),
+        ]
+        stub.handler = { _ in ClientResponse(status: 200, body: try envelope(items)) }
+        let page = try await client(stub).recordings("CAM-1", channel: 0, RecordingQuery(from: start, to: end, text: "standing door"))
+        #expect(page.items.map(\.id) == ["door"])
+        #expect(stub.lastRequest?.url.query?.contains("text=standing%20door") == true)
+    }
+
+    @Test("paging through an app that ignores text finds every match and ends, even past a page without one")
+    func recordingTextPages() async throws {
+        let stub = StubTransport()
+        let start = Date(timeIntervalSince1970: 100), end = Date(timeIntervalSince1970: 160)
+        // Page by page, the triggers of the clips an app older than 0.11 returns.
+        let served: [[DetectionKind]] = [[.person, .vehicle], [.vehicle, .vehicle], [.person]]
+        stub.handler = { request in
+            let number = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "cursor" }?.value.flatMap(Int.init) ?? 0
+            let items = served[number].enumerated().map { RecordingResource(id: "\(number)-\($0.offset)", start: start, end: end, triggers: [$0.element]) }
+            return ClientResponse(status: 200, body: try envelope(items, meta: APIMeta(count: items.count, nextCursor: number + 1 < served.count ? "\(number + 1)" : nil)))
+        }
+        var query = RecordingQuery(from: start, to: end, text: "Person")
+        var pages: [[String]] = []
+        repeat {
+            let page = try await client(stub).recordings("CAM-1", channel: 0, query)
+            pages.append(page.items.map(\.id))
+            query.cursor = page.nextCursor
+        } while query.cursor != nil && pages.count < 10
+        #expect(pages == [["0-0"], [], ["2-0"]])
+    }
+
+    @Test("events of a kind this version doesn't know are skipped")
+    func unknownEventKind() async {
+        let stub = StubTransport()
+        stub.lines = [#"data: {"id":"E1","cameraID":"C","channel":0,"kind":"from the future","timestamp":"2026-06-01T10:00:00Z"}"#]
+        var received = 0
+        for await _ in client(stub).events(.all) { received += 1 }
+        #expect(received == 0)
+    }
+
     @Test("events parse SSE data lines, skipping comments and blanks")
     func events() async throws {
         let stub = StubTransport()

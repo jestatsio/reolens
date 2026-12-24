@@ -16,8 +16,8 @@ consumers (Home Assistant, scripts, third-party apps) are both built on.
    firmware-shaped fields are mapped to clean resources before they reach a
    consumer. Detection categories use a normalized vocabulary (`person`,
    `pet`) — not Reolink's `people` / `dog_cat`.
-2. **Privacy-first, LAN-local.** The server is **inbound, LAN-bound, opt-in,
-   and off by default** — the user's own device, no cloud (AGENTS.md §5, same
+2. **Privacy-first, LAN-local.** The server is **inbound, never beyond your
+   LAN, opt-in, and off by default** — the user's own device, no cloud (AGENTS.md §5, same
    spirit as the Hub). Credentials never appear in responses by default.
 3. **Stable & versioned.** All routes live under `/v1`. Changes within `v1`
    are additive and backward-compatible (AGENTS.md §7); a breaking change mints
@@ -37,22 +37,39 @@ still proves the server is up):
 Authorization: Bearer <token>
 ```
 
-The token is generated in the app (Settings → Local API) and stored in
-the Keychain. It stays copyable there; Regenerate replaces it. It is
-compared in constant time. Requests from peers outside the loopback /
-RFC-1918 LAN are refused.
+Tokens are generated in the app (Settings → Local API) and stored in
+the Keychain. They stay copyable there; Regenerate replaces one without
+touching the other. They are compared in constant time.
+
+| Token | Can do |
+|---|---|
+| Full access | Everything in this contract |
+| Snapshot-only (0.10.2) | `GET` `/v1/health`, `/v1/cameras`, `/v1/cameras/{id}`, `/v1/cameras/{id}/channels`, and `…/channels/{ch}/snapshot` |
+| Snapshot-only, with **Also allow recordings** on | The same, plus `GET` `…/channels/{ch}/recordings` and `…/recordings/{rid}/download` |
+
+The snapshot-only token gets a `403 forbidden` for everything else. Its
+responses leave out `host`, and a name that contains the device's address
+is replaced with the model or device kind (or dropped, for a channel).
+Give it to anything that only needs to look, such as an AI agent. It sees
+[descriptions](#descriptions) only on recordings, and only with **Also allow
+recordings** on.
+
+**This Mac only** (0.10.2) binds the API to `127.0.0.1`, so the port is
+closed to the network. It is on by default, except on a Mac that was
+already running the API when it updated. With it off, the API listens on
+the LAN and refuses peers outside loopback / RFC-1918.
 
 ## Conventions
 
 - **Envelope.** JSON resource endpoints return `{ "data": …, "meta": … }` on
   success and `{ "error": { "code", "message", "status" } }` on failure.
-  Binary endpoints (snapshot) and the SSE event stream are exceptions — they
+  Binary endpoints (snapshot, recording download) and the SSE event stream are exceptions — they
   emit raw bytes / bare event JSON.
 - **Errors.** Branch on the stable `error.code` (e.g. `camera_not_found`), not
   on `message` text. `message` never contains credentials or URLs with auth.
 - **Time.** All timestamps are ISO-8601.
 - **Pagination.** Recordings use an opaque `cursor`; follow `meta.nextCursor`
-  until it is absent.
+  until it is absent. A cursor belongs to one search: keep the other parameters.
 
 ## Endpoints
 
@@ -68,12 +85,31 @@ RFC-1918 LAN are refused.
 | `GET /v1/cameras/{id}/channels/{ch}/stream` | Stream references (mjpeg/rtsp/hls) |
 | `GET /v1/cameras/{id}/channels/{ch}/mjpeg` | Live MJPEG video (multipart) |
 | `POST /v1/cameras/{id}/channels/{ch}/ptz` | Pan/tilt/zoom |
-| `GET /v1/cameras/{id}/channels/{ch}/recordings` | Search recordings |
-| `GET /v1/cameras/{id}/channels/{ch}/recordings/{rid}/download` | Download a clip |
+| `GET /v1/cameras/{id}/channels/{ch}/recordings` | Search recordings, at most 31 days at a time |
+| `GET /v1/cameras/{id}/channels/{ch}/recordings/{rid}/download` | Download a clip as MP4. Percent-encode `rid`, and list the clip with a search of the same camera first |
 | `GET /v1/cameras/{id}/channels/{ch}/settings` | Read channel settings |
 | `PATCH /v1/cameras/{id}/channels/{ch}/settings` | Partial settings update |
 | `GET /v1/events` | Live motion/AI events (SSE) |
 | `GET /v1/openapi.json` | This contract |
+
+## Descriptions
+
+With AI Descriptions turned on, the app saves a sentence about the picture of
+an alert, such as "Person standing by a door". AI writes it, so it can be wrong.
+The API returns only what is already saved, never writes one for a request, and
+returns none while AI Descriptions is off.
+
+- **Recordings** have a `description` when an alert inside the clip has one.
+  With several, it is the first that matches `text`, or the earliest without
+  `text`.
+- **`text`** keeps the clips where each word is in a description or is the name
+  of a trigger. Only whole words count, but case, accents and a final "s" don't
+  matter. It can have 200 characters. Apps older than 0.11 ignore it and return
+  every clip.
+- **Events.** An `ai` event is sent at once. If this Mac then saves a
+  description for it, an event of the kind `described` follows with the sentence
+  and the same `cameraID`, `channel`, `detection` and `timestamp`. Skip kinds
+  you don't know: later versions can add some.
 
 ## Examples
 
@@ -105,6 +141,11 @@ curl -N -H "Authorization: Bearer $TOKEN" "$BASE/events"
 # Recordings for a day, person-triggered only
 curl -H "Authorization: Bearer $TOKEN" \
   "$BASE/cameras/CAM-1/channels/0/recordings?from=2026-05-30T00:00:00Z&to=2026-05-30T23:59:59Z&types=person"
+
+# Recordings that show a red truck
+curl -G -H "Authorization: Bearer $TOKEN" \
+  "$BASE/cameras/CAM-1/channels/0/recordings?from=2026-05-30T00:00:00Z&to=2026-05-30T23:59:59Z" \
+  --data-urlencode "text=red truck"
 ```
 
 ## Home Assistant
@@ -119,5 +160,7 @@ Shipping since 0.9.0 (macOS, opt-in): the in-process adapter (`LiveCameraAPI`),
 the HTTP facade (`ReolensServer`), and the Settings → Local API toggle.
 0.10.0 adds first-party consumers of this contract — the `reolens-cli`
 command-line tool and MCP server ([docs/cli-mcp.md](../cli-mcp.md)) — with no
-wire changes. HLS streaming, a server-side recording byte-relay, two-way
-audio, and the end-to-end-encrypted relay transport are later phases.
+wire changes. 0.10.2 returns recording clips as bytes. 0.11.0 adds
+descriptions: two optional fields, the `text` parameter and the `described`
+event. HLS streaming, two-way audio, and the end-to-end-encrypted relay
+transport are later phases.

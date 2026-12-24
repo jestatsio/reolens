@@ -17,7 +17,7 @@ public struct CLIConfig: Sendable, Equatable {
     /// never printed or logged.
     public var token: String?
     public var output: CLIOutputFormat
-    /// Camera selector (id or exact display name) from `--camera`.
+    /// Camera selector (id, device name, or the name of a camera on a hub) from `--camera`.
     public var camera: String?
     /// Channel index from `--channel` (default 0).
     public var channel: Int
@@ -346,7 +346,8 @@ public extension CLIParse {
             return .success(RecordingQuery(
                 from: from, to: to, types: types,
                 cursor: flags["cursor"],
-                limit: flags["limit"].flatMap(Int.init)
+                limit: flags["limit"].flatMap(Int.init),
+                text: flags["text"]
             ))
         }
     }

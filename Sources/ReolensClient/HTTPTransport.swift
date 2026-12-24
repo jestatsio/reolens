@@ -44,10 +44,27 @@ public protocol HTTPTransport: Sendable {
     /// Perform a request and return the full response.
     func send(_ request: ClientRequest) async throws -> ClientResponse
 
+    /// Perform a request and save a 2xx body to `destination`, which must not
+    /// exist yet. The returned body is empty then; for any other status
+    /// nothing is saved and it holds the error.
+    func download(_ request: ClientRequest, to destination: URL) async throws -> ClientResponse
+
     /// Perform a request and stream the response body as text lines
     /// (Server-Sent Events). Throws if the connection cannot be made or
     /// the status is not 2xx.
     func streamLines(_ request: ClientRequest) -> AsyncThrowingStream<String, any Error>
+}
+
+public extension HTTPTransport {
+    /// Through memory. `URLSessionTransport` goes straight to disk.
+    func download(_ request: ClientRequest, to destination: URL) async throws -> ClientResponse {
+        var response = try await send(request)
+        if (200..<300).contains(response.status) {
+            try response.body.write(to: destination, options: .withoutOverwriting)
+            response.body = Data()
+        }
+        return response
+    }
 }
 
 /// Errors the client raises before/without a usable API response.
@@ -99,6 +116,29 @@ public struct URLSessionTransport: HTTPTransport {
             throw ReolensClientError.malformedResponse("Non-HTTP response")
         }
         return ClientResponse(status: http.statusCode, headers: Self.lowercased(http), body: data)
+    }
+
+    public func download(_ request: ClientRequest, to destination: URL) async throws -> ClientResponse {
+        // Nothing arrives until the app has the whole clip from the camera, so
+        // allow as long as the app's own downloader does.
+        var urlRequest = Self.urlRequest(request)
+        urlRequest.timeoutInterval = 1800
+        let file: URL
+        let response: URLResponse
+        do {
+            (file, response) = try await streamingSession.download(for: urlRequest)
+        } catch {
+            throw ReolensClientError.unreachable(Self.shortReason(error))
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let http = response as? HTTPURLResponse else {
+            throw ReolensClientError.malformedResponse("Non-HTTP response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            return ClientResponse(status: http.statusCode, headers: Self.lowercased(http), body: try Data(contentsOf: file))
+        }
+        try FileManager.default.moveItem(at: file, to: destination)
+        return ClientResponse(status: http.statusCode, headers: Self.lowercased(http))
     }
 
     public func streamLines(_ request: ClientRequest) -> AsyncThrowingStream<String, any Error> {

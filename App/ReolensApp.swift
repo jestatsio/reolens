@@ -50,7 +50,7 @@ struct ReolensApp: App {
                     // 0.7.0 — if Apple TV credential sync is on, re-publish
                     // the encrypted credentials so the TV picks up any
                     // password changes made on this Mac.
-                    TVCredentialSync.republishIfEnabled(store: store)
+                    TVCredentialSync.syncAtLaunch(store: store)
                     // 0.5.0 Theme A5 — reconcile the daily overnight
                     // digest with the user's current settings. Idle
                     // until the user opts in; then a single
@@ -58,6 +58,8 @@ struct ReolensApp: App {
                     // fires at the configured hour without needing
                     // any background mode.
                     Task { await DigestScheduler.shared.reconcileSchedule() }
+                    DescriptionSwitch.shared.start()
+                    Task.detached(priority: .background) { RecordingDownloader.removeOldCache() }
                     // 0.5.1 — proactively fetch a snapshot for every
                     // non-battery camera in the background so first-
                     // open tiles aren't stuck on "No preview yet".
@@ -83,6 +85,7 @@ struct ReolensApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
                     store.applyPendingIntentFocus()
                     // 0.6.0 TD-3b — re-start the periodic loop (it
                     // was stopped on didResignActive) AND fire an
@@ -168,6 +171,7 @@ struct ReolensApp: App {
                 } message: { err in
                     Text(err.message)
                 }
+                .cameraListSaveAlert(for: store)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 

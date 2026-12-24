@@ -49,17 +49,17 @@ AppiOS/
 │   │   ├── SingleChannelView.swift # full-screen single-camera view
 │   │   ├── LiveTileView.swift, CameraGridView.swift,
 │   │   ├── RecordingsView.swift, ChannelDetailContent.swift,
-│   │   ├── PTZControlView.swift, AddCameraView.swift, SettingsView.swift
+│   │   ├── PTZControlView.swift, SettingsView.swift
 │   │   └── …
 │   └── LiveActivities/             # 0.5.0
 │       └── MotionEventActivityController.swift
-├── Widgets/                        # 0.5.0 — extension target
-│   ├── ReolensiOSWidgetsBundle.swift
-│   ├── CameraSnapshotWidget.swift  # Home Screen
-│   ├── LastMotionWidget.swift      # Lock Screen accessory families
-│   ├── MotionDigestWidget.swift    # Home Screen
+├── Widgets/                        # iOS and macOS widget extensions
+│   ├── ReolensWidgetsBundle.swift
+│   ├── CameraSnapshotWidget.swift  # Home Screen (iOS), desktop (macOS)
+│   ├── LastMotionWidget.swift      # Lock Screen (iOS), desktop (macOS)
+│   ├── MotionDigestWidget.swift    # Home Screen (iOS), desktop (macOS)
 │   ├── OpenCameraControlWidget.swift  # Control Center
-│   ├── MotionEventActivityWidget.swift  # Live Activity + Dynamic Island
+│   ├── MotionEventActivityWidget.swift  # Live Activity + Dynamic Island (iOS only)
 │   ├── SelectCameraIntent.swift    # AppIntent for the configurable widgets
 │   ├── Info.plist
 │   └── ReolensiOSWidgets.entitlements  # App Group only — no network
@@ -79,9 +79,8 @@ AppiOS/
   `RelayDiagnostics`-backed Diagnostics screen + a 1,000-record
   rolling Notification log (`NotificationHistory` actor).
 - ✅ **Cross-day NL search** — `RecordingIndex` actor + `RecordingNL
-  Searcher.planWithModel(...)` drive a `.searchable` field on
-  `AllRecordingsView`. FoundationModels path on Apple Intelligence
-  hardware; deterministic regex fallback everywhere else.
+  Searcher.plan(...)` drive a `.searchable` field on
+  `AllRecordingsView`. Plain keyword rules, no model.
 - ✅ **Recording + motion schedule editors** — `WeeklyScheduleEditor`
   reusable 7×24 grid drives `RecordingScheduleView`
   (`GetRec` / `SetRec`) and `MotionScheduleView`
@@ -177,10 +176,8 @@ that stay platform-specific are called out below.
   `URLSessionConfiguration.background(...)` session so downloads
   continue across app suspensions / relaunches. Wi-Fi only by
   default; Settings → Background downloads toggles cellular.
-- ✅ **FoundationModels "Today" digest (0.5.1)** — `EventSummarizer`
-  produces a 1-line headline + bullets on-device. Falls back to a
-  deterministic count-based summary on devices without Apple
-  Intelligence.
+- ✅ **"Today" digest (0.5.1)** — `EventSummarizer` writes a 1-line
+  headline + bullets from the clip and detection counts.
 - ✅ **Two new App Intents (0.5.1)** — `ShowTodayEventsIntent` and
   `MuteCameraNotificationsIntent` join `OpenCameraIntent` in
   `ReolensShortcuts`. All three reachable from Spotlight / Siri /
@@ -224,7 +221,7 @@ that stay platform-specific are called out below.
   `systemMedium` variants instead.
 - ✅ **Control Center widget (0.5.0)** — `OpenCameraControlWidget`
   binds `OpenCameraIntent` to a one-tap Control Center toggle
-  on iOS 26+.
+  on iOS and macOS 27+.
 - ✅ **Stage Manager / multi-window (0.5.0)** — long-press any
   sidebar device / channel row for "Open in New Window".
   Powered by `WindowGroup(for: ReolensScene.self)` in
@@ -243,7 +240,7 @@ that stay platform-specific are called out below.
 ## Engineering layout
 
 - SPM libraries (`ReolinkAPI`, `ReolinkStreaming`, `ReolinkBaichuan`,
-  `AppShared`) consumed via `..` package path. All build for iOS 26.
+  `AppShared`) consumed via `..` package path. All build for iOS 27.
 - Size-class-adaptive shell (iPhone tab bar vs iPad three-column
   NavigationSplitView).
 - Camera list + grid prefs pulled from `CameraStore`, iCloud-synced.

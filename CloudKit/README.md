@@ -39,10 +39,21 @@ So the committed snapshot lands the first time a maintainer runs
 | `timestamp` | Date/Time | |
 | `snapshot` | Asset | trigger frame (optional) |
 | `cameraName` | String | optional (0.6.9) |
+| `aiDescription` | String — **ENCRYPTED** ⚠️ | optional (0.11): the AI description of the picture, written via `record.encryptedValues`; must be an encrypted field |
+
+- ⚠️ Add `aiDescription` in the Console with "Encrypt" ticked **before** any
+  build writes it. A field's encrypted attribute is fixed at creation. Deploy
+  it to Production before a TestFlight build can write it: Production refuses
+  a whole record with a field it doesn't know, so until then an alert with
+  a description goes out on a second try, without it.
+- **Index:** `timestamp` → **Queryable** and **Sortable** (alerts are asked
+  for by time).
+- The always-on Mac deletes these records 30 days after the alert (0.11):
+  [`AlertCleanup.swift`](../Sources/AppShared/Alerts/AlertCleanup.swift).
 
 ### `HubStatus` — Hub-offline heartbeat (0.7.0)
 Record name = the Hub's stable `hubDeviceID`. Code:
-[`Sources/AppShared/HubStatusRelay.swift`](../Sources/AppShared/HubStatusRelay.swift).
+[`Sources/AppShared/Alerts/HubStatusRelay.swift`](../Sources/AppShared/Alerts/HubStatusRelay.swift).
 | Field | Type | Notes |
 |---|---|---|
 | `hubDeviceID` | String | |
@@ -50,13 +61,18 @@ Record name = the Hub's stable `hubDeviceID`. Code:
 | `lastSeen` | Date/Time | display only; staleness uses the server mod-time |
 | `appVersion` | String | optional |
 | `relayPublisherEnabled` | Int64 | 0/1 |
+| `canDescribe` | Int64 | 0/1, optional (0.11): whether this Mac can write AI descriptions. Not encrypted. Until Production has it, the heartbeat goes out on a second try, without it |
 
 - **Index:** `recordName` → **Queryable** (the receiver fetches all
   records via a true-predicate query).
 
 ### `CameraCredential` — Apple TV credential sync (0.7.0)
 Record name = `cred-<cameraUUID>`. Code:
-[`Sources/AppShared/CameraCredential.swift`](../Sources/AppShared/CameraCredential.swift).
+[`Sources/ReolinkAPI/CameraCredential.swift`](../Sources/ReolinkAPI/CameraCredential.swift),
+written by
+[`CameraCredentialPublisher.swift`](../Sources/AppShared/Sync/CameraCredentialPublisher.swift).
+Apple TV gets its camera list from these records too, because tvOS has no
+iCloud Drive.
 | Field | Type | Notes |
 |---|---|---|
 | `cameraID` | String | plaintext UUID |
@@ -67,6 +83,11 @@ Record name = `cred-<cameraUUID>`. Code:
 - ⚠️ A field's **encrypted attribute is fixed at creation** — it can't be
   flipped later. `password` must be encrypted the first time the field
   exists.
+
+The release workflow uploads the Apple TV app to TestFlight, so it reads
+**Production** too. It finds no cameras until `CameraCredential` and its
+`camera` field are there. A later change adds that field: see
+[`Sources/AppTVOS/README.md`](../Sources/AppTVOS/README.md).
 
 ## Materialize + promote the snapshot
 
@@ -80,10 +101,10 @@ export CKTOOL_CONTAINER=iCloud.com.reolens.Reolens
 #    EITHER define them in the CloudKit Console (Development env) — create
 #    HubStatus + CameraCredential per the spec above, tick "Encrypt" on
 #    CameraCredential.password, add the recordName Queryable indexes —
-#    OR run a Debug build signed into iCloud and toggle "Run as Hub" and
-#    "Stream on Apple TV" so the app writes one of each (the encryptedValues
-#    write auto-creates `password` as encrypted). Either way, add the
-#    recordName Queryable index in the Console (auto-create won't).
+#    OR, for HubStatus, run a Debug build signed into iCloud and toggle
+#    "Run as Hub" so the app writes one. CameraCredential needs the Console:
+#    0.10.4 hides "Stream on Apple TV" until that app ships. Either way, add
+#    the recordName Queryable index in the Console (auto-create won't).
 
 # 2. Snapshot Dev → commit the source of truth:
 Scripts/deploy-cloudkit-schema.sh export
@@ -111,7 +132,9 @@ the live Dev schema and the committed file.
 
 - CloudKit Console → **Production**: all three types present;
   `CameraCredential.password` shows the encrypted indicator; `HubStatus`
-  and `CameraCredential` each have a Queryable `recordName` index.
+  and `CameraCredential` each have a Queryable `recordName` index;
+  `MotionEvent.timestamp` is Queryable and Sortable, or old alerts are
+  never deleted.
 - On a release-signed build: the "Hub offline" banner resolves (not
   stuck), and the Apple TV streams. A missing Production type shows up as
   a red row in the in-app relay diagnostics (same signal as the

@@ -13,12 +13,21 @@ public struct APIGateway: Sendable {
     /// Required bearer token. `nil` locks out every protected route
     /// (fail-closed) — it does NOT disable auth. See `handle`.
     private let token: String?
+    /// Optional second token that can only look: see `snapshotTokenAllows`.
+    private let snapshotToken: String?
+    /// Whether the snapshot-only token may also search and download recordings.
+    private let snapshotTokenReadsRecordings: Bool
     /// Base URL the facade is reachable at, used to fill stream references.
     private let publicBaseURL: String?
 
-    public init(api: any CameraAPI, token: String?, publicBaseURL: String? = nil) {
+    public init(
+        api: any CameraAPI, token: String?, snapshotToken: String? = nil,
+        snapshotTokenReadsRecordings: Bool = false, publicBaseURL: String? = nil
+    ) {
         self.api = api
         self.token = token
+        self.snapshotToken = snapshotToken
+        self.snapshotTokenReadsRecordings = snapshotTokenReadsRecordings
         self.publicBaseURL = publicBaseURL
     }
 
@@ -42,19 +51,48 @@ public struct APIGateway: Sendable {
         // Fail closed: a protected route is served only with a valid token. A
         // nil configured token (e.g. Keychain failure) therefore locks
         // everything down rather than silently disabling auth (review C1).
+        var hideAddress = false
         if !isPublic {
-            guard let token, Self.authorized(request, token: token) else {
-                return .response(.failure(.unauthorized()))
+            guard let token else { return .response(.failure(.unauthorized())) }
+            if !Self.authorized(request, token: token) {
+                guard let snapshotToken, Self.authorized(request, token: snapshotToken) else {
+                    return .response(.failure(.unauthorized()))
+                }
+                guard snapshotTokenAllows(request.method, segments) else {
+                    return .response(.failure(.forbidden("The snapshot-only token can't do this")))
+                }
+                hideAddress = true
             }
         }
-        return await dispatch(request, segments: segments)
+        return await dispatch(request, segments: segments, hideAddress: hideAddress)
+    }
+
+    /// Everything the snapshot-only token may call. An allow list, so a route
+    /// added to `dispatch` later stays refused until it is added here.
+    private func snapshotTokenAllows(_ method: String, _ segments: [String]) -> Bool {
+        guard method == "GET", segments.first == "v1" else { return false }
+        let s = Array(segments.dropFirst())
+        switch s.count {
+        case 1: return s[0] == "health" || s[0] == "cameras"
+        case 2: return s[0] == "cameras"
+        case 3: return s[0] == "cameras" && s[2] == "channels"
+        case 5 where s[4] == "snapshot": return s[0] == "cameras" && s[2] == "channels"
+        case 5: return snapshotTokenReadsRecordings && s[0] == "cameras" && s[2] == "channels" && s[4] == "recordings"
+        case 7: return snapshotTokenReadsRecordings && Self.isRecordingDownload(s)
+        default: return false
+        }
     }
 
     // MARK: - Routing
 
+    /// cameras/{id}/channels/{ch}/recordings/{rid}/download
+    private static func isRecordingDownload(_ s: [String]) -> Bool {
+        s.count == 7 && s[0] == "cameras" && s[2] == "channels" && s[4] == "recordings" && s[6] == "download"
+    }
+
     private var notFound: Outcome { .response(.failure(.notFound())) }
 
-    private func dispatch(_ request: HTTPRequest, segments: [String]) async -> Outcome {
+    private func dispatch(_ request: HTTPRequest, segments: [String], hideAddress: Bool) async -> Outcome {
         // All routes live under /v1. Swift has no array-literal switch patterns,
         // so match on segment count + fixed positions.
         guard segments.first == "v1" else {
@@ -71,7 +109,11 @@ public struct APIGateway: Sendable {
             case ("GET", "openapi.json"):
                 return .response(.json(OpenAPIDescriptor()))
             case ("GET", "cameras"):
-                return await run { let list = try await api.cameras(); return .envelope(list, meta: APIMeta(count: list.count)) }
+                return await run {
+                    var list = try await api.cameras()
+                    if hideAddress { list = list.map(\.withoutAddress) }
+                    return .envelope(list, meta: APIMeta(count: list.count))
+                }
             case ("GET", "events"):
                 return .events(api.events(Self.eventFilter(from: request.query)))
             default:
@@ -80,12 +122,22 @@ public struct APIGateway: Sendable {
 
         case 2 where s[0] == "cameras" && method == "GET":
             // /v1/cameras/{id}
-            return await run { .envelope(try await api.camera(s[1])) }
+            return await run {
+                let camera = try await api.camera(s[1])
+                return .envelope(hideAddress ? camera.withoutAddress : camera)
+            }
 
         case 3 where s[0] == "cameras" && s[2] == "channels" && method == "GET":
             // /v1/cameras/{id}/channels
             let id = s[1]
-            return await run { let list = try await api.channels(id); return .envelope(list, meta: APIMeta(count: list.count)) }
+            return await run {
+                var list = try await api.channels(id)
+                if hideAddress {
+                    let host = try await api.camera(id).host
+                    list = list.map { $0.withoutAddress(host: host) }
+                }
+                return .envelope(list, meta: APIMeta(count: list.count))
+            }
 
         case 3 where s[0] == "cameras" && s[2] == "diagnostics" && method == "GET":
             // /v1/cameras/{id}/diagnostics
@@ -99,17 +151,16 @@ public struct APIGateway: Sendable {
             // /v1/cameras/{id}/channels/{ch}/{action}
             return await channelAction(request, id: s[1], channelRaw: s[3], action: s[4], method: method)
 
-        case 7 where s[0] == "cameras" && s[2] == "channels" && s[4] == "recordings" && s[6] == "download" && method == "GET":
-            // /v1/cameras/{id}/channels/{ch}/recordings/{rid}/download
-            let id = s[1]
-            let rid = s[5]
+        case 7 where Self.isRecordingDownload(s) && method == "GET":
+            guard let channel = Int(s[3]) else { return badChannel() }
             return await run {
-                let ref = try await api.recordingDownload(id, rid)
-                // Never expose the camera's credential/token-bearing download
-                // URL to a consumer (AGENTS.md §3/§4; security review C2). v1
-                // returns metadata only — a server-proxied byte stream is a
-                // later phase.
-                return .envelope(DownloadRef(url: nil, contentType: ref.contentType, sizeBytes: ref.sizeBytes))
+                // The clip itself, never the camera's credential-bearing URL
+                // (AGENTS.md §3/§4; security review C2).
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("reolens-\(UUID().uuidString).mp4")
+                defer { try? FileManager.default.removeItem(at: file) }
+                try await api.recordingDownload(s[1], channel: channel, s[5], to: file)
+                // Mapped, so the bytes stay readable once the file is unlinked.
+                return .bytes(try Data(contentsOf: file, options: .alwaysMapped), contentType: "video/mp4")
             }
 
         default:
@@ -141,6 +192,10 @@ public struct APIGateway: Sendable {
         case ("GET", "recordings"):
             guard let query = Self.recordingQuery(from: request.query) else {
                 return .response(.failure(.badRequest("from and to (ISO-8601) are required")))
+            }
+            // Counted as OpenAPI's maxLength does. A single `Character` can hold any number of accents.
+            guard (query.text?.unicodeScalars.count ?? 0) <= 200 else {
+                return .response(.failure(.badRequest("text can have at most 200 characters")))
             }
             return await run {
                 let page = try await api.recordings(id, channel: channel, query)
@@ -235,7 +290,7 @@ public struct APIGateway: Sendable {
             .split(separator: ",")
             .compactMap { DetectionKind(rawValue: String($0)) }
         let limit = query["limit"].flatMap(Int.init)
-        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit)
+        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit, text: query["text"])
     }
 
     static func eventFilter(from query: [String: String]) -> EventFilter {

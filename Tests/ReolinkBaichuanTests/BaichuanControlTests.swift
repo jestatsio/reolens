@@ -101,4 +101,14 @@ struct BaichuanControlTests {
             try await client.ptzControl(channel: 0, op: .left)
         }
     }
+    @Test("A refused alarm-clip lookup is an error, not an empty list")
+    func alarmVideosRefused() async {
+        let client = BaichuanClient(
+            credentials: BaichuanCredentials(host: "192.0.2.50", username: "u", password: "x"),
+            transport: ScriptedTransport()   // replies without a <fileHandle>
+        )
+        await #expect(throws: BaichuanError.self) {
+            _ = try await client.findAlarmVideos(channel: 0, start: Date(), end: Date(), uid: "CAM")
+        }
+    }
 }

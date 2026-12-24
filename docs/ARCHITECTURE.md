@@ -53,12 +53,11 @@ App/                     — macOS SwiftUI executable
   ReolensApp.swift       — @main, About panel, Check-for-Updates menu
   Views/                 — sidebar, grid, detail, PTZ, settings, scrubber,
                            bookmarks, schedule editors, About
-  Widgets/               — macOS desktop WidgetKit extension target
 AppiOS/                  — iOS / iPadOS Xcode project (xcodegen-managed)
   Sources/               — RootView, iPadSplitShell, iPhoneTabShell,
                            SingleChannelView, LiveActivities/
-  Widgets/               — iOS WidgetKit + Control Center + ActivityKit
-                           extension target (5 widget surfaces total)
+  Widgets/               — WidgetKit + Control Center extensions for iOS and
+                           macOS, plus the iOS-only Live Activity
   UITests/               — XCUITest baseline journeys
   project.yml            — xcodegen spec; run `xcodegen generate` after edits
 Sources/
@@ -83,6 +82,6 @@ docs/                    — reolens.io landing page (GitHub Pages),
                            + iOS XCUITest job
   release.yml            — on tag push: archive + upload iOS & macOS
                            to App Store Connect / TestFlight, build the
-                           universal reolens-cli tarball, publish the
+                           Apple silicon reolens-cli tarball, create a draft
                            GitHub Release
 ```

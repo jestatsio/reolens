@@ -50,6 +50,11 @@ struct iPhoneTabShell: View {
                         // appear (not on push) catches both manual
                         // navigation and App-Intent deep links.
                         .onAppear { store.preferences.lastViewedCameraID = entry.id }
+                        // An alert can replace one camera with another in
+                        // place. Without an identity, the new camera keeps
+                        // the old one's recordings. Outside `onAppear`, so
+                        // the new camera is remembered too.
+                        .id(entry.id)
                     }
                     // Per-channel deep-link destination — pushed by
                     // expandable rows in the Live tab so an NVR's
@@ -61,10 +66,6 @@ struct iPhoneTabShell: View {
                             if let session = store.session(for: target.deviceID),
                                let channel = session.channels.first(where: { $0.channel == target.channel }) {
                                 SingleChannelView(session: session, channel: channel)
-                                    // Belt-and-suspenders so swapping
-                                    // channels by tapping a sibling row
-                                    // rebuilds the live tile cleanly.
-                                    .id(target)
                             } else if let session = store.session(for: target.deviceID) {
                                 // Session exists but channels haven't
                                 // arrived yet (still connecting).
@@ -81,6 +82,8 @@ struct iPhoneTabShell: View {
                             }
                         }
                         .onAppear { store.preferences.lastViewedCameraID = target.deviceID }
+                        // Same as above, also for the fallback grid.
+                        .id(target)
                     }
             }
             .tabItem { Label("Live", systemImage: "play.rectangle.fill") }

@@ -3,12 +3,9 @@ import Foundation
 import ReolinkAPI
 @testable import AppShared
 
-/// 0.5.1 — `EventSummarizer` must always return *something*, including
-/// on devices without Apple Intelligence. The deterministic fallback
-/// is the only path we can assert exact strings against — the
-/// FoundationModels path is non-deterministic by design and is covered
-/// by integration tests on real devices.
-@Suite("EventSummarizer — deterministic fallback")
+/// 0.5.1 — `EventSummarizer` must always return *something*, and only
+/// what the counts say.
+@Suite("EventSummarizer")
 struct EventSummarizerTests {
 
     @Test("Empty input yields a 'no activity' headline")
@@ -73,5 +70,28 @@ struct EventSummarizerTests {
         let digest = summarizer.fallbackDigest(perCamera: [quiet, busy])
         #expect(digest.bulletPoints.allSatisfy { !$0.contains("Garage") })
         #expect(digest.bulletPoints.contains(where: { $0.contains("Driveway") }))
+    }
+
+    @Test("The summary only states counts, on every device")
+    func summaryIsCounts() async {
+        let porch = EventSummarizer.CameraSummary(cameraID: UUID(), cameraName: "Porch", totalClips: 3, triggers: [:])
+        let digest = await EventSummarizer().summarize(day: Date(), perCamera: [porch])
+        #expect(digest.source == .fallback)
+        #expect(digest.headline == "3 clips today.")
+        #expect(digest.bulletPoints == ["Porch: 3"])
+    }
+
+    @Test("The summary follows new detections when the clip total stays the same")
+    func summaryFollowsDetections() async {
+        let summarizer = EventSummarizer()
+        let day = Date()
+        let id = UUID()
+        func porch(_ triggers: [DetectionType: Int]) -> [EventSummarizer.CameraSummary] {
+            [.init(cameraID: id, cameraName: "Porch", totalClips: 3, triggers: triggers)]
+        }
+        let before = await summarizer.summarize(day: day, perCamera: porch([.person: 1]))
+        let after = await summarizer.summarize(day: day, perCamera: porch([.person: 1, .vehicle: 2]))
+        #expect(before.headline == "3 clips today: 1 person.")
+        #expect(after.headline == "3 clips today: 2 vehicle, 1 person.")
     }
 }

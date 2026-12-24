@@ -10,8 +10,8 @@ import CoreMedia
 /// Reolens started life with a single video path: RTSP/RTP →
 /// depacketize H.264 or H.265 NALUs → `CMSampleBuffer` →
 /// `AVSampleBufferDisplayLayer`. The protocol abstracted here
-/// keeps room for a second path (e.g. Baichuan `msg_id=3` frames
-/// over the BcUdp-backed transport) that produces NALUs by
+/// keeps room for a second path (e.g. Baichuan `msg_id=3`
+/// frames) that produces NALUs by
 /// another means and feeds the same depacketize → `CMSampleBuffer`
 /// → display layer pipeline.
 ///
@@ -35,10 +35,10 @@ import CoreMedia
 ///
 /// ## Conformance contract
 ///
-/// - `start()` brings the underlying transport up — RTSP
-///   handshake, or remote-transport hole-punch — and begins
-///   yielding samples on `samples` / `audio`. Throws if the
-///   source can't be started.
+/// - `start()` brings the underlying transport up — for
+///   example the RTSP handshake — and begins yielding samples
+///   on `samples` / `audio`. Throws if the source can't be
+///   started.
 /// - `stop()` is idempotent. After `stop()`, both streams
 ///   finish; further callers iterating the streams exit
 ///   their `for await` loops cleanly.

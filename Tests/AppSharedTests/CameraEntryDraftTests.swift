@@ -98,4 +98,101 @@ struct CameraEntryDraftTests {
         #expect(!message.contains("secret"))
         #expect(!message.contains("@"))
     }
+
+    private func device(_ host: String, port: Int, name: String, _ transport: ControlTransport) -> DiscoveredDevice {
+        DiscoveredDevice(
+            host: host, port: port, displayName: name, kindHint: "Camera",
+            confirmedReolink: true, controlTransport: transport
+        )
+    }
+
+    @Test("picking a found camera fills the form and follows a second pick")
+    func appliesDevice() {
+        var form = draft(host: "", port: "80", name: "")
+        form.apply(device("10.0.0.5", port: 8000, name: "Argus", .http))
+        #expect(form.host == "10.0.0.5")
+        #expect(form.port == "8000")
+        #expect(form.displayName == "Argus")
+        #expect(form.controlTransport == .http)
+
+        form.apply(device("10.0.0.6", port: 9000, name: "Hub", .baichuan))
+        #expect(form.displayName == "Hub")
+        #expect(form.port == "80")
+        #expect(form.controlTransport == .baichuan)
+    }
+
+    @Test("picking a found camera keeps a name the user typed")
+    func keepsTypedName() {
+        var form = draft(host: "", name: "Front Door")
+        form.apply(device("10.0.0.5", port: 80, name: "Argus", .http))
+        #expect(form.displayName == "Front Door")
+    }
+
+    @Test("a found camera with no name leaves the name field empty")
+    func unnamedDeviceLeavesNameEmpty() {
+        var form = draft(host: "", name: "")
+        form.apply(device("10.0.0.5", port: 80, name: "Argus", .http))
+        form.apply(device("10.0.0.6", port: 80, name: "10.0.0.6", .http))
+        #expect(form.displayName.isEmpty)
+    }
+
+    @Test("editing the address drops the picked camera's connection type")
+    func editingHostClearsTransport() {
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 9000, name: "Argus", .baichuan))
+        form.host = "10.0.0.5"
+        #expect(form.controlTransport == .baichuan)
+        form.host = "10.0.0.50"
+        #expect(form.controlTransport == nil)
+    }
+
+    @Test("a found camera that is already in the list is refused")
+    func foundDuplicateRejected() {
+        let existing = [CameraEntry(displayName: "Existing", host: "10.0.0.5", port: 8000, username: "admin")]
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 8000, name: "Argus", .http))
+        #expect(errors(form.validate(existing: existing))?[.host] != nil)
+    }
+
+    @Test("HTTPS follows the scan, on and off again", arguments: [ControlTransport.http, .baichuan])
+    func httpsFollowsScan(next: ControlTransport) {
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
+        #expect(form.port == "443")
+        #expect(form.useHTTPS)
+
+        form.apply(device("10.0.0.6", port: 80, name: "Hub", next))
+        #expect(!form.useHTTPS)
+    }
+
+    @Test(
+        "a scanned HTTPS camera matches the same address saved as port 80",
+        arguments: [ControlTransport.https, nil]
+    )
+    func savedPort80IsDuplicate(saved: ControlTransport?) {
+        let existing = [CameraEntry(
+            displayName: "Existing", host: "10.0.0.5", port: 80,
+            username: "admin", controlTransport: saved
+        )]
+        var form = draft(host: "")
+        form.apply(device("10.0.0.5", port: 443, name: "Argus", .https))
+        #expect(errors(form.validate(existing: existing))?[.host] != nil)
+    }
+
+    @Test("typed ports 80 and 443 are different cameras")
+    func typedPort443IsNotPort80() {
+        let existing = [CameraEntry(displayName: "Existing", host: "10.0.0.5", port: 80, username: "admin")]
+        let typed = draft(host: "10.0.0.5", port: "443").validate(existing: existing)
+        #expect(errors(typed) == nil)
+    }
+
+    @Test("typing the saved port of an older HTTPS camera is still a duplicate")
+    func typedSavedPortIsDuplicate() {
+        let existing = [CameraEntry(
+            displayName: "Existing", host: "10.0.0.5", port: 80,
+            username: "admin", controlTransport: .https
+        )]
+        let typed = draft(host: "10.0.0.5", port: "80").validate(existing: existing)
+        #expect(errors(typed)?[.host] != nil)
+    }
 }

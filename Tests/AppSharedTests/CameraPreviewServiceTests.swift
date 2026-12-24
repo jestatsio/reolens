@@ -6,11 +6,15 @@ import Foundation
 /// synchronously from SwiftUI view bodies. Pin its atomicity +
 /// purge-on-remove contracts.
 @Suite("CameraPreviewService")
-struct CameraPreviewServiceTests {
+final class CameraPreviewServiceTests {
+
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "previews-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     @Test("storeFromLive writes the bytes to disk")
     func storeFromLiveWrites() async {
-        let svc = CameraPreviewService.shared
+        let svc = CameraPreviewService(directory: folder)
         let id = UUID()
         let channel = 0
         let data = Data([0xFF, 0xD8, 0xFF, 0xE0] + Array("payload".utf8)) // JPEG SOI + junk
@@ -22,7 +26,7 @@ struct CameraPreviewServiceTests {
 
     @Test("cachedAt reflects the write timestamp")
     func cachedAtReturnsRecentDate() async {
-        let svc = CameraPreviewService.shared
+        let svc = CameraPreviewService(directory: folder)
         let id = UUID()
         let channel = 1
         let before = Date()
@@ -39,7 +43,7 @@ struct CameraPreviewServiceTests {
 
     @Test("purge removes the cached file")
     func purgeRemoves() async {
-        let svc = CameraPreviewService.shared
+        let svc = CameraPreviewService(directory: folder)
         let id = UUID()
         let channel = 2
         await svc.storeFromLive(data: Data([0xAA]), cameraID: id, channel: channel)
@@ -50,7 +54,7 @@ struct CameraPreviewServiceTests {
 
     @Test("purge is per-camera (other cameras' caches survive)")
     func purgeIsScopedToCamera() async {
-        let svc = CameraPreviewService.shared
+        let svc = CameraPreviewService(directory: folder)
         let purgedID = UUID()
         let survivorID = UUID()
         await svc.storeFromLive(data: Data([0x01]), cameraID: purgedID, channel: 0)

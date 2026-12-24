@@ -168,11 +168,12 @@ To deploy:
    recovery requires a counter-deploy.)
 
 4. Verify in the CloudKit Console (Schema → Record Types →
-   `MotionEvent` → toggle Production) that all six fields are
+   `MotionEvent` → toggle Production) that all seven fields are
    present: `cameraID` (String), `channel` (Int(64)), `detection`
-   (String), `timestamp` (Date/Time), `snapshot` (Asset), and
+   (String), `timestamp` (Date/Time), `snapshot` (Asset),
    `cameraName` (String, optional — receivers fall back to
-   "Channel <n+1>" if it's missing on a record). Then trigger a test
+   "Channel <n+1>" if it's missing on a record), and `aiDescription`
+   (String, encrypted, optional). Then trigger a test
    motion event and watch the diagnostics row flip back to green
    within ~10s.
 
@@ -214,12 +215,14 @@ immediately but **must be promoted to Production** before a release build
 can use them:
 
 - **`HubStatus`** — the Hub-offline heartbeat
-  (`Sources/AppShared/HubStatusRelay.swift`). Fields: `hubDeviceID`,
-  `hubDeviceName`, `lastSeen`, `appVersion`, `relayPublisherEnabled`.
+  (`Sources/AppShared/Alerts/HubStatusRelay.swift`). Fields: `hubDeviceID`,
+  `hubDeviceName`, `lastSeen`, `appVersion`, `relayPublisherEnabled`,
+  `canDescribe` (0.11).
   Receivers fetch all records, so it needs the `recordName` **Queryable**
   index.
 - **`CameraCredential`** — encrypted camera passwords for the Apple TV
-  (`Sources/AppShared/CameraCredential.swift`). Fields: `cameraID`
+  (`Sources/ReolinkAPI/CameraCredential.swift`). Apple TV gets its camera
+  list from these records too, because tvOS has no iCloud Drive. Fields: `cameraID`
   (plaintext UUID) and **`password` — must be marked ENCRYPTED** in the
   schema. Also needs the `recordName` Queryable index so the tvOS reader
   can fetch.

@@ -53,8 +53,9 @@ public protocol CameraAPI: Sendable {
     /// Search recordings on a channel within the query's time window.
     func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage
 
-    /// Resolve a downloadable reference for a recording id.
-    func recordingDownload(_ id: CameraID, _ recording: RecordingID) async throws -> DownloadRef
+    /// Save a clip to `destination`, which must not exist yet. The clip must
+    /// have come from a ``recordings(_:channel:_:)`` search of the same camera.
+    func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws
 
     // MARK: Settings
 

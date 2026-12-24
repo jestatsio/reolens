@@ -9,12 +9,8 @@ import Foundation
 ///
 /// Reolens started life as a strict LAN client: a single
 /// `NWConnection` over TCP/9000, owned by `BaichuanClient`,
-/// carrying Baichuan messages directly. Remote connectivity
-/// (0.7.0) introduces a second pipe — BcUdp Data packets over a
-/// hole-punched UDP socket, brokered through Reolink's discovery
-/// servers — that ferries the same `BcMessage` payloads. Both
-/// pipes need to expose the same surface so the control plane
-/// doesn't care which one it's standing on.
+/// carrying Baichuan messages directly. The protocol keeps the
+/// control plane independent of the pipe it's standing on.
 ///
 /// ## Conformance contract
 ///
@@ -63,11 +59,10 @@ import Foundation
 ///   lives in `BcHeader` and is the caller's concern, not the
 ///   transport's.
 public protocol BcMessageTransport: Sendable {
-    /// Bring the transport up. For LAN this opens TCP/9000;
-    /// for remote this drives discovery + hole punching to
-    /// completion. Throws if the connection cannot be
-    /// established. Idempotent: calling `connect()` twice is a
-    /// no-op when the transport is already up.
+    /// Bring the transport up. `LANTransport` opens TCP/9000.
+    /// Throws if the connection cannot be established.
+    /// Idempotent: calling `connect()` twice is a no-op when
+    /// the transport is already up.
     func connect() async throws
 
     /// Tear down the transport. Closes the underlying socket(s)

@@ -78,7 +78,7 @@ struct CameraDetailView: View {
         if slowConnect || session.status.isError {
             ContentUnavailableView {
                 Label(
-                    session.status.isError ? "Couldn't reach the camera" : "Still connecting…",
+                    session.status.isError ? "Couldn't connect" : "Still connecting…",
                     systemImage: session.status.isError ? "exclamationmark.triangle" : "wifi.exclamationmark"
                 )
             } description: {
@@ -116,7 +116,7 @@ struct CameraDetailView: View {
     private var retryDescription: String {
         switch session.status {
         case .error(let msg):
-            return "\(session.entry.host) returned an error: \(msg)"
+            return msg
         case .connecting:
             return "\(session.entry.host) hasn't responded yet. Check that the camera is on and on the same network."
         default:

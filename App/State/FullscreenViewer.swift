@@ -35,6 +35,7 @@ final class FullscreenViewer {
                 channel: channel,
                 onClose: { [weak self] in self?.dismiss() }
             )
+            .cameraListSaveAlert(for: store)
             .environment(store)
         }
     }
@@ -45,6 +46,7 @@ final class FullscreenViewer {
                 session: session,
                 onClose: { [weak self] in self?.dismiss() }
             )
+            .cameraListSaveAlert(for: store)
             .environment(store)
         }
     }
@@ -116,7 +118,7 @@ private struct SingleCameraFullscreen: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            LiveCameraTile(session: session, channel: channel, stream: .main)
+            LiveTile(session: session, channel: channel, stream: .main)
                 .ignoresSafeArea()
             ExitButton(onClose: onClose)
         }

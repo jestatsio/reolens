@@ -35,7 +35,11 @@ public enum CLIExit {
 /// and `{ok:false, command, error}` on stderr; text mode renders compact
 /// human lines. Snapshot bytes go to the requested file, never stdout.
 public struct CLIRunner: Sendable {
-    public init() {}
+    private let clipsFolder: URL
+
+    public init(clipsFolder: URL = defaultClipsFolder) {
+        self.clipsFolder = clipsFolder
+    }
 
     /// - Parameter eventSink: when provided, `events` renders each event
     ///   to the sink as it arrives (the executable wires this to stdout
@@ -72,8 +76,17 @@ public struct CLIRunner: Sendable {
         guard let selector = config.camera, !selector.isEmpty else {
             return CLIOutcome(exitCode: CLIExit.usage, stderr: "\(command.displayName) requires --camera <id-or-name>\n")
         }
-        let camera = try await api.resolveCamera(selector)
-        let channel = config.channel
+        let camera: CameraResource
+        var channel = config.channel
+        switch command {
+        case .camerasShow, .channels, .capabilities, .diagnostics, .reboot:
+            // These act on the whole device, so only a device will do.
+            camera = try await api.resolveCamera(selector)
+        default:
+            let target = try await api.resolveTarget(selector, channel: config.channelExplicit ? config.channel : nil)
+            camera = target.camera
+            channel = target.channel ?? channel
+        }
 
         switch command {
         case .camerasShow:
@@ -115,8 +128,8 @@ public struct CLIRunner: Sendable {
             let page = try await api.recordings(camera.id, channel: channel, query)
             return success(command, config, payload: dto(page), text: TextRender.recordings(page))
         case .recordingsDownload(let id):
-            let ref = try await api.recordingDownload(camera.id, id)
-            return success(command, config, payload: dto(ref), text: pretty(dto(ref)))
+            let file = try await api.saveRecording(camera.id, channel: channel, id, in: clipsFolder)
+            return success(command, config, payload: ["file": .string(file.path)], text: "Saved \(file.path)")
         case .settingsGet:
             let settings = try await api.settings(camera.id, channel: channel)
             return success(command, config, payload: dto(settings), text: pretty(dto(settings)))
@@ -151,10 +164,13 @@ public struct CLIRunner: Sendable {
 
     private func events(_ command: CLICommand, _ config: CLIConfig, _ api: any CameraAPI, maxEvents: Int?, detections: [DetectionKind]?, sink: (@Sendable (String) -> Void)?) async throws -> CLIOutcome {
         var filter = EventFilter(detections: detections)
+        filter.channel = config.channelExplicit ? config.channel : nil
         if let selector = config.camera, !selector.isEmpty {
             // Doubles as the subscription pre-flight: a down server or
             // bad token throws here with the proper exit code.
-            filter.cameraID = try await api.resolveCamera(selector).id
+            let target = try await api.resolveTarget(selector, channel: filter.channel)
+            filter.cameraID = target.camera.id
+            filter.channel = target.channel
         } else {
             // Without a selector nothing else touches the server before
             // subscribing, and the event stream itself completes
@@ -162,9 +178,6 @@ public struct CLIRunner: Sendable {
             // A stopped server exits 3, a bad token exits 1, instead
             // of a silent success a script would trust.
             _ = try await api.health()
-        }
-        if config.channelExplicit {
-            filter.channel = config.channel
         }
         // With a sink, each event is emitted as it arrives (live follow);
         // without one, events collect into the outcome. With no
@@ -181,6 +194,10 @@ public struct CLIRunner: Sendable {
             }
             count += 1
             if let maxEvents, count >= maxEvents { break }
+        }
+        // The stream can't carry an error, so one the server refused just ends.
+        if count == 0 {
+            throw APIError(code: "stream_ended", message: "The event stream ended before any event arrived. A snapshot-only token can't follow events.", status: 502)
         }
         return CLIOutcome(exitCode: CLIExit.ok, stdout: rendered.isEmpty ? "" : rendered.joined(separator: "\n") + "\n")
     }
@@ -296,16 +313,18 @@ enum TextRender {
     }
 
     static func recordings(_ page: RecordingPage) -> String {
-        if page.items.isEmpty { return "No recordings in window" }
+        // An app that ignores --text can have matches after a page without one.
+        if page.items.isEmpty, page.nextCursor == nil { return "No recordings in window" }
         var lines = page.items.map { item in
             "\(APITime.formatISO8601(item.start))  \(item.id)  \(Int(item.durationSeconds))s  \(item.triggers.map(\.rawValue).joined(separator: ","))"
+                + (item.description.map { "  \($0)" } ?? "")
         }
         if let cursor = page.nextCursor { lines.append("next: --cursor \(cursor)") }
         return lines.joined(separator: "\n")
     }
 
     static func event(_ event: EventResource) -> String {
-        let what = event.detection?.rawValue ?? event.kind.rawValue
+        let what = event.description ?? event.detection?.rawValue ?? event.kind.rawValue
         return "\(APITime.formatISO8601(event.timestamp))  \(event.cameraID) ch\(event.channel)  \(what)"
     }
 }

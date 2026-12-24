@@ -72,6 +72,9 @@ struct NotificationRoutingTests {
                 != AppIntentFocus.Target.liveChannel(deviceID: id, channelID: 0))
     }
 
+    // Main actor, like the other test that uses the shared focus key, so
+    // neither can take the other's request.
+    @MainActor
     @Test("consumePending drains exactly once")
     func consumePendingDrainsOnce() async {
         // Run under an ephemeral suite name so we don't disturb the

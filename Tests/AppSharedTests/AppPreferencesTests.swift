@@ -121,6 +121,42 @@ struct AppPreferencesTests {
         #expect(prefs.lastViewedCameraID == nil)
     }
 
+    // MARK: - localAPIThisMacOnly (0.10.2)
+
+    @Test("This Mac only is the default, and turning the API on doesn't change it")
+    func thisMacOnlyDefault() {
+        let defaults = makeFreshDefaults()
+        let prefs = AppPreferences(defaults: defaults)
+        #expect(prefs.localAPIThisMacOnly)
+        prefs.runLocalAPI = true
+        #expect(AppPreferences(defaults: defaults).localAPIThisMacOnly)
+    }
+
+    @Test("An upgrade with the API already on keeps LAN access, even after an off/on cycle")
+    func thisMacOnlyUpgrade() {
+        let defaults = makeFreshDefaults()
+        defaults.set(true, forKey: AppPreferences.runLocalAPIKey)
+        let prefs = AppPreferences(defaults: defaults)
+        #expect(!prefs.localAPIThisMacOnly)
+        prefs.runLocalAPI = false
+        #expect(!AppPreferences(defaults: defaults).localAPIThisMacOnly)
+    }
+
+    @Test("Setting localAPIThisMacOnly persists across instances")
+    func thisMacOnlyRoundTrip() {
+        let defaults = makeFreshDefaults()
+        AppPreferences(defaults: defaults).localAPIThisMacOnly = false
+        #expect(!AppPreferences(defaults: defaults).localAPIThisMacOnly)
+    }
+
+    @Test("The snapshot-only token can't read recordings until it's allowed, and the choice persists")
+    func snapshotTokenRecordings() {
+        let defaults = makeFreshDefaults()
+        #expect(!AppPreferences(defaults: defaults).localAPISnapshotTokenRecordings)
+        AppPreferences(defaults: defaults).localAPISnapshotTokenRecordings = true
+        #expect(AppPreferences(defaults: defaults).localAPISnapshotTokenRecordings)
+    }
+
     // MARK: - runAsHub (0.7.0)
 
     @Test("runAsHub defaults to false on a fresh install")

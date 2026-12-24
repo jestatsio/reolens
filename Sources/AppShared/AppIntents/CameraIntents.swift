@@ -20,7 +20,6 @@ private let log = Logger(subsystem: "com.reolens.app", category: "intents")
 /// The intent never receives or stores credentials. If the user's
 /// chosen camera has no Keychain password on the running device, the
 /// app surfaces the standard `EnterPasswordSheet` flow once focused.
-@available(iOS 16, macOS 13, *)
 public struct CameraEntity: AppEntity, Identifiable {
     public static var typeDisplayRepresentation: TypeDisplayRepresentation {
         "Camera"
@@ -41,7 +40,6 @@ public struct CameraEntity: AppEntity, Identifiable {
     }
 }
 
-@available(iOS 16, macOS 13, *)
 public struct CameraEntityQuery: EntityQuery {
     public init() {}
 
@@ -49,7 +47,7 @@ public struct CameraEntityQuery: EntityQuery {
     /// running app — works even when the app isn't open (Shortcuts may
     /// resolve parameters from a background process).
     public func entities(for identifiers: [UUID]) async throws -> [CameraEntity] {
-        let all = await Self.loadCameras()
+        let all = try await Self.loadCameras()
         let wanted = Set(identifiers)
         return all.filter { wanted.contains($0.id) }
     }
@@ -57,19 +55,24 @@ public struct CameraEntityQuery: EntityQuery {
     /// Suggestions shown to the user when they're picking a camera in
     /// the Shortcuts app or the Siri prompt.
     public func suggestedEntities() async throws -> [CameraEntity] {
-        await Self.loadCameras()
+        try await Self.loadCameras()
+    }
+
+    /// Shortcuts shows its text when a shortcut runs. Its camera picker just stays empty.
+    struct ListUnavailable: Error, CustomLocalizedStringResourceConvertible {
+        var localizedStringResource: LocalizedStringResource { "\(UnreadableCameraListView.message)" }
     }
 
     @MainActor
-    private static func loadCameras() async -> [CameraEntity] {
-        guard let data = ICloudCameraStorage.shared.read(),
-              let entries = try? JSONDecoder().decode([CameraEntry].self, from: data)
-        else { return [] }
-        return entries.map { CameraEntity(id: $0.id, displayName: $0.displayName) }
+    static func loadCameras(from list: CameraListPersistence = .shared) throws -> [CameraEntity] {
+        do {
+            return try (list.load() ?? []).map { CameraEntity(id: $0.id, displayName: $0.displayName) }
+        } catch {
+            throw ListUnavailable()  // `load` has logged the reason
+        }
     }
 }
 
-@available(iOS 16, macOS 13, *)
 public struct OpenCameraIntent: AppIntent {
     public static let title: LocalizedStringResource = "Open Camera"
     public static let description = IntentDescription("Opens Reolens with a specific camera focused for live view.")
@@ -182,7 +185,6 @@ public enum AppIntentFocus {
 /// optionally filtered to a specific camera. The intent itself only
 /// writes the focus target; the running app consumes it via
 /// `AppIntentFocus.consumePending()` on foreground.
-@available(iOS 16, macOS 13, *)
 public struct ShowTodayEventsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Show Today's Events"
     public static let description = IntentDescription("Opens Reolens to today's recordings. Optionally filter to a specific camera.")
@@ -222,7 +224,6 @@ public struct ShowTodayEventsIntent: AppIntent {
 /// 0.5.1 — "Mute (or unmute) <camera> notifications" — flips the
 /// per-camera notification preference. Effects sync to the user's
 /// other Apple devices via `NSUbiquitousKeyValueStore`.
-@available(iOS 16, macOS 13, *)
 public struct MuteCameraNotificationsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Mute Camera Notifications"
     public static let description = IntentDescription("Stop notifications from a specific camera. Run again (or set Enabled to true) to re-enable.")
@@ -251,7 +252,6 @@ public struct MuteCameraNotificationsIntent: AppIntent {
     }
 }
 
-@available(iOS 16, macOS 13, *)
 public struct ReolensShortcuts: AppShortcutsProvider {
     @AppShortcutsBuilder
     public static var appShortcuts: [AppShortcut] {

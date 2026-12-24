@@ -11,10 +11,12 @@ public struct EventResource: Sendable, Codable, Identifiable, Hashable {
     public let channel: Int
     /// Whether this is a motion edge or an AI classification.
     public let kind: EventKind
-    /// The AI category, when `kind == .ai` (else nil).
+    /// The AI category, when `kind` is `.ai` or `.described` (else nil).
     public let detection: DetectionKind?
     /// When the event was observed.
     public let timestamp: Date
+    /// What the camera's picture showed, written by AI. Only on `.described`.
+    public let description: String?
 
     public init(
         id: String,
@@ -22,7 +24,8 @@ public struct EventResource: Sendable, Codable, Identifiable, Hashable {
         channel: Int,
         kind: EventKind,
         detection: DetectionKind? = nil,
-        timestamp: Date
+        timestamp: Date,
+        description: String? = nil
     ) {
         self.id = id
         self.cameraID = cameraID
@@ -30,6 +33,7 @@ public struct EventResource: Sendable, Codable, Identifiable, Hashable {
         self.kind = kind
         self.detection = detection
         self.timestamp = timestamp
+        self.description = description
     }
 }
 
@@ -41,4 +45,7 @@ public enum EventKind: String, Sendable, Codable, Hashable {
     case motionStop
     /// An AI classification fired (see `EventResource.detection`).
     case ai
+    /// The description of an earlier `ai` event, with that event's camera,
+    /// channel, detection and timestamp.
+    case described
 }

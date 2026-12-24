@@ -7,7 +7,6 @@ import AppShared
 /// event Live Activity. The activity is started + updated + ended
 /// by `MotionEventActivityController` in the main app
 /// ([AppiOS/Sources/LiveActivities/MotionEventActivityController.swift]).
-@available(iOS 26.0, *)
 public struct MotionEventActivityWidget: Widget {
 
     public init() {}
@@ -71,7 +70,6 @@ public struct MotionEventActivityWidget: Widget {
     }
 }
 
-@available(iOS 26.0, *)
 struct LockScreenView: View {
     let context: ActivityViewContext<MotionEventActivityAttributes>
 

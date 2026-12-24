@@ -31,9 +31,7 @@ struct ContentView: View {
         .safeAreaInset(edge: .top) { HubOfflineBanner() }
         .task { await HubHealth.shared.refresh() }
         .sheet(isPresented: $showingAddCamera) {
-            AddCameraSheet { entry, password in
-                store.add(entry, password: password)
-            }
+            AddCameraView()
         }
         .sheet(item: $passwordEntryEntry) { entry in
             EnterPasswordSheet(entry: entry)
@@ -74,6 +72,8 @@ struct ContentView: View {
             MissingPasswordDetailView(entry: entry) {
                 passwordEntryEntry = entry
             }
+        } else if store.camerasAreMissing {
+            UnreadableCameraListView()
         } else {
             EmptyDetailView(showingAddCamera: $showingAddCamera)
         }

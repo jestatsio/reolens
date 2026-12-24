@@ -19,9 +19,13 @@ public struct SettingsCamerasBucket: View {
 
     public var body: some View {
         Section("Cameras") {
-            LabeledContent("Configured", value: "\(store.cameras.count)")
+            if !store.camerasAreMissing {
+                LabeledContent("Configured", value: "\(store.cameras.count)")
+            }
             if store.cameras.isEmpty {
-                Text("Add a camera in the Devices tab. The list syncs to your other Apple devices via iCloud.")
+                Text(store.camerasAreMissing
+                    ? UnreadableCameraListView.message
+                    : "Add a camera in the Devices tab. The list syncs to your other Apple devices via iCloud.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -159,24 +163,14 @@ public struct SettingsBackgroundBucket: View {
 // MARK: - 5. Privacy & Sync
 
 public struct SettingsPrivacyBucket: View {
-    /// 0.6.0 — HomeKit bridge instance, owned at this level so the
-    /// `@Bindable` in `HomeKitSection` works.
-    @State private var homeKitBridge: HomeKitBridge
-
-    public init(homeKitBridge: HomeKitBridge? = nil) {
-        _homeKitBridge = State(initialValue: homeKitBridge ?? HomeKitBridge())
-    }
+    public init() {}
 
     public var body: some View {
         Group {
             ICloudKeychainSyncSection()
-            // 0.7.0 — opt-in to sync camera passwords (encrypted, via the
-            // user's own CloudKit) so the Apple TV can stream. Distinct
-            // from the iCloud-Keychain toggle above.
+            // Shown only to people who already turned it on, until the
+            // Apple TV app ships.
             CameraCredentialSyncSection()
-            #if os(iOS)
-            HomeKitSection(bridge: homeKitBridge)
-            #endif
         }
     }
 }

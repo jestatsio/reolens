@@ -1,0 +1,56 @@
+import Testing
+import Foundation
+import ReolinkAPI
+@testable import AppShared
+
+@Suite("Live tile rules")
+struct LiveTileRulesTests {
+    @Test("a portrait frame turns 90 degrees on top of the user's choice", arguments: [
+        (0, CGSize(width: 1920, height: 1080), 0),
+        (0, CGSize(width: 1080, height: 1920), 90),
+        (270, CGSize(width: 1080, height: 1920), 0),
+        (-90, CGSize(width: 1920, height: 1080), 270),
+    ])
+    func rotation(user: Int, frame: CGSize, expected: Int) {
+        #expect(LiveTileRules.rotation(user: user, frame: frame) == expected)
+    }
+
+    @Test("no frame yet means only the user's choice counts")
+    func rotationWithoutFrame() {
+        #expect(LiveTileRules.rotation(user: 90, frame: nil) == 90)
+    }
+
+    @Test("only a frame at least twice as long as it is high is dual-lens")
+    func dualLens() {
+        #expect(LiveTileRules.isDualLens(CGSize(width: 5120, height: 1440)))
+        #expect(LiveTileRules.isDualLens(CGSize(width: 1440, height: 5120)))
+        #expect(!LiveTileRules.isDualLens(CGSize(width: 3840, height: 2160)))
+        #expect(!LiveTileRules.isDualLens(.zero))
+    }
+
+    @Test("a grid never wakes a battery camera; opening the camera does")
+    func autoStart() {
+        #expect(LiveTileRules.startsOnItsOwn(showsStill: false, paused: false, needsWake: false, opensOnTap: true))
+        #expect(!LiveTileRules.startsOnItsOwn(showsStill: false, paused: false, needsWake: true, opensOnTap: true))
+        #expect(LiveTileRules.startsOnItsOwn(showsStill: false, paused: false, needsWake: true, opensOnTap: false))
+        #expect(!LiveTileRules.startsOnItsOwn(showsStill: true, paused: false, needsWake: false, opensOnTap: true))
+        #expect(!LiveTileRules.startsOnItsOwn(showsStill: false, paused: true, needsWake: false, opensOnTap: false))
+    }
+
+    @Test("a refused sign-in says so", arguments: [
+        ("RTSP 401", ConnectionStage.connected, "Check password"),
+        ("Stream ended", .failed(reason: "Wrong password"), "Check password"),
+        ("Stream ended", .connected, "Live unavailable"),
+    ])
+    func failureTitle(message: String, stage: ConnectionStage, expected: String) {
+        #expect(LiveTileRules.failureTitle(message, stage: stage) == expected)
+    }
+
+    @Test("the sleeping hint says what a tap does")
+    func hints() {
+        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: true) == "Tap to open & wake.")
+        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: true) == "Tap to open.")
+        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: false) == "Tap to wake & connect.")
+        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: false) == "Tap to connect.")
+    }
+}

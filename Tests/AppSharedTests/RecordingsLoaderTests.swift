@@ -322,7 +322,6 @@ struct RecordingsLoaderTests {
             source: source,
             channel: 0,
             channelUID: nil,
-            captureRawResponses: false,
             initialDate: Date()
         )
     }
@@ -431,6 +430,14 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
         let finishedAt: TimeInterval
     }
 
+    struct FindCall: Equatable {
+        let channel: Int
+        let start: Date
+        let end: Date
+        let uid: String?
+    }
+
+    var findCalls: [FindCall] = []
     var currentAIEventLog: [TimestampedAIEvent] = []
     var shouldConnect: Bool = true
     var recordSearchTimings: Bool = false
@@ -520,6 +527,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
         channelUID: String?
     ) async throws -> [BaichuanAlarmVideoFile] {
         defer { alarmVideosSignal.release() }
+        findCalls.append(FindCall(channel: channel, start: start, end: end, uid: channelUID))
         if let findAlarmVideosError { throw findAlarmVideosError }
         return alarmVideosForFindCall
     }

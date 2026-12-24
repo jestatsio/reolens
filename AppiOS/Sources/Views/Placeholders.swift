@@ -14,7 +14,9 @@ struct LivePlaceholderView: View {
 
     var body: some View {
         Group {
-            if store.cameras.isEmpty {
+            if store.camerasAreMissing {
+                UnreadableCameraListView()
+            } else if store.cameras.isEmpty {
                 ContentUnavailableView {
                     Label("No Cameras", systemImage: "video.slash")
                 } description: {
@@ -148,11 +150,13 @@ struct DevicesPlaceholderView: View {
 
     var body: some View {
         Group {
-            if store.cameras.isEmpty {
+            if store.camerasAreMissing {
+                UnreadableCameraListView()
+            } else if store.cameras.isEmpty {
                 ContentUnavailableView {
                     Label("No Cameras", systemImage: "video.slash")
                 } description: {
-                    Text("Cameras added here sync to your Mac, iPad, and other devices via iCloud. Passwords stay on this device.")
+                    Text("Cameras added here sync to your Mac, iPad, and other devices via iCloud. Passwords stay on this device unless you turn on sharing in Settings.")
                 } actions: {
                     Button("Add Camera…") { showingAdd = true }
                         .buttonStyle(.borderedProminent)
@@ -230,7 +234,9 @@ struct RecordingsPlaceholderView: View {
     @Environment(CameraStore.self) private var store
 
     var body: some View {
-        if store.cameras.isEmpty {
+        if store.camerasAreMissing {
+            UnreadableCameraListView()
+        } else if store.cameras.isEmpty {
             ContentUnavailableView(
                 "No Cameras",
                 systemImage: "clock.arrow.circlepath",

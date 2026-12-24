@@ -22,6 +22,8 @@ public struct RecordingResource: Sendable, Codable, Identifiable, Hashable {
     public let width: Int?
     /// Frame height in pixels, when reported.
     public let height: Int?
+    /// What the camera's picture showed, written by AI when AI Descriptions is on.
+    public var description: String?
 
     public init(
         id: RecordingID,
@@ -30,7 +32,8 @@ public struct RecordingResource: Sendable, Codable, Identifiable, Hashable {
         triggers: [DetectionKind] = [],
         sizeBytes: Int64? = nil,
         width: Int? = nil,
-        height: Int? = nil
+        height: Int? = nil,
+        description: String? = nil
     ) {
         self.id = id
         self.start = start
@@ -40,6 +43,7 @@ public struct RecordingResource: Sendable, Codable, Identifiable, Hashable {
         self.sizeBytes = sizeBytes
         self.width = width
         self.height = height
+        self.description = description
     }
 }
 

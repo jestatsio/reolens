@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.Reolens", category: "AppErrorRecorder")
 
@@ -221,5 +222,20 @@ public extension AppErrorRecorder {
         Task.detached(priority: .utility) {
             await AppErrorRecorder.shared.record(error, context: context)
         }
+    }
+
+    /// For a saved file that is there but can't be read.
+    internal nonisolated func recordUnreadable(_ file: URL, _ error: any Error, context: String) {
+        let failure: AppError.Persistence = switch error {
+        case is CocoaError:
+            .read(path: file.lastPathComponent)
+        case is DecodingError, is VersionedCodableError:
+            // Capped: a decoding error can name very long key paths.
+            .decode(reason: "\(file.lastPathComponent): \(String(describing: error).prefix(120))")
+        default:
+            // Any other description can hold the file's full path.
+            .decode(reason: "\(file.lastPathComponent): \(ConnectErrorDetail.codes(for: error))")
+        }
+        Task { await record(.persistence(failure), context: context) }
     }
 }

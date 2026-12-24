@@ -6,6 +6,8 @@ private let log = Logger(subsystem: "com.reolens.baichuan", category: "client")
 public enum BaichuanError: Error, CustomStringConvertible, LocalizedError, Sendable {
     case connectionFailed(String)
     case loginFailed(reason: String)
+    /// The camera refused the user name or the password (code 401).
+    case loginRefused
     case unexpectedReply(msgID: UInt32, code: UInt16)
     case timedOut(stage: String)
     case notLoggedIn
@@ -16,6 +18,7 @@ public enum BaichuanError: Error, CustomStringConvertible, LocalizedError, Senda
         switch self {
         case .connectionFailed(let m): "Baichuan connection failed: \(m)"
         case .loginFailed(let r): "Baichuan login failed: \(r)"
+        case .loginRefused: "Baichuan login refused"
         case .unexpectedReply(let id, let code): "Unexpected reply msg_id=\(id) code=\(code)"
         case .timedOut(let s): "Baichuan operation timed out at stage: \(s)"
         case .notLoggedIn: "Not logged in"
@@ -46,8 +49,7 @@ public struct BaichuanCredentials: Sendable {
 ///
 /// As of Phase 3c, `BaichuanClient` is a thin wrapper that
 /// delegates the wire-level work to an `any BcMessageTransport`.
-/// The transport — `LANTransport` for the TCP/9000 path,
-/// `RemoteTransport` for the future BcUdp-over-hole-punch path —
+/// The transport — `LANTransport` for the TCP/9000 path —
 /// owns the socket, the receive loop, the reply-slot map, the
 /// rolling message-num counter, and the negotiated cipher.
 ///
@@ -63,10 +65,9 @@ public struct BaichuanCredentials: Sendable {
 ///   MD5'd nonce hashes; kept here so consumers that already
 ///   read `client.credentials` continue to work.
 ///
-/// Pre-3c instances created via `init(credentials:)` get a
-/// `LANTransport` for free, preserving every call site in the
-/// codebase. The `lan(credentials:)` factory is the new
-/// preferred entry point; `remote(...)` lands with Phase 3d.
+/// `init(credentials:)` and `lan(credentials:)` do the same
+/// thing. Both use `LANTransport`, the only transport the app
+/// has.
 public actor BaichuanClient {
 
     public let credentials: BaichuanCredentials
@@ -80,9 +81,9 @@ public actor BaichuanClient {
     }
 
     /// Designated init taking an explicit transport. Use the
-    /// `lan(...)` / `remote(...)` factories rather than calling
-    /// this directly unless you have a custom transport (tests
-    /// inject scripted transports through this surface).
+    /// `lan(...)` factory rather than calling this directly
+    /// unless you have a custom transport (tests inject
+    /// scripted transports through this surface).
     public init(credentials: BaichuanCredentials, transport: any BcMessageTransport) {
         self.credentials = credentials
         self.transport = transport

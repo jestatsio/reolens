@@ -82,6 +82,10 @@ struct SingleChannelView: View {
         .onChange(of: channel.channel) { _, _ in
             consumeRecordingScrollIfAny()
         }
+        // Back in Recordings later, the alert must not play again.
+        .onChange(of: selectedTab) { _, tab in
+            if tab != 1 { pendingRecordingScroll = nil }
+        }
         .navigationTitle(channel.name ?? "Channel \(channel.channel + 1)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -111,6 +115,7 @@ struct SingleChannelView: View {
         }
         .fullScreenCover(isPresented: $showingFullscreen) {
             FullscreenLiveView(session: session, channel: channel)
+                .cameraListSaveAlert(for: store)
         }
         // Continuity / Handoff so the user can pick this camera up
         // on the Mac (or another iPhone/iPad). Only the UUID and
@@ -127,13 +132,12 @@ struct SingleChannelView: View {
     /// channel, flip to the Recordings tab and propagate the
     /// timestamp into the inner `RecordingsView`.
     private func consumeRecordingScrollIfAny() {
-        if let at = store.consumePendingRecordingScroll(
+        // Nil too, so an alert that was already handled doesn't stay around.
+        pendingRecordingScroll = store.consumePendingRecordingScroll(
             deviceID: session.entry.id,
             channel: channel.channel
-        ) {
-            pendingRecordingScroll = at
-            selectedTab = 1
-        }
+        )
+        if pendingRecordingScroll != nil { selectedTab = 1 }
     }
 
 
@@ -285,12 +289,12 @@ private struct LiveTab: View {
                 zoomableTile
 
                 if controlsVisible {
-                    PTZControlView(session: session, channelID: channel.channel)
+                    PTZControls(session: session, channel: channel.channel)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
 
-                    TalkbackButtonView(
+                    TalkButton(
                         session: session,
-                        channelID: UInt8(channel.channel)
+                        channel: channel.channel
                     )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -303,7 +307,7 @@ private struct LiveTab: View {
 
     @ViewBuilder
     private var zoomableTile: some View {
-        LiveTileView(
+        LiveTile(
             session: session,
             channel: channel,
             stream: .main,
@@ -396,7 +400,7 @@ private struct FullscreenLiveView: View {
             Color.black
                 .ignoresSafeArea()
 
-            // Pass `onTap: toggleChrome` so the LiveTileView's internal
+            // Pass `onTap: toggleChrome` so the LiveTile's internal
             // .onTapGesture (which always recognizes single taps and
             // would otherwise SWALLOW them before any outer gesture
             // sees them) routes the tap to the chrome show/hide
@@ -408,7 +412,7 @@ private struct FullscreenLiveView: View {
             // it disambiguated badly with the single-tap and added a
             // ~250ms delay before the chrome would appear. Pinching
             // back to 1× already recenters via the magnify gesture.
-            LiveTileView(
+            LiveTile(
                 session: session,
                 channel: channel,
                 stream: .main,

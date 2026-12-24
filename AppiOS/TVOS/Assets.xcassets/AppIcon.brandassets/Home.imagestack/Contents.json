@@ -1,0 +1,14 @@
+{
+  "layers": [
+    {
+      "filename": "Lens.imagestacklayer"
+    },
+    {
+      "filename": "Back.imagestacklayer"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

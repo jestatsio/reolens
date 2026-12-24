@@ -333,3 +333,69 @@ struct MotionEventDecodeTests {
         #expect(decoded.cameraName == nil)
     }
 }
+
+/// CloudKit refuses a whole record when its picture file is gone, so a
+/// missing picture must never reach the record.
+@Suite("Relayed motion event — picture file")
+struct MotionEventPictureTests {
+
+    /// Every way a motion event becomes a record.
+    enum Builder: CaseIterable {
+        case plain, deduped, burst
+
+        func record(for event: MotionEvent) -> CKRecord {
+            switch self {
+            case .plain: event.toRecord()
+            case .deduped: CloudKitMotionEventPublisher.makeDedupedRecord(for: event)
+            case .burst: CloudKitMotionEventPublisher.makeBurstRecord(for: event, suppressed: 3)
+            }
+        }
+    }
+
+    private func event(picture: URL) -> MotionEvent {
+        MotionEvent(cameraID: UUID(), channel: 0, detection: "motion", timestamp: Date(), snapshotFileURL: picture)
+    }
+
+    @Test("A missing picture file gives a record without a picture", arguments: Builder.allCases)
+    func missingPictureIsLeftOut(builder: Builder) {
+        let gone = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        let record = builder.record(for: event(picture: gone))
+        #expect(record[MotionEvent.RecordKey.snapshot] == nil)
+        #expect(record[MotionEvent.RecordKey.cameraID] != nil)
+    }
+
+    @Test("An existing picture file is attached", arguments: Builder.allCases)
+    func existingPictureIsAttached(builder: Builder) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        try Data("picture".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let asset = builder.record(for: event(picture: file))[MotionEvent.RecordKey.snapshot] as? CKAsset
+        #expect(asset?.fileURL == file)
+    }
+
+    @Test("The relay's picture survives the local alert and is removed afterwards")
+    @MainActor
+    func relayHasItsOwnPicture() async throws {
+        let picture = Data("picture".utf8)
+        let alertFile = try EventNotifier.writeSnapshotFile(picture)
+        var relayFile: URL?
+        await EventNotifier.withSnapshotFile(picture) { file in
+            relayFile = file
+            // Posting the local alert moves its file into the system's store.
+            try? FileManager.default.removeItem(at: alertFile)
+            #expect(file.flatMap { try? Data(contentsOf: $0) } == picture)
+        }
+        let used = try #require(relayFile)
+        #expect(!FileManager.default.fileExists(atPath: used.path))
+    }
+
+    @Test("Without a picture the relay still goes out")
+    @MainActor
+    func noPictureStillRelays() async {
+        var relayed = false
+        await EventNotifier.withSnapshotFile(nil) { file in
+            relayed = file == nil
+        }
+        #expect(relayed)
+    }
+}

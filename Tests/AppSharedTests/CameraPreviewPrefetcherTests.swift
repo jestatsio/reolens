@@ -14,6 +14,15 @@ import Foundation
 @Suite("CameraPreviewPrefetcher — low-power gate")
 struct CameraPreviewPrefetcherTests {
 
+    private let throwaway = ThrowawayDefaults("prefetch")
+
+    /// Never the real camera list or preferences.
+    private func makeStore() -> CameraStore {
+        CameraStore(
+            listPersistence: CameraListPersistence(backend: CameraListPersistenceTests.InMemoryBackend()),
+            preferences: AppPreferences(defaults: throwaway.defaults))
+    }
+
     @Test("sweepNow no-ops when no store is attached")
     func sweepWithoutStore() async {
         let prefetcher = CameraPreviewPrefetcher()
@@ -26,7 +35,7 @@ struct CameraPreviewPrefetcherTests {
     @Test("Low-power probe returning true short-circuits the sweep and increments skip counter")
     func sweepSkippedInLowPowerMode() async {
         let prefetcher = CameraPreviewPrefetcher()
-        let store = CameraStore()
+        let store = makeStore()
         prefetcher.isLowPowerModeProbe = { true }
         prefetcher.start(store: store)
         await prefetcher.sweepNow()
@@ -39,7 +48,7 @@ struct CameraPreviewPrefetcherTests {
     @Test("Low-power probe returning false lets sweepNow proceed past the gate")
     func sweepProceedsOutOfLowPowerMode() async {
         let prefetcher = CameraPreviewPrefetcher()
-        let store = CameraStore()
+        let store = makeStore()
         prefetcher.isLowPowerModeProbe = { false }
         prefetcher.start(store: store)
         // With no cameras configured the sweep finds zero work and
@@ -54,7 +63,7 @@ struct CameraPreviewPrefetcherTests {
     @Test("stop() leaves the skip counter intact for diagnostic readback")
     func stopPreservesSkipCounter() async {
         let prefetcher = CameraPreviewPrefetcher()
-        let store = CameraStore()
+        let store = makeStore()
         prefetcher.isLowPowerModeProbe = { true }
         prefetcher.start(store: store)
         await prefetcher.sweepNow()

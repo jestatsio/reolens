@@ -18,13 +18,15 @@ import AppShared
 /// enrich the banner — the activity update happens here, in
 /// `AppDelegate.postLocalNotification(for:)`, after the user's
 /// notification gates pass (mirroring the local Baichuan-driven path).
-@available(iOS 26.0, *)
 @MainActor
 public enum LiveActivityRelayUpdater {
 
     /// Start or merge the hub's Live Activity from a relayed event.
-    /// No-op for diagnostic "test" events.
-    public static func apply(_ event: MotionEvent) async {
+    /// No-op for diagnostic "test" events. `picture` is the trigger frame
+    /// (`RelayedAlert.picture(at:)`): the widget has no network, so the
+    /// controller persists it into the App Group — see
+    /// MotionEventActivityController.
+    public static func apply(_ event: MotionEvent, picture: Data?) async {
         guard event.detection != "test" else { return }
 
         // A relayed burst summary carries "<tag>.burst"; strip it back to
@@ -32,18 +34,12 @@ public enum LiveActivityRelayUpdater {
         let base = event.detection.replacingOccurrences(of: ".burst", with: "")
         let tags: [String] = (base == "motion" || base.isEmpty) ? [] : [base]
 
-        // The relayed snapshot is a CloudKit-staged file URL; read its
-        // bytes so the activity can show the trigger frame. (The widget
-        // has no network, so the controller persists this into the App
-        // Group — see MotionEventActivityController.)
-        let jpeg = event.snapshotFileURL.flatMap { try? Data(contentsOf: $0) }
-
         await MotionEventActivityController.shared.start(
             cameraID: event.cameraID,
             channel: event.channel,
             cameraName: event.cameraName ?? "Camera \(event.channel + 1)",
             aiTags: tags,
-            triggerFrameJPEG: jpeg
+            triggerFrameJPEG: picture
         )
     }
 }

@@ -106,7 +106,7 @@ extension BaichuanClient {
 
         guard let fileHandle = BcXmlBody.firstTagContent(in: openBody, tag: "fileHandle"), !fileHandle.isEmpty else {
             log.error("findAlarmVideos: no <fileHandle> in open reply — hub may not support this command or rejected the channel id")
-            return []
+            throw BaichuanError.malformed("no fileHandle in findAlarmVideo reply")
         }
         log.debug("findAlarmVideos fileHandle=\(fileHandle, privacy: .private)")
 
@@ -162,7 +162,7 @@ extension BaichuanClient {
         do {
             _ = try await send(cmdID: 274, channelID: channel, body: closeXML, stage: "findAlarmVideo close", timeout: 4)
         } catch {
-            log.debug("findAlarmVideo close failed: \(String(describing: error), privacy: .public)")
+            log.debug("findAlarmVideo close failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
 
         log.info("findAlarmVideos channel=\(channel) returned \(results.count) entries")
