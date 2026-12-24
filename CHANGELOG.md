@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.4] — 2026-12-24
+
+The last 0.10 release. It stops password sharing and search from losing
+things, and tells people on version 26 that the next Reolens needs 27.
+
+### Added
+
+- **A one-time notice on iOS, iPadOS and macOS 26.** Reolens 0.11 needs
+  version 27. The notice says how to update, or that this device can't.
+
 ### Changed
 
 - **Recording search follows the words you type.** It no longer uses
@@ -2425,6 +2435,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/jestatsio/reolens/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/jestatsio/reolens/compare/v0.10.0...v0.10.1
