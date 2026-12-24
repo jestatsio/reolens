@@ -31,10 +31,11 @@ public enum DescriptionRule {
     public static func sentence(_ reading: PictureReading, for detection: DetectionType) -> String? {
         guard let allowed = allowed(for: detection), allowed.subjects.contains(reading.subject) else { return nil }
         let action = reading.action.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
-        guard action.wholeMatch(of: /[A-Za-z][A-Za-z ,'-]{2,79}/) != nil else { return nil }
+        // No capitals inside: they are names and brands, and worth losing "wearing a T-shirt" for.
+        guard action.wholeMatch(of: /[A-Za-z][a-z ,'-]{2,79}/) != nil, !action.contains("n't") else { return nil }
         // Splits at hyphens and apostrophes too, so "woman's" is found.
         let words = action.lowercased().split { !$0.isLetter }.map(String.init)
-        guard words.count <= 12, blockedWords.isDisjoint(with: words) else { return nil }
+        guard words.count <= 12, !words.contains(where: isBlocked) else { return nil }
         return "\(reading.subject.rawValue.capitalized) \(action.prefix(1).lowercased())\(action.dropFirst())"
     }
 
@@ -47,21 +48,24 @@ public enum DescriptionRule {
         }
     }
 
-    /// Whole words. Blocking a good sentence is fine, showing a wrong one isn't.
+    /// On the list or ending in "man" or "men", also with an "s" after it.
+    /// Blocking a good sentence is fine, showing a wrong one isn't.
+    private static func isBlocked(_ word: String) -> Bool {
+        [word, word.hasSuffix("s") ? String(word.dropLast()) : word].contains {
+            blockedWords.contains($0) || $0.hasSuffix("man") || $0.hasSuffix("men")
+        }
+    }
+
     private static let blockedWords = Set("""
-        man men woman women boy boys girl girls child children kid kids baby babies toddler infant teen teens teenager teenagers adult adults
-        elderly old older young younger senior male female lady ladies gentleman guy guys mother father mom dad son daughter husband wife he she
-        his her hers him himself herself black white brown asian hispanic latino latina african arab indian european caucasian thief thieves
-        burglar robber intruder suspicious suspect criminal stealing gun weapon knife package packages parcel parcels deliver delivers delivered
-        delivering delivery deliveries courier postman nothing nobody none no not empty notable unknown unclear
-        males females gentlemen dude dudes lad lass sir madam infants toddlers newborn preteen tween aged seniors youth youths youngster
-        youngsters schoolboy schoolgirl schoolchildren grandma grandpa grandmother grandfather grandparent grandparents granny parent parents
-        brother sister sons daughters wives husbands girlfriend boyfriend mothers fathers moms dads
-        skinned skin blacks whites asians hispanics arabs indians africans europeans american americans mexican chinese japanese korean
+        boy girl child children kid baby babies toddler infant newborn preteen tween teen teenager adult elderly old older young younger aged senior
+        youth youngster schoolboy schoolgirl schoolchildren male female lady ladies guy dude lad lass sir madam he she his her him himself herself
+        mother father mom dad parent son daughter husband wife wives brother sister girlfriend boyfriend uncle aunt cousin nephew niece
+        grandma grandpa grandmother grandfather grandparent granny grandson granddaughter
+        black white brown skin skinned asian hispanic latino latina african arab indian european caucasian american mexican chinese japanese korean
         ethnic ethnicity race
-        thug gang prowler intruders burglars robbers robbery robbing burglary steals stole stolen suspects criminals trespasser trespassing
-        vandal breaking police cop officer
-        guns knives weapons rifle pistol firearm armed
-        mailman mailwoman mail carrier couriers postwoman box boxes parceled
+        thief thieves burglar burglary robber robbery robbing rob intruder prowler trespasser trespassing vandal thug gang suspicious suspect criminal
+        steal stealing stole stolen breaking police cop officer gun weapon knife knives rifle pistol firearm armed
+        package packaging parcel parceled box boxes carton envelope deliver delivered delivering delivery deliveries shipping mail courier carrier
+        nothing nobody none no not cannot never without empty absent invisible missing notable unknown unclear
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 }

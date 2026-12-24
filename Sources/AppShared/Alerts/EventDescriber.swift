@@ -46,7 +46,8 @@ public actor EventDescriber {
 
         // Its own task, so a call that ignores cancellation is left behind
         // instead of holding up the next picture.
-        let call = Task { [reader] () -> PictureReading? in
+        let call = Task { [reader, isOn] () -> PictureReading? in
+            guard isOn(), !Task.isCancelled else { return nil }
             do {
                 return try await reader.read(picture, tag: tag)
             } catch {
@@ -93,10 +94,12 @@ enum Deadline {
     /// The task's value, or nil at the limit or when the caller is canceled.
     /// The task keeps running. A task group would wait for it.
     static func value<Value: Sendable>(of task: Task<Value?, Never>, within limit: Duration) async -> Value? {
+        let end = ContinuousClock.now + limit
         let (values, first) = AsyncStream<Value?>.makeStream(bufferingPolicy: .bufferingOldest(1))
         Task { first.yield(await task.value) }
         let timer = Task {
-            try? await Task.sleep(for: limit)
+            // Without a tolerance of zero the system woke it up to 0.3 seconds late.
+            try? await Task.sleep(until: end, tolerance: .zero, clock: .continuous)
             first.yield(nil)
         }
         defer { timer.cancel() }

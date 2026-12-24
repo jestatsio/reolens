@@ -51,6 +51,17 @@ struct DescriptionRuleTests {
         #expect(sentence(.person, action, .person) == nil)
     }
 
+    @Test("blocked words in another spelling, and names, drop the sentence", arguments: [
+        "isn't visible", "can't be seen", "cannot be seen", "standing without moving",
+        "talking to a policeman", "standing with a deliveryman", "standing with firemen",
+        "with two sisters", "carrying rifles", "holding a womans bag", "holding a policemans hat",
+        "talking to John Smith", "wearing an Amazon vest", "wearing a German shirt",
+        "walking with a niece", "opening an envelope", "trying to rob a store",
+    ])
+    func otherSpellings(action: String) {
+        #expect(sentence(.person, action, .person) == nil)
+    }
+
     /// Every sentence judged right in docs/0.11.0-ai-measurement.md whose
     /// subject matches the detection.
     @Test("the sentences that were measured as right may be shown", arguments: [
