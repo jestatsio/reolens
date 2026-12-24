@@ -38,7 +38,7 @@ struct FakeAPI: CameraAPI {
     var clipFile: URL?
     func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage {
         if let error = recordingError["\(id)/\(channel)"] { throw error }
-        let all = clips["\(id)/\(channel)"] ?? []
+        let all = (clips["\(id)/\(channel)"] ?? []).filter { query.matches(description: $0.description, triggers: $0.triggers) }
         let page = Array(all.prefix(query.limit ?? 200))
         return RecordingPage(items: page, nextCursor: page.count < all.count ? "next" : nil)
     }

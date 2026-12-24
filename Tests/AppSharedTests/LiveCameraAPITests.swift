@@ -247,6 +247,89 @@ struct LiveCameraAPIHelperTests {
     }
 }
 
+@Suite("Descriptions in the API")
+struct DescribedRecordingsTests {
+    let camera = UUID()
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func found(_ text: String?) -> [String] {
+        let clips = [
+            RecordingResource(id: "door", start: start, end: start.addingTimeInterval(30), triggers: [.person]),
+            RecordingResource(id: "street", start: start.addingTimeInterval(60), end: start.addingTimeInterval(90), triggers: [.vehicle]),
+        ]
+        let saved = [EventDescription(cameraID: camera, channel: 0, cameraName: "Porch", detection: .person, time: start.addingTimeInterval(5), text: "Person standing by a door")]
+        return LiveCameraAPI.described(
+            clips, from: saved, cameraID: camera, channel: 0, query: RecordingQuery(from: start, to: start.addingTimeInterval(90), text: text)
+        ).map { "\($0.id): \($0.description ?? "-")" }
+    }
+
+    @Test("a clip carries the description of the alert inside it, and text finds it or its trigger")
+    func text() {
+        #expect(found(nil) == ["door: Person standing by a door", "street: -"])
+        #expect(found("standing door") == ["door: Person standing by a door"])
+        #expect(found("Vehicle") == ["street: -"])
+        #expect(found("standing vehicle") == [])
+    }
+
+    /// Clip 0 is the oldest. Even ones have a description, every third one shows a vehicle too.
+    func pages(limit: Int, types: [DetectionKind]? = nil, text: String? = nil, from saved: [EventDescription]? = nil) -> [[String]] {
+        let clips = (0..<9).map { index in
+            RecordingResource(
+                id: "\(index)", start: start.addingTimeInterval(Double(index) * 60), end: start.addingTimeInterval(Double(index) * 60 + 30),
+                triggers: index % 3 == 0 ? [.person, .vehicle] : [.person]
+            )
+        }
+        let described = clips.enumerated().filter { $0.offset % 2 == 0 }.map {
+            EventDescription(cameraID: camera, channel: 0, cameraName: "Porch", detection: .person, time: $0.element.start, text: "Person standing by a door")
+        }
+        var query = RecordingQuery(from: start, to: start.addingTimeInterval(600), types: types, limit: limit, text: text)
+        var pages: [[String]] = []
+        repeat {
+            let page = LiveCameraAPI.page(of: clips, from: saved ?? described, cameraID: camera, channel: 0, query: query)
+            pages.append(page.items.map(\.id))
+            query.cursor = page.nextCursor
+        } while query.cursor != nil && pages.count < 10
+        return pages
+    }
+
+    @Test("pages and cursors count only the clips that match, newest first")
+    func paging() {
+        #expect(pages(limit: 4) == [["8", "7", "6", "5"], ["4", "3", "2", "1"], ["0"]])
+        #expect(pages(limit: 2, text: "door") == [["8", "6"], ["4", "2"], ["0"]])
+        #expect(pages(limit: 5, text: "door") == [["8", "6", "4", "2", "0"]])
+        #expect(pages(limit: 1, types: [.vehicle], text: "door") == [["6"], ["0"]])
+        #expect(pages(limit: 2, text: "truck") == [[]])
+    }
+
+    @Test("a search by type or text must know what triggered each clip", arguments: [
+        (nil, nil, false), ([], "", false), ([.person], nil, true), (nil, "door", true),
+    ] as [([DetectionKind]?, String?, Bool)])
+    func needsTriggers(types: [DetectionKind]?, text: String?, expected: Bool) {
+        #expect(LiveCameraAPI.needsTriggers(RecordingQuery(from: start, to: start, types: types, text: text)) == expected)
+    }
+
+    @Test("a damaged file of descriptions costs the sentences, not the answer")
+    func damagedFile() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "descriptions-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("not JSON".utf8).write(to: file)
+        let saved = await EventDescriptions(file: file, isOn: { true }).all()
+        #expect(pages(limit: 9, from: saved) == [["8", "7", "6", "5", "4", "3", "2", "1", "0"]])
+        #expect(pages(limit: 9, text: "vehicle", from: saved) == [["6", "3", "0"]])
+    }
+
+    @Test("a description follows its alert as an event of its own")
+    func followUp() {
+        let event = LiveCameraAPI.eventResource(.init(
+            cameraID: camera, channel: 2, kind: .described(tag: "people", text: "Person standing by a door"), timestamp: start
+        ))
+        #expect(event.kind == .described)
+        #expect(event.detection == .person)
+        #expect(event.timestamp == start)
+        #expect(event.description == "Person standing by a door")
+    }
+}
+
 @Suite("MotionEventStream")
 struct MotionEventStreamTests {
 

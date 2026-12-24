@@ -286,7 +286,7 @@ public struct APIGateway: Sendable {
             .split(separator: ",")
             .compactMap { DetectionKind(rawValue: String($0)) }
         let limit = query["limit"].flatMap(Int.init)
-        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit)
+        return RecordingQuery(from: from, to: to, types: types?.isEmpty == true ? nil : types, cursor: query["cursor"], limit: limit, text: query["text"])
     }
 
     static func eventFilter(from query: [String: String]) -> EventFilter {

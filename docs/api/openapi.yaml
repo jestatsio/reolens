@@ -222,6 +222,13 @@ paths:
         schema: { type: string }
       - { name: cursor, in: query, schema: { type: string } }
       - { name: limit, in: query, schema: { type: integer } }
+      - name: text
+        in: query
+        description: >
+          Words to find, ignoring case. A clip matches when each word is in its
+          description or is the name of one of its triggers. Apps older than
+          0.11 ignore this and return every clip.
+        schema: { type: string }
     get:
       tags: [recordings]
       summary: Search recordings
@@ -308,7 +315,9 @@ paths:
         - { name: detections, in: query, schema: { type: string }, description: Comma-separated categories. }
       responses:
         "200":
-          description: An SSE stream; each `data:` line is an EventResource JSON.
+          description: >
+            An SSE stream; each `data:` line is an EventResource JSON. Skip
+            events of a `kind` you don't know: later versions can add some.
           content:
             text/event-stream:
               schema: { $ref: "#/components/schemas/EventResource" }
@@ -482,6 +491,11 @@ components:
         sizeBytes: { type: integer }
         width: { type: integer }
         height: { type: integer }
+        description:
+          type: string
+          description: >
+            What the camera's picture showed, when AI Descriptions is on and
+            saved one for this clip. Written by AI, so it can be wrong.
 
     ChannelSettings:
       type: object
@@ -508,9 +522,19 @@ components:
         id: { type: string }
         cameraID: { type: string }
         channel: { type: integer }
-        kind: { type: string, enum: [motionStart, motionStop, ai] }
+        kind:
+          type: string
+          enum: [motionStart, motionStop, ai, described]
+          description: >
+            `described` carries the description of an earlier `ai` event and
+            has the same cameraID, channel, detection and timestamp.
         detection: { $ref: "#/components/schemas/DetectionKind" }
         timestamp: { type: string, format: date-time }
+        description:
+          type: string
+          description: >
+            What the camera's picture showed. Only on `described`. Written by
+            AI, so it can be wrong.
 
     SystemHealth:
       type: object

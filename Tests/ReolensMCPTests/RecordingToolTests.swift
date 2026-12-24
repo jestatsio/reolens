@@ -47,6 +47,26 @@ struct RecordingToolTests {
         #expect(result["notSearched"]?.arrayValue?.isEmpty == true)
     }
 
+    @Test("search by text finds a description and returns it")
+    func searchText() async throws {
+        var api = Self.api
+        api.clips["HUB-1/4"]?[0].description = "Person standing by a door"
+        let window: JSONValue = ["from": "1970-01-01T00:00:00Z", "to": "1970-01-01T01:00:00Z", "text": "door"]
+        let (content, _) = try await call(api, "recordings_search", window)
+        let result = try #require(content.first?["text"]?.stringValue.flatMap { JSONValue.parse($0) })
+        #expect(names(result) == ["Porch p2"])
+        #expect(result["recordings"]?.arrayValue?.first?["recording"]?["description"]?.stringValue == "Person standing by a door")
+    }
+
+    @Test("both recording tools offer text, and the search says who wrote the descriptions")
+    func textInCatalog() throws {
+        for name in ["camera_recordings", "recordings_search"] {
+            let text = try #require(MCPTools.tool(named: name)?.inputSchema["properties"]?["text"])
+            #expect(text["description"]?.stringValue == "Words to find in the description or trigger names.")
+        }
+        #expect(MCPTools.tool(named: "recordings_search")?.description.contains("Descriptions are written by AI and can be wrong.") == true)
+    }
+
     @Test("search says when it left something out", arguments: [1, 3])
     func searchLimit(limit: Int) async throws {
         let (result, _) = try await search(Self.api, limit: limit)

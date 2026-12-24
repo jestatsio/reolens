@@ -1,7 +1,7 @@
 import Foundation
 
 /// Parameters for a recordings search. Maps to the
-/// `?from=&to=&types=&cursor=&limit=` query string on the recordings endpoint.
+/// `?from=&to=&types=&cursor=&limit=&text=` query string on the recordings endpoint.
 public struct RecordingQuery: Sendable, Codable, Hashable {
     /// Start of the time window (inclusive).
     public var from: Date
@@ -13,19 +13,32 @@ public struct RecordingQuery: Sendable, Codable, Hashable {
     public var cursor: String?
     /// Maximum items to return in this page. The adapter applies a sane cap.
     public var limit: Int?
+    /// Restrict to clips that match these words; nil = all.
+    public var text: String?
 
     public init(
         from: Date,
         to: Date,
         types: [DetectionKind]? = nil,
         cursor: String? = nil,
-        limit: Int? = nil
+        limit: Int? = nil,
+        text: String? = nil
     ) {
         self.from = from
         self.to = to
         self.types = types
         self.cursor = cursor
         self.limit = limit
+        self.text = text
+    }
+
+    /// Whether a clip passes `text`: every word is in its description or is the
+    /// name of one of its triggers, ignoring case. Always true without words.
+    public func matches(description: String?, triggers: [DetectionKind]) -> Bool {
+        (text ?? "").split(whereSeparator: \.isWhitespace).allSatisfy { word in
+            description?.range(of: word, options: .caseInsensitive) != nil
+                || triggers.contains { $0.rawValue.caseInsensitiveCompare(word) == .orderedSame }
+        }
     }
 }
 

@@ -104,9 +104,12 @@ public struct RemoteCameraAPI: CameraAPI {
         }
         if let cursor = query.cursor { params["cursor"] = cursor }
         if let limit = query.limit { params["limit"] = String(limit) }
+        if let text = query.text { params["text"] = text }
         let (items, meta): ([RecordingResource], APIMeta?) =
             try await getWithMeta(["cameras", id, "channels", String(channel), "recordings"], query: params)
-        return RecordingPage(items: items, nextCursor: meta?.nextCursor)
+        // An app older than 0.11 ignores `text` and returns every clip.
+        let matches = items.filter { query.matches(description: $0.description, triggers: $0.triggers) }
+        return RecordingPage(items: matches, nextCursor: meta?.nextCursor)
     }
 
     public func recordingDownload(_ id: CameraID, channel: Int, _ recording: RecordingID, to destination: URL) async throws {

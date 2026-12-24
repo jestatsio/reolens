@@ -63,9 +63,11 @@ public actor EventDescriptions {
         return (load(now: now) ?? []).filter { now.timeIntervalSince($0.time) <= Self.kept }
     }
 
-    public func add(_ new: [EventDescription], now: Date = Date()) {
+    /// False if the text was dropped, because descriptions are off or the file can't be read.
+    @discardableResult
+    public func add(_ new: [EventDescription], now: Date = Date()) -> Bool {
         // An unreadable file drops the new text rather than overwriting the old.
-        guard isOn(), !new.isEmpty, let old = load(now: now) else { return }
+        guard isOn(), !new.isEmpty, let old = load(now: now) else { return false }
         var byIdentity: [EventDescription.Identity: EventDescription] = [:]
         for item in old + new { byIdentity[item.identity] = item }
         let items = byIdentity.values
@@ -74,6 +76,7 @@ public actor EventDescriptions {
         cache = items
         save(items)
         NotificationCenter.default.post(name: Self.didChange, object: nil)
+        return true
     }
 
     public func deleteAll() {

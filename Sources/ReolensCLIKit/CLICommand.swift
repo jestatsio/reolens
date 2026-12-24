@@ -346,7 +346,8 @@ public extension CLIParse {
             return .success(RecordingQuery(
                 from: from, to: to, types: types,
                 cursor: flags["cursor"],
-                limit: flags["limit"].flatMap(Int.init)
+                limit: flags["limit"].flatMap(Int.init),
+                text: flags["text"]
             ))
         }
     }

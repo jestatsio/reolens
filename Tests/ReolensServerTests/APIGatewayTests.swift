@@ -133,6 +133,18 @@ struct GatewaySnapshotTokenTests {
         #expect(responseOf(await gateway.handle(request(method, path, query: query, token: "snap")))?.status == status)
     }
 
+    @Test("descriptions of clips only with recordings allowed, and never the event stream", arguments: [false, true])
+    func descriptions(allowed: Bool) async throws {
+        var api = FakeCameraAPI(cameraList: [Self.hub])
+        api.recordingItems = [RecordingResource(id: "clip.mp4", start: .distantPast, end: .distantPast, description: "Person standing by a door")]
+        let gateway = APIGateway(api: api, token: "secret", snapshotToken: "snap", snapshotTokenReadsRecordings: allowed)
+        let window = ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T01:00:00Z"]
+        let clips = try #require(responseOf(await gateway.handle(request("GET", "/v1/cameras/HUB-1/channels/0/recordings", query: window, token: "snap"))))
+        #expect(clips.status == (allowed ? 200 : 403))
+        #expect(String(decoding: clips.body, as: UTF8.self).contains("Person standing by a door") == allowed)
+        #expect(responseOf(await gateway.handle(request("GET", "/v1/events", token: "snap")))?.status == 403)
+    }
+
     @Test("never returns the device address, even when it is the display name", arguments: ["/v1/cameras", "/v1/cameras/HUB-1"])
     func hidesAddress(path: String) async throws {
         let limited = try #require(responseOf(await gateway.handle(request("GET", path, token: "snap"))))
@@ -260,6 +272,14 @@ struct GatewayRoutingTests {
         #expect(ok.status == 200)
         let decoded = try jsonDecoder.decode(APIResponse<[RecordingResource]>.self, from: ok.body)
         #expect(decoded.data?.first?.id == "REC-1")
+
+        for (text, count) in [("person", 1), ("truck", 0)] {
+            let page = try #require(responseOf(await gateway.handle(request(
+                "GET", "/v1/cameras/CAM-1/channels/0/recordings",
+                query: ["from": "2026-05-30T00:00:00Z", "to": "2026-05-30T23:59:59Z", "text": text]
+            ))))
+            #expect(try jsonDecoder.decode(APIResponse<[RecordingResource]>.self, from: page.body).data?.count == count)
+        }
     }
 
     @Test("settings GET and PATCH round-trip the patch")

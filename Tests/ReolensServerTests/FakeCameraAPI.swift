@@ -48,7 +48,7 @@ struct FakeCameraAPI: CameraAPI {
     }
 
     func recordings(_ id: CameraID, channel: Int, _ query: RecordingQuery) async throws -> RecordingPage {
-        RecordingPage(items: recordingItems, nextCursor: nil)
+        RecordingPage(items: recordingItems.filter { query.matches(description: $0.description, triggers: $0.triggers) }, nextCursor: nil)
     }
 
     var clipBytes = Data("clip".utf8)

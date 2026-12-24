@@ -311,7 +311,8 @@ extension MCPServer {
         return RecordingQuery(
             from: from, to: to, types: types,
             cursor: arguments["cursor"]?.stringValue,
-            limit: arguments["limit"]?.intValue
+            limit: arguments["limit"]?.intValue,
+            text: arguments["text"]?.stringValue
         )
     }
 
