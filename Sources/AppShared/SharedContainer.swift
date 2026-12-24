@@ -138,14 +138,14 @@ public enum SharedContainer {
     // MARK: - Snapshot list
 
     /// Saves a camera's latest picture for the widgets, in place of its last one.
-    /// False when the camera has been removed: a picture can take seconds to arrive.
+    /// False when the camera was removed here: a picture can take seconds to arrive.
     @discardableResult
     public static func saveSnapshot(
         _ jpegData: Data, cameraID: UUID, channel: Int, cameraName: String, in container: URL? = containerURL
     ) throws -> Bool {
         guard let container else { return false }
-        return try cameras.withLock { cameras in
-            guard !cameras[container, default: Cameras()].wereRemoved(cameraID) else { return false }
+        return try removed.withLock { removed in
+            guard !removed.contains(cameraID) else { return false }
             let list = container.appending(path: snapshotsName)
             var snapshots = try saved(LatestSnapshot.self, at: list)
             let old = snapshots.firstIndex { $0.cameraID == cameraID && $0.channel == channel }.map { snapshots.remove(at: $0) }
@@ -165,7 +165,7 @@ public enum SharedContainer {
         _ date: Date, cameraID: UUID, channel: Int, in container: URL? = containerURL
     ) throws {
         guard let list = container?.appending(path: snapshotsName) else { return }
-        try cameras.withLock { _ in
+        try removed.withLock { _ in
             var snapshots = try saved(LatestSnapshot.self, at: list)
             guard let i = snapshots.firstIndex(where: { $0.cameraID == cameraID && $0.channel == channel }) else { return }
             let old = snapshots[i]
@@ -196,45 +196,60 @@ public enum SharedContainer {
 
     // MARK: - Removed cameras
 
-    /// The cameras the app has named in `forgetCameras`, so a late picture or
-    /// alert of a removed one isn't saved. One it has never named is new.
-    private struct Cameras {
-        var seen: Set<UUID> = []
-        var kept: Set<UUID> = []
-        func wereRemoved(_ id: UUID) -> Bool { seen.contains(id) && !kept.contains(id) }
+    /// The cameras the person removed on this device and that aren't back in the list.
+    /// A picture or an alert of one can still be on its way. Only in memory, because
+    /// none arrives after a restart.
+    ///
+    /// Its lock is held from reading a list until it is written back, so two parts of
+    /// the app can't undo each other's change. Widgets only read, and every write
+    /// replaces the whole file, so they need no lock.
+    private static let removed = Mutex<Set<UUID>>([])
+
+    /// From now on nothing is saved for this camera. `forgetCameras` deletes the rest.
+    static func cameraWasRemoved(_ id: UUID) {
+        removed.withLock { _ = $0.insert(id) }
     }
 
-    /// By container. Its lock is held from reading a list until it is written back,
-    /// so two parts of the app can't undo each other's change. Widgets only read,
-    /// and every write replaces the whole file, so they need no lock.
-    private static let cameras = Mutex<[URL: Cameras]>([:])
+    /// These cameras are in the list, maybe again: another device can bring one back.
+    static func camerasAreListed(_ ids: [UUID]) {
+        removed.withLock { $0.subtract(ids) }
+    }
 
-    /// Deletes what the widgets have of all other cameras: pictures, entries and
-    /// motion events. True when something went.
-    ///
-    /// There is no undo. Call it only with a list that was really read, see
-    /// `CameraStore.knownCameraIDs`.
+    /// Deletes what the widgets have of cameras removed here, at once. Of others that
+    /// aren't `listed`, deletes only what is older than 7 days: a list can be old or
+    /// another one, so a missing camera may still be in use, but then it gets new
+    /// pictures. True when something went.
     @discardableResult
-    public static func forgetCameras(except kept: Set<UUID>, in container: URL? = containerURL) -> Bool {
+    static func forgetCameras(
+        except listed: Set<UUID>? = nil, now: Date = .now, in container: URL? = containerURL
+    ) -> Bool {
         guard let container else { return false }
-        return cameras.withLock { cameras in
-            cameras[container, default: Cameras()].seen.formUnion(kept)
-            cameras[container, default: Cameras()].kept = kept
-
-            var changed = false
-            func drop<Entry: Codable>(from name: String, _ cameraID: (Entry) -> UUID) {
-                let url = container.appending(path: name)
-                guard let entries = try? saved(Entry.self, at: url) else { return }
-                let rest = entries.filter { kept.contains(cameraID($0)) }
-                guard rest.count < entries.count, (try? write(rest, to: url)) != nil else { return }
-                changed = true
+        return removed.withLock { removed in
+            func isOver(_ id: UUID, _ date: Date) -> Bool {
+                if removed.contains(id) { return true }
+                guard let listed else { return false }
+                return !listed.contains(id) && now.timeIntervalSince(date) > 7 * 24 * 60 * 60
             }
-            drop(from: snapshotsName) { (entry: LatestSnapshot) in entry.cameraID }
-            drop(from: eventsName) { (entry: RecentMotionEvent) in entry.cameraID }
+            var changed = false
+            /// What stays, or nil when that can't be told or saved.
+            func clean<Entry: Codable>(_ name: String, _ goes: (Entry) -> Bool) -> [Entry]? {
+                let url = container.appending(path: name)
+                guard let entries = try? saved(Entry.self, at: url) else { return nil }
+                let rest = entries.filter { !goes($0) }
+                guard rest.count < entries.count else { return entries }
+                guard (try? write(rest, to: url)) != nil else { return nil }
+                changed = true
+                return rest
+            }
+            _ = clean(eventsName) { (event: RecentMotionEvent) in isOver(event.cameraID, event.timestamp) }
+            guard let snapshots = clean(snapshotsName, { (entry: LatestSnapshot) in isOver(entry.cameraID, entry.lastUpdated) })
+            else { return changed }
 
+            // A picture without an entry is never shown, so its age doesn't matter.
             let folder = container.appending(path: "snapshots")
             for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
-                guard let id = UUID(uuidString: String(name.prefix(36))), !kept.contains(id),
+                guard let id = UUID(uuidString: String(name.prefix(36))), isOver(id, .distantPast),
+                      !snapshots.contains(where: { $0.imageRelativePath == name }),
                       (try? FileManager.default.removeItem(at: folder.appending(path: name))) != nil else { continue }
                 changed = true
             }
@@ -251,8 +266,8 @@ public enum SharedContainer {
         _ event: RecentMotionEvent, cap: Int = 50, in container: URL? = containerURL
     ) throws {
         guard let container else { return }
-        try cameras.withLock { cameras in
-            guard !cameras[container, default: Cameras()].wereRemoved(event.cameraID) else { return }
+        try removed.withLock { removed in
+            guard !removed.contains(event.cameraID) else { return }
             let list = container.appending(path: eventsName)
             let events = try [event] + saved(RecentMotionEvent.self, at: list)
             try ensureContainerLayout(in: container)
@@ -399,10 +414,12 @@ extension [SharedContainer.LatestSnapshot] {
         }
     }
 
-    /// The cameras with these ids, in that order, without the ones that are gone.
-    /// Without any ids, the first ones by name.
+    /// The cameras with these ids, in that order, each once and without the ones that
+    /// are gone. Without any ids, the first ones by name.
     public func chosen(_ ids: [String], limit: Int = 6) -> Self {
-        let list = ids.isEmpty ? sortedByName : ids.compactMap { id in first { $0.widgetID == id } }
+        let list = ids.isEmpty ? sortedByName : ids.enumerated().compactMap { i, id in
+            ids.firstIndex(of: id) == i ? first { $0.widgetID == id } : nil
+        }
         return Array(list.prefix(limit))
     }
 

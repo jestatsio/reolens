@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 @testable import AppShared
 
 /// Stands in for the App Group, whose real folder no test may touch. Deleted with the instance.
-final class ThrowawayContainer {
+final class ThrowawayContainer: Sendable {
     let url = FileManager.default.temporaryDirectory.appending(path: "container-\(UUID().uuidString)")
     init() { try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: url) }
@@ -29,6 +29,7 @@ final class ThrowawayContainer {
         #expect(all.chosen([]).map(\.cameraName) == ["Attic", "Drive", "Garage", "porch", "Shed", "Yard"])
         #expect(all.chosen(["\(hub.uuidString)_ch4", "\(UUID().uuidString)_ch0", "\(hub.uuidString)_ch0"]).map(\.cameraName) == ["Drive", "Yard"])
         #expect(all.chosen(["\(UUID().uuidString)_ch0"]).isEmpty)
+        #expect(all.chosen([all[4], all[0], all[4]].map(\.widgetID)).map(\.cameraName) == ["Drive", "Yard"])
         #expect(all.chosen(all.map(\.widgetID)).map(\.cameraName) == ["Yard", "porch", "Garage", "Attic", "Drive", "Shed"])
     }
 
@@ -69,13 +70,18 @@ final class ThrowawayContainer {
     func save(_ name: String, _ channel: Int, of id: UUID) throws -> Bool {
         try SharedContainer.saveSnapshot(Data(name.utf8), cameraID: id, channel: channel, cameraName: name, in: folder)
     }
-    func motion(_ name: String, of id: UUID) throws {
+    func motion(_ name: String, of id: UUID, at date: Date = .now) throws {
         try SharedContainer.appendMotionEvent(.init(
-            id: UUID(), cameraID: id, channel: 0, cameraName: name, timestamp: .now, aiTags: [], triggerFrameRelativePath: nil), in: folder)
+            id: UUID(), cameraID: id, channel: 0, cameraName: name, timestamp: date, aiTags: [], triggerFrameRelativePath: nil), in: folder)
     }
     var names: [String] { SharedContainer.readLatestSnapshots(in: folder).map(\.cameraName) }
     var events: [String] { SharedContainer.readRecentMotionEvents(in: folder).map(\.cameraName) }
     var pictures: [String] { get throws { try files.contentsOfDirectory(atPath: folder.appending(path: "snapshots").path).sorted() } }
+    /// What the app does once a day with the cameras in its list.
+    @discardableResult
+    func forget(except listed: UUID..., inDays days: Double) -> Bool {
+        SharedContainer.forgetCameras(except: Set(listed), now: .now + days * 24 * 60 * 60, in: folder)
+    }
 
     @Test("a new picture replaces the camera's last one, and motion only changes its time") func saves() throws {
         #expect(try save("Porch", 0, of: hub) && save("Yard", 0, of: other) && save("Front", 0, of: hub))
@@ -93,60 +99,86 @@ final class ThrowawayContainer {
         #expect(SharedContainer.readLatestSnapshots(in: folder).last?.lastMotionAt == moment)
     }
 
-    @Test("a removed camera leaves the list and its pictures, and nothing else goes") func forgets() throws {
+    @Test("a camera removed here goes at once with its pictures and alerts, and nothing else does") func removed() throws {
         try save("Porch", 0, of: hub)
         try save("Yard", 0, of: other)
         try save("Garage", 1, of: hub)
         try motion("Porch", of: hub)
         try motion("Yard", of: other)
         try Data().write(to: folder.appending(path: "snapshots/notes.txt"))
+        #expect(!SharedContainer.forgetCameras(in: folder))
 
-        #expect(SharedContainer.forgetCameras(except: [other], in: folder))
+        SharedContainer.cameraWasRemoved(hub)
+        #expect(SharedContainer.forgetCameras(in: folder))
         #expect(names == ["Yard"])
         #expect(events == ["Yard"])
         #expect(try pictures == ["\(other.uuidString)_ch0.jpg", "notes.txt"].sorted())
-        #expect(!SharedContainer.forgetCameras(except: [other], in: folder))
+        #expect(!SharedContainer.forgetCameras(in: folder))
+    }
+
+    @Test("a camera removed elsewhere goes after 7 days, not after 6, and one in the list stays") func removedElsewhere() throws {
+        try save("Porch", 0, of: hub)
+        try save("Yard", 0, of: other)
+        try motion("Porch", of: hub)
+        try motion("Yard", of: other)
+        #expect(!forget(except: other, inDays: 6.9))
+        #expect(names == ["Porch", "Yard"])
+        #expect(events == ["Yard", "Porch"])
+
+        #expect(forget(except: other, inDays: 7.1))
+        #expect(names == ["Yard"])
+        #expect(events == ["Yard"])
+        #expect(try pictures == ["\(other.uuidString)_ch0.jpg"])
+        #expect(!forget(except: other, inDays: 365))
+    }
+
+    @Test("a picture goes by its own age, and so does each alert") func ages() throws {
+        try save("Porch", 0, of: hub)
+        try motion("Old", of: hub, at: .now - 8 * 24 * 60 * 60)
+        try motion("New", of: hub)
+        #expect(forget(inDays: 0))
+        #expect(names == ["Porch"])
+        #expect(events == ["New"])
+        #expect(try pictures == ["\(hub.uuidString)_ch0.jpg"])
     }
 
     @Test("a picture without an entry goes, too, and an empty container is no problem") func leftovers() throws {
-        #expect(!SharedContainer.forgetCameras(except: [other], in: folder))
+        #expect(!forget(except: other, inDays: 0))
         #expect(!SharedContainer.forgetCameras(except: [], in: nil))
         try save("Yard", 0, of: other)
-        try Data().write(to: folder.appending(path: "snapshots/\(hub.uuidString)_ch3.jpg"))
-        #expect(SharedContainer.forgetCameras(except: [other], in: folder))
-        #expect(try pictures == ["\(other.uuidString)_ch0.jpg"])
+        for id in [hub, other] { try Data().write(to: folder.appending(path: "snapshots/\(id.uuidString)_ch3.jpg")) }
+        #expect(forget(except: other, inDays: 0))
+        #expect(try pictures == ["\(other.uuidString)_ch0.jpg", "\(other.uuidString)_ch3.jpg"])
     }
 
     @Test("a picture or an alert that arrives after its camera was removed doesn't bring it back") func late() throws {
-        // The first look at the list comes before any picture.
-        SharedContainer.forgetCameras(except: [hub, other], in: folder)
-        try save("Yard", 0, of: other)
-        SharedContainer.forgetCameras(except: [other], in: folder)
+        SharedContainer.cameraWasRemoved(hub)
         #expect(try !save("Porch", 0, of: hub))
         try motion("Porch", of: hub)
-        #expect(names == ["Yard"])
-        #expect(events.isEmpty)
-        #expect(try pictures == ["\(other.uuidString)_ch0.jpg"])
+        #expect(names.isEmpty && events.isEmpty)
+        #expect(!files.fileExists(atPath: folder.appending(path: "snapshots").path))
 
-        // One that nobody has told us about yet is new, not removed.
-        #expect(try save("Attic", 0, of: UUID()))
-        // And one can come back: its removal couldn't be saved, or another device has it.
-        SharedContainer.forgetCameras(except: [hub, other], in: folder)
+        // Of all others they are saved, also when a list didn't have the camera.
+        forget(inDays: 0)
+        #expect(try save("Yard", 0, of: other))
+        // Another device can bring one back.
+        SharedContainer.camerasAreListed([hub, other])
         #expect(try save("Porch", 0, of: hub))
-        #expect(Set(names) == ["Yard", "Porch"])
+        try motion("Porch", of: hub)
+        #expect(names == ["Yard", "Porch"] && events == ["Porch"])
     }
 
     @Test("pictures saved at the same moment, also while others are forgotten, all stay") func together() throws {
         DispatchQueue.concurrentPerform(iterations: 200) { [folder, other] i in
             if i % 4 == 0 {
-                SharedContainer.forgetCameras(except: [other], in: folder)
+                SharedContainer.forgetCameras(except: [other], now: .distantFuture, in: folder)
             } else {
                 // Every other picture is of a new camera, so there is always something to forget.
                 _ = try? SharedContainer.saveSnapshot(
                     Data(), cameraID: i % 2 == 0 ? UUID() : other, channel: i, cameraName: "\(i)", in: folder)
             }
         }
-        SharedContainer.forgetCameras(except: [other], in: folder)
+        SharedContainer.forgetCameras(except: [other], now: .distantFuture, in: folder)
         let odd = (0..<200).filter { $0 % 2 == 1 }
         #expect(Set(names) == Set(odd.map { "\($0)" }))
         #expect(try Set(pictures) == Set(odd.map { "\(other.uuidString)_ch\($0).jpg" }))
@@ -161,7 +193,7 @@ final class ThrowawayContainer {
         #expect(throws: CocoaError.self) { try save("Porch", 0, of: hub) }
         #expect(throws: CocoaError.self) { try motion("Porch", of: hub) }
         #expect(throws: CocoaError.self) { try SharedContainer.saveLastMotion(.now, cameraID: other, channel: 0, in: folder) }
-        #expect(!SharedContainer.forgetCameras(except: [other], in: folder))
+        #expect(!forget(inDays: 8))
 
         for list in lists { try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: list) }
         #expect(names == ["Yard"])
@@ -173,7 +205,7 @@ final class ThrowawayContainer {
         try save("Yard", 0, of: other)
         try Data("not a list".utf8).write(to: folder.appending(path: "LatestSnapshots.plist"))
         #expect(names.isEmpty)
-        #expect(!SharedContainer.forgetCameras(except: [other], in: folder))
+        #expect(!forget(except: other, inDays: 8))
         try save("Yard", 0, of: other)
         #expect(names == ["Yard"])
     }

@@ -151,6 +151,83 @@ struct CameraListSafetyTests {
         #expect(store.knownCameraIDs == (here ? [garage.id] : []))
     }
 
+    // MARK: - What the widgets have
+
+    enum Detour: CaseIterable { case signedOutAndIn, yesterdaysList, joinedLists }
+
+    @Test("A camera missing from an old or another list keeps its new pictures and alerts", arguments: Detour.allCases)
+    func missingForAWhile(detour: Detour) throws {
+        let container = ThrowawayContainer()
+        for camera in [porch, yard, garage] {
+            try SharedContainer.saveSnapshot(Data(), cameraID: camera.id, channel: 0, cameraName: camera.displayName, in: container.url)
+            try SharedContainer.appendMotionEvent(.init(
+                id: UUID(), cameraID: camera.id, channel: 0, cameraName: camera.displayName, timestamp: .now,
+                aiTags: [], triggerFrameRelativePath: nil), in: container.url)
+        }
+        func check(_ store: CameraStore, finds cameras: [CameraEntry]) throws {
+            let listed = try #require(store.knownCameraIDs)
+            #expect(listed == Set(cameras.map(\.id)))
+            #expect(!SharedContainer.forgetCameras(except: listed, now: .now + 6 * 24 * 60 * 60, in: container.url))
+        }
+        let store: CameraStore
+        switch detour {
+        case .signedOutAndIn:  // this device still has its list from before iCloud
+            try storage.replace(with: [porch])
+            try check(launch(), finds: [porch])
+            try storage.replace(with: [porch, yard, garage])
+            store = launch()
+        case .yesterdaysList:
+            try storage.replace(with: [porch, yard])
+            store = launch()
+            try check(store, finds: [porch, yard])
+            try storage.replace(with: [porch, yard, garage])
+            storage.remoteChange()
+        case .joinedLists:  // iCloud shows the version without a camera first
+            try storage.replace(with: [porch, yard, garage])
+            store = launch()
+            try storage.replace(with: [porch])
+            storage.remoteChange()
+            try check(store, finds: [porch])
+            try storage.replace(with: [porch, yard, garage])
+            storage.remoteChange()
+        }
+        try check(store, finds: [porch, yard, garage])
+        #expect(SharedContainer.readLatestSnapshots(in: container.url).count == 3)
+        #expect(SharedContainer.readRecentMotionEvents(in: container.url).count == 3)
+        for camera in [porch, yard, garage] {
+            #expect(try SharedContainer.saveSnapshot(Data(), cameraID: camera.id, channel: 0, cameraName: "", in: container.url))
+        }
+    }
+
+    @Test("A camera removed here takes its pictures along once that is saved, until another device brings it back")
+    func removedHere() async throws {
+        let container = ThrowawayContainer()
+        func save(_ camera: CameraEntry) throws -> Bool {
+            try SharedContainer.saveSnapshot(Data(), cameraID: camera.id, channel: 0, cameraName: camera.displayName, in: container.url)
+        }
+        try storage.replace(with: [porch, yard])
+        let store = launch()
+        #expect(try save(porch) && save(yard))
+        storage.refusesWrites = true
+        store.remove(porch.id)
+        #expect(try save(porch))
+
+        storage.refusesWrites = false
+        await withCheckedContinuation { done in
+            store.purgePreviews = { _ in
+                SharedContainer.forgetCameras(in: container.url)
+                done.resume()
+            }
+            store.remove(porch.id)
+        }
+        #expect(SharedContainer.readLatestSnapshots(in: container.url).map(\.cameraName) == ["Yard"])
+        #expect(try !save(porch) && save(yard))
+
+        try storage.replace(with: [porch, yard])
+        storage.remoteChange()
+        #expect(try save(porch))
+    }
+
     @Test("Readable again, but nobody has looked yet: a new camera joins the list", arguments: Damage.allCases)
     func readableAgain(damage: Damage) throws {
         try storage.replace(with: [porch, yard])

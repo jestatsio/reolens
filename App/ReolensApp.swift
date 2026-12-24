@@ -173,7 +173,7 @@ struct ReolensApp: App {
                 }
                 .cameraListSaveAlert(for: store)
                 .opensReolensLinks()
-                .widgetsForgetRemovedCameras(of: store)
+                .widgetsForgetOldCameras(of: store)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 

@@ -1,5 +1,4 @@
 import SwiftUI
-import WidgetKit
 
 /// The link behind a camera in a widget: `reolens://camera/<camera id>/<channel>`.
 ///
@@ -31,12 +30,14 @@ extension View {
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
     }
 
-    /// Clears the widgets of cameras that are no longer in the list. Goes on the
-    /// main window's content, with the owner's own store.
-    public func widgetsForgetRemovedCameras(of store: CameraStore) -> some View {
-        onChange(of: store.knownCameraIDs, initial: true) { _, known in
-            guard let known, SharedContainer.forgetCameras(except: known) else { return }
-            WidgetCenter.shared.reloadAllTimelines()
+    /// Clears the widgets of cameras that have been out of the list for a while, once a
+    /// day while the app is open. Goes on the main window's content, with the owner's own store.
+    public func widgetsForgetOldCameras(of store: CameraStore) -> some View {
+        task(id: store.knownCameraIDs) {
+            guard let listed = store.knownCameraIDs else { return }
+            repeat {
+                await CameraPreviewService.forgetCameras(except: listed)
+            } while (try? await Task.sleep(for: .seconds(24 * 60 * 60))) != nil
         }
     }
 }

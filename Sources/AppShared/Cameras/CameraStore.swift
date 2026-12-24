@@ -343,7 +343,7 @@ public final class CameraStore {
     public private(set) var listIsUnreadable = false
     /// No cameras to show, only because the list can't be read.
     public var camerasAreMissing: Bool { listIsUnreadable && cameras.isEmpty }
-    /// The cameras that are in the list, for what deletes the leftovers of all others.
+    /// The cameras that are in the list, for what deletes the old leftovers of all others.
     /// Nil until a list was read or saved here: a new device, a reinstalled app or a
     /// slow iCloud shows no cameras either, and nobody has removed any.
     public var knownCameraIDs: Set<UUID>? {
@@ -368,9 +368,11 @@ public final class CameraStore {
     }
     static let startedListKey = "com.reolens.startedCameraList"
 
-    /// Tests replace it: the shared service creates a folder in the user's caches.
+    /// Tests replace it: the shared service creates a folder in the user's caches,
+    /// and the widgets' pictures are in the real App Group.
     @ObservationIgnored package var purgePreviews: @Sendable (UUID) async -> Void = {
         await CameraPreviewService.shared.purge(cameraID: $0)
+        await CameraPreviewService.forgetCameras()
     }
 
     public init(
@@ -555,6 +557,7 @@ public final class CameraStore {
             Task { await session.disconnect() }
         }
         keychainStore.deletePassword(for: id)
+        SharedContainer.cameraWasRemoved(id)
         Task { [purgePreviews] in await purgePreviews(id) }
         if selection?.deviceID == id {
             selection = cameras.first.map { .device($0.id) }
@@ -986,6 +989,7 @@ public final class CameraStore {
         cameras = entries
         saved = entries
         committed = entries
+        SharedContainer.camerasAreListed(entries.map(\.id))
         for entry in entries {
             sessions[entry.id]?.entry.displayName = entry.displayName
         }

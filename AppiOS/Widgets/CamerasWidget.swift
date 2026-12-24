@@ -98,9 +98,10 @@ struct CamerasProvider: AppIntentTimelineProvider {
 
     private func entry(for configuration: SelectCamerasIntent) -> CamerasEntry {
         let chosen = SharedContainer.readLatestSnapshots().chosen((configuration.cameras ?? []).map(\.id))
+        let longestSide = chosen.count > 2 ? 700 : 1000  // the system refuses one of about 1.07 million pixels
         return CamerasEntry(date: .now, cameras: chosen.map { snapshot in
             let url = snapshot.imageRelativePath.flatMap { SharedContainer.snapshotImagesDirectory?.appending(path: $0) }
-            return .init(snapshot: snapshot, picture: url.flatMap { SharedContainer.picture(at: $0, longestSide: 700) })
+            return .init(snapshot: snapshot, picture: url.flatMap { SharedContainer.picture(at: $0, longestSide: longestSide) })
         })
     }
 }

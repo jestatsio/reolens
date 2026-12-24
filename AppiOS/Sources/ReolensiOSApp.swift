@@ -182,7 +182,7 @@ struct ReolensiOSApp: App {
                 }
                 .cameraListSaveAlert(for: store)
                 .opensReolensLinks()
-                .widgetsForgetRemovedCameras(of: store)
+                .widgetsForgetOldCameras(of: store)
         }
 
         // 0.5.0 Theme A4 — secondary scene for iPadOS "Open in New
