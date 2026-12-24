@@ -118,6 +118,10 @@ struct TVProblemView: View {
 struct TVCameraCard: View {
     let name: String
 
+    @Environment(\.isFocused) private var isFocused
+    /// Room for two lines of the name at every text size.
+    @ScaledMetric(relativeTo: .headline) private var nameHeight = 96
+
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "video.fill")
@@ -126,11 +130,17 @@ struct TVCameraCard: View {
                 .accessibilityHidden(true)
             Text(name)
                 .font(.headline)
-                .lineLimit(1)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
         }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .frame(height: 220)
+        .frame(height: 144 + nameHeight)
         .background(.regularMaterial, in: .rect(cornerRadius: 24))
+        // In light appearance the focused tile is white, like the others.
+        .overlay {
+            if isFocused { RoundedRectangle(cornerRadius: 24).strokeBorder(.primary, lineWidth: 6) }
+        }
     }
 }
 
