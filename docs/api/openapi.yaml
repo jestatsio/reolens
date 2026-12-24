@@ -364,7 +364,7 @@ components:
       name: ch
       in: path
       required: true
-      schema: { type: integer }
+      schema: { type: integer, minimum: 0, maximum: 255 }
 
   responses:
     Unauthorized:
