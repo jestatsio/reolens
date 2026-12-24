@@ -71,9 +71,8 @@ the diagram. The short version:
 | State, persistence, iCloud, Keychain, App Intents, EventNotifier, SharedContainer, DigestScheduler, ThumbnailCache, ClipExporter, RecordingBookmarkStore, PrivacyZoneEditor*, ReolensGlass, ScrubberView, MotionEventActivityAttributes, ReolensScene, AllRecordingsView, AllRecordingsLoader, RecordingsCache, CameraFilterBar, HubExpansionStore, CameraNotificationPreferences, PerCameraNotificationsSection, BookmarkAutoDownloader, BackgroundDownloadPreferences, EventSummarizer, LiveActivityPushTokenRegistry, **RecordingsLoader, RecordingIndex, RecordingNLSearcher, PollManager, AppPreferences, CameraKeychainStore, CameraListPersistence, RecordingsScreenHeader, WeeklyScheduleEditor, NotificationHistory, RelayDiagnostics, CameraNotificationHealth, AdaptivePollSchedule** | `Sources/AppShared/` |
 | macOS SwiftUI views | `App/Views/` |
 | macOS menu-bar item + Recent-events popover | `App/MenuBar/` |
-| macOS desktop widgets (extension target) | `App/Widgets/` |
 | iOS / iPadOS SwiftUI views | `AppiOS/Sources/Views/` |
-| iOS WidgetKit + Control Center + ActivityKit extension | `AppiOS/Widgets/` |
+| Widgets + Control Center (iOS and macOS) + iOS Live Activity | `AppiOS/Widgets/` |
 | iOS Live Activity controller + bridge adapter | `AppiOS/Sources/LiveActivities/` |
 | Build/sign/notarize/DMG | `Scripts/` |
 | Landing page | `docs/` |

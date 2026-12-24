@@ -133,6 +133,14 @@ FLAVORS: dict[str, Flavor] = {
         bundle_platform="MAC_OS",
         default_profile_name="Reolens Mac App Store",
     ),
+    "MAC_WIDGETS": Flavor(
+        platform_label="Mac App Store (Widgets extension)",
+        profile_type="MAC_APP_STORE",
+        cert_type="DISTRIBUTION",
+        bundle_env_var="MAC_WIDGETS_BUNDLE_ID",
+        bundle_platform="MAC_OS",
+        default_profile_name="Reolens Mac Widgets App Store",
+    ),
 }
 
 

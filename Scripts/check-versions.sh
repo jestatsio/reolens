@@ -54,7 +54,6 @@ check() {  # label  value
 # Every committed Info.plist with a literal CFBundleShortVersionString
 # (App/Info.plist is the reference, so it's not re-checked here).
 for p in \
-    App/Widgets/Info.plist \
     AppiOS/Resources/Info.plist \
     AppiOS/Widgets/Info.plist \
     AppiOS/NotificationService/Info.plist \
@@ -86,7 +85,7 @@ if [[ "$mismatch" -ne 0 ]]; then
     cat >&2 <<EOF
 ERROR: version drift. Every shipping bundle must declare $mac_version.
 Bump ALL of these together before tagging (AGENTS.md §13):
-  - App/Info.plist + App/Widgets/Info.plist (macOS)
+  - App/Info.plist (macOS)
   - AppiOS/project.yml MARKETING_VERSIONs (then re-run xcodegen generate)
   - AppiOS/Resources|Widgets|NotificationService|TVOS|Watch/Info.plist
 EOF

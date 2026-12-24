@@ -53,13 +53,13 @@ AppiOS/
 │   │   └── …
 │   └── LiveActivities/             # 0.5.0
 │       └── MotionEventActivityController.swift
-├── Widgets/                        # 0.5.0 — extension target
-│   ├── ReolensiOSWidgetsBundle.swift
-│   ├── CameraSnapshotWidget.swift  # Home Screen
-│   ├── LastMotionWidget.swift      # Lock Screen accessory families
-│   ├── MotionDigestWidget.swift    # Home Screen
+├── Widgets/                        # iOS and macOS widget extensions
+│   ├── ReolensWidgetsBundle.swift
+│   ├── CameraSnapshotWidget.swift  # Home Screen (iOS), desktop (macOS)
+│   ├── LastMotionWidget.swift      # Lock Screen (iOS), desktop (macOS)
+│   ├── MotionDigestWidget.swift    # Home Screen (iOS), desktop (macOS)
 │   ├── OpenCameraControlWidget.swift  # Control Center
-│   ├── MotionEventActivityWidget.swift  # Live Activity + Dynamic Island
+│   ├── MotionEventActivityWidget.swift  # Live Activity + Dynamic Island (iOS only)
 │   ├── SelectCameraIntent.swift    # AppIntent for the configurable widgets
 │   ├── Info.plist
 │   └── ReolensiOSWidgets.entitlements  # App Group only — no network
@@ -221,7 +221,7 @@ that stay platform-specific are called out below.
   `systemMedium` variants instead.
 - ✅ **Control Center widget (0.5.0)** — `OpenCameraControlWidget`
   binds `OpenCameraIntent` to a one-tap Control Center toggle
-  on iOS 27+.
+  on iOS and macOS 27+.
 - ✅ **Stage Manager / multi-window (0.5.0)** — long-press any
   sidebar device / channel row for "Open in New Window".
   Powered by `WindowGroup(for: ReolensScene.self)` in
