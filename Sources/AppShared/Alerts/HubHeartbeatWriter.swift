@@ -23,12 +23,17 @@ public final class HubHeartbeatWriter {
 
     private let publisher = CloudKitHubStatusPublisher()
     private var timer: Task<Void, Never>?
+    /// This Mac's cameras, whose old alerts it deletes. None until `start`.
+    private var cameras: @MainActor () -> Set<UUID> = { [] }
     private let log = Logger(subsystem: "com.reolens.Reolens", category: "HubStatus")
 
     private init() {}
 
     /// Begin periodic heartbeats: an immediate beat, then every interval.
-    public func start() {
+    /// `cameras` is asked for this Mac's cameras after each one, to delete
+    /// their old alerts (`AlertCleanup`).
+    public func start(cameras: @escaping @MainActor () -> Set<UUID>) {
+        self.cameras = cameras
         beatNow()
         timer?.cancel()
         timer = Task { [weak self] in
@@ -55,7 +60,18 @@ public final class HubHeartbeatWriter {
     /// a Hub that just woke refreshes its timestamp promptly.
     public func beatNow() {
         let status = makeStatus(publisherEnabled: MotionEventRelaySettings.publisherEnabled)
-        Task { await publisher.write(status) }
+        Task { await Self.beat(write: { await publisher.write(status) }, cameras: cameras) }
+    }
+
+    /// One heartbeat, and then the cleanup of old alerts. That needs iCloud's own
+    /// date, so without one, because the heartbeat wasn't saved, nothing is deleted.
+    static func beat(
+        write: () async -> Date?,
+        cameras: () -> Set<UUID>,
+        clean: (Set<UUID>, _ serverTime: Date) async -> Void = { await AlertCleanup.runIfDue(cameras: $0, serverTime: $1) }
+    ) async {
+        guard let serverTime = await write() else { return }
+        await clean(cameras(), serverTime)
     }
 
     private func makeStatus(publisherEnabled: Bool) -> HubStatus {

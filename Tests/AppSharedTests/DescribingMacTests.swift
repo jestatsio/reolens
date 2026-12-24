@@ -51,33 +51,36 @@ struct DescribingMacTests {
     }
 
     /// Sends to a fake iCloud that refuses with these errors, one per try, and then accepts.
+    /// Its clock moves one second per try.
     func beat(
         refusals: [CKError.Code],
         onRefusal: () -> Void = {}
-    ) async -> (tries: [CKRecord], refusal: CKError.Code?, error: CKError.Code?) {
+    ) async -> (tries: [CKRecord], saved: Date?, refusal: CKError.Code?, error: CKError.Code?) {
         var tries: [CKRecord] = [], refusal: CKError.Code?
         do {
-            try await CloudKitHubStatusPublisher.saveHeartbeat(hub("Mac mini")) {
+            let saved = try await CloudKitHubStatusPublisher.saveHeartbeat(hub("Mac mini")) {
                 tries.append($0)
                 guard tries.count > refusals.count else {
                     onRefusal()
                     throw CKError(refusals[tries.count - 1])
                 }
+                return now.addingTimeInterval(TimeInterval(tries.count))
             } refused: {
                 // Before the second try, which may fail too.
                 #expect(tries.count == 1)
                 refusal = ($0 as? CKError)?.code
             }
-            return (tries, refusal, nil)
+            return (tries, saved, refusal, nil)
         } catch {
-            return (tries, refusal, (error as? CKError)?.code)
+            return (tries, nil, refusal, (error as? CKError)?.code)
         }
     }
 
-    @Test("a heartbeat iCloud accepts is sent once")
+    @Test("a heartbeat iCloud accepts is sent once, and brings back iCloud's date")
     func accepted() async {
         let result = await beat(refusals: [])
         #expect(result.tries.map { $0["canDescribe"] as? Int } == [1])
+        #expect(result.saved == now.addingTimeInterval(1))
         #expect(result.refusal == nil)
     }
 
@@ -86,6 +89,7 @@ struct DescribingMacTests {
         let result = await beat(refusals: [.invalidArguments])
         #expect(result.refusal == .invalidArguments)
         #expect(result.error == nil)
+        #expect(result.saved == now.addingTimeInterval(2))
         try #require(result.tries.count == 2)
         let (first, second) = (result.tries[0], result.tries[1])
         // Not even as a cleared field, which iCloud could refuse again.
