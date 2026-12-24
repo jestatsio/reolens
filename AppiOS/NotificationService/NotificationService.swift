@@ -240,9 +240,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         // the subscription's default "Motion detected" banner.
         log.info("NSE time will expire; flushing best-effort content")
         Self.recordOutcome("timeExpired")
-        if let handler = contentHandler, let content = bestAttemptContent {
-            handler(content)
-            contentHandler = nil
+        // `deliver` clears the handler before it calls it, so a fetch that
+        // finishes meanwhile doesn't list the record as enriched.
+        if let content = bestAttemptContent {
+            deliver(content)
         }
     }
 

@@ -5,6 +5,8 @@ import ReolinkBaichuan
 // per camera ID and channel. A camera without a hub is always channel 0,
 // and so is the first camera on each hub: the channel alone can't tell two
 // cameras apart. Neither type reads the clock, so tests pass the time in.
+// A negative time since the last alert means the clock was set backward;
+// it never holds an alert back.
 
 /// One alert per camera and kind of event every 30 seconds.
 struct AlertCooldown {
@@ -19,7 +21,7 @@ struct AlertCooldown {
         at now: Date
     ) -> Bool {
         if let last = lastPassed[camera]?[kind],
-           now.timeIntervalSince(last) < Self.interval {
+           (0..<Self.interval).contains(now.timeIntervalSince(last)) {
             return false
         }
         lastPassed[camera, default: [:]][kind] = now
@@ -47,7 +49,7 @@ struct MotionRelayMerge {
     /// True when this camera's AI event already covers a motion event at `now`.
     func aiCoversMotion(from camera: CameraNotificationPreferences.ChannelKey, at now: Date) -> Bool {
         guard let last = lastAIRelayAt[camera] else { return false }
-        return now.timeIntervalSince(last) < Self.window
+        return (0..<Self.window).contains(now.timeIntervalSince(last))
     }
 
     /// Keep the waiting motion relay so an AI event can cancel it.

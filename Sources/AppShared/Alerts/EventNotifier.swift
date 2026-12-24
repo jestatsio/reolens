@@ -693,8 +693,6 @@ public final class EventNotifier {
     nonisolated(unsafe) public static var liveActivityBridge: (any MotionEventLiveActivityBridge)? = nil
     #endif
 
-    /// Build the title/body for an event, plus a stable key for the
-    /// throttle map. `nil`-keyed events return an empty triple so the
     /// macOS-only CloudKit relay hook. Publishes the record via the
     /// shared publisher. Errors are logged but never user-visible —
     /// relay is opportunistic; the local notification is the source

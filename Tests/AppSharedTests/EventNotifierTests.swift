@@ -92,6 +92,23 @@ struct AlertLimitsTests {
         #expect(passed == [true, false, false, true])
     }
 
+    @Test("A clock set backward doesn't silence a camera")
+    func backwardClockStillAlerts() {
+        var cooldown = AlertCooldown()
+        let passed = [0, -3600, -3590].map {
+            cooldown.consume(.ai("people"), from: frontDoor, at: now.addingTimeInterval($0))
+        }
+        // The new cooldown counts from the corrected time.
+        #expect(passed == [true, true, false])
+    }
+
+    @Test("A clock set backward doesn't hide motion behind an earlier AI event")
+    func backwardClockStillRelaysMotion() {
+        var merge = MotionRelayMerge()
+        merge.aiRelayed(from: frontDoor, at: now)
+        #expect(!merge.aiCoversMotion(from: frontDoor, at: now.addingTimeInterval(-3600)))
+    }
+
     @Test("Different detections on one camera have separate cooldowns")
     func kindsDoNotShareACooldown() {
         var cooldown = AlertCooldown()
@@ -124,6 +141,33 @@ struct AlertLimitsTests {
         merge.aiRelayed(from: frontDoor, at: now)
         #expect(frontDoorMotion.isCancelled)
         #expect(!drivewayMotion.isCancelled)
+    }
+
+    @Test("A new motion alert replaces the one its camera is waiting to send")
+    @MainActor
+    func newMotionReplacesWaitingOne() {
+        let earlier = Task { @MainActor in }
+        let later = Task { @MainActor in }
+        var merge = MotionRelayMerge()
+        merge.holdMotion(earlier, from: frontDoor)
+        merge.holdMotion(later, from: frontDoor)
+        #expect(earlier.isCancelled)
+        #expect(!later.isCancelled)
+    }
+
+    @Test("A motion alert that went out is no longer canceled by an AI event")
+    @MainActor
+    func sentMotionIsNotCanceled() {
+        let frontDoorMotion = Task { @MainActor in }
+        let drivewayMotion = Task { @MainActor in }
+        var merge = MotionRelayMerge()
+        merge.holdMotion(frontDoorMotion, from: frontDoor)
+        merge.holdMotion(drivewayMotion, from: driveway)
+        merge.motionRelayed(from: frontDoor)
+        merge.aiRelayed(from: frontDoor, at: now)
+        merge.aiRelayed(from: driveway, at: now)
+        #expect(!frontDoorMotion.isCancelled)
+        #expect(drivewayMotion.isCancelled)
     }
 
     @Test("Notification Center groups alerts by camera, not by channel")
