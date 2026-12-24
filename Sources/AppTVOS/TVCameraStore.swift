@@ -32,6 +32,7 @@ final class TVCameraStore {
     private var hubChannels: [UUID: [ChannelStatus]] = [:]
     /// The cameras that were asked with the details they have now.
     @ObservationIgnored private var asked: Set<UUID> = []
+    @ObservationIgnored private var isChecking = false
 
     /// Goes up with every load. A load whose number is no longer the latest
     /// drops its answers.
@@ -71,6 +72,14 @@ final class TVCameraStore {
             waits += 1
             if state != .ready || waits.isMultiple(of: 6) { await refresh() }
         }
+    }
+
+    /// For the button. A second press while a check runs does nothing.
+    func checkAgain() async {
+        guard !isChecking else { return }
+        isChecking = true
+        await load()
+        isChecking = false
     }
 
     /// Looks at the list again, and asks every camera again.

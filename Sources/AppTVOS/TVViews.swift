@@ -39,10 +39,6 @@ public struct TVRootView: View {
 struct TVCameraGridView: View {
     let store: TVCameraStore
 
-    /// Only for a check the user started. The 10 second repeat must not take
-    /// the remote's focus from the only button.
-    @State private var isChecking = false
-
     private let columns = [GridItem(.adaptive(minimum: 340), spacing: 48)]
 
     var body: some View {
@@ -91,14 +87,10 @@ struct TVCameraGridView: View {
     }
 
     private func problem(_ title: String, icon: String, _ text: String) -> some View {
+        // Never disabled: the button would lose the remote's focus.
         TVProblemView(title: title, icon: icon, text: text, button: "Check Again") {
-            isChecking = true
-            Task {
-                await store.load()
-                isChecking = false
-            }
+            Task { await store.checkAgain() }
         }
-        .disabled(isChecking)
     }
 }
 

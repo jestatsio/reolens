@@ -584,4 +584,33 @@ struct TVCameraStoreTests {
         #expect(fake.signIns.count == 2)
         #expect(store.tiles.map(\.name) == ["Garage", "Yard"])
     }
+
+    @Test("A second press on Check Again does nothing while the first check runs", .timeLimit(.minutes(1)))
+    func checkAgain() async throws {
+        let fake = fake
+        let icloud = Held<[CameraCredential]>()
+        let store = TVCameraStore(
+            accountStatus: { .available },
+            fetch: {
+                fake.fetches += 1
+                return (await icloud.call(), [])
+            },
+            channels: { _ in [] }
+        )
+        let first = Task { await store.checkAgain() }
+        try await icloud.wait(for: 1)
+        let second = Task { await store.checkAgain() }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(fake.fetches == 1)
+        icloud.answer(0, [])
+        if fake.fetches > 1 { icloud.answer(1, []) }
+        await first.value
+        await second.value
+
+        let third = Task { await store.checkAgain() }
+        try await icloud.wait(for: fake.fetches + 1)
+        icloud.answer(fake.fetches - 1, [])
+        await third.value
+        #expect(store.state == .nothingShared)
+    }
 }
