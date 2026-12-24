@@ -959,7 +959,7 @@ public final class CameraStore {
     /// stay here because they touch CameraStore's observable surface.
     private func load() {
         do {
-            show(try listPersistence.load(adoptingLegacy: true) ?? [])
+            show(try listPersistence.load() ?? [])
         } catch {
             listIsUnreadable = true
         }
@@ -1002,7 +1002,7 @@ public final class CameraStore {
         defer { listIsUnreadable = !wasRead || saved == nil }
         var isNew = false
         var changedElsewhere = false
-        let list = try listPersistence.update(adoptingLegacy: hasNoList) { stored in
+        let list = try listPersistence.update(known: saved ?? []) { stored in
             wasRead = true
             guard let stored else {
                 isNew = true
@@ -1045,7 +1045,7 @@ public final class CameraStore {
     public func reloadFromStorageIfChanged() {
         let stored: [CameraEntry]?
         do {
-            stored = try listPersistence.load(adoptingLegacy: hasNoList)
+            stored = try listPersistence.load(known: saved ?? [])
         } catch {
             listIsUnreadable = true
             return

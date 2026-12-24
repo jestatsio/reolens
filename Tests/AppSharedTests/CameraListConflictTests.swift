@@ -24,6 +24,7 @@ struct CameraListConflictTests {
         var file: Version?
         var versions: [Version] = []
         var isSettled = true
+        var iCloudHasAnswered = true
         var legacy: Data?
         var events: [Event] = []
         var readError: (any Error)?
@@ -116,6 +117,9 @@ struct CameraListConflictTests {
 
     private func launch() -> CameraStore { Self.launch(device, throwaway.defaults, errors: errors) }
 
+    /// Without a store, as Shortcuts reads it.
+    private var list: CameraListPersistence { CameraListPersistence(backend: device, errors: errors) }
+
     private func renamed(_ camera: CameraEntry, _ name: String) -> CameraEntry {
         var camera = camera
         camera.displayName = name
@@ -174,7 +178,69 @@ struct CameraListConflictTests {
         theirs.gridPreset = .twoByTwo
         try device.replace(with: [ours], date: fileDate)
         try device.keepBeside([theirs, yard], date: versionDate)
+        theirs.tlsFingerprint = "file"  // see `fingerprint()`
         #expect(launch().cameras == [versionWins ? theirs : ours, yard])
+    }
+
+    /// Without one, the next HTTPS connection would trust any certificate.
+    @Test("If the state that wins has no certificate fingerprint, the newest one for the same address stays")
+    func fingerprint() throws {
+        func state(_ fingerprint: String?, host: String = "192.0.2.1", port: Int = 80) -> CameraEntry {
+            var camera = porch
+            (camera.tlsFingerprint, camera.host, camera.port) = (fingerprint, host, port)
+            return camera
+        }
+        func keepOthers() throws {
+            try device.keepBeside([state("old")], id: 1, date: 10)
+            try device.keepBeside([state("new")], id: 2, date: 20)
+            try device.keepBeside([state("other host", host: "192.0.2.9")], id: 3, date: 30)
+            try device.keepBeside([state("other port", port: 443)], id: 4, date: 31)
+        }
+        try device.replace(with: [state(nil)], date: 40)
+        try keepOthers()
+        #expect(launch().cameras == [state("new")])
+        #expect(try device.cameras == [state("new")])
+
+        try device.replace(with: [state("own")], date: 40)
+        try keepOthers()
+        #expect(launch().cameras == [state("own")])
+    }
+
+    /// In days: when the file and the version were saved.
+    @Test("A version from long before the file is left alone, unless it is a different list", arguments: [
+        (100, 69, true, false), (100, 71, true, true), (100, 131, true, true),
+        (100, 1, false, true),  // a new device's list won, the real one is months old
+        (nil, 1, true, true), (100, nil, true, true),
+    ] as [(Double?, Double?, Bool, Bool)])
+    func oldVersion(fileDay: Double?, versionDay: Double?, sharesCamera: Bool, isJoined: Bool) throws {
+        try device.replace(with: [porch], date: fileDay.map { $0 * 86_400 })
+        try device.keepBeside(sharesCamera ? [porch, yard] : [yard], date: versionDay.map { $0 * 86_400 })
+        let store = launch()
+        device.remoteChange()
+        #expect(store.cameras == (isJoined ? [porch, yard] : [porch]))
+        #expect(device.events == (isJoined ? [.saved, .resolved(1)] : []))
+
+        store.rename(porch.id, to: "Front")
+        #expect(try device.cameras.map(\.displayName) == (isJoined ? ["Front", "Yard"] : ["Front"]))
+        #expect(device.versions.count == (isJoined ? 0 : 1))
+    }
+
+    @Test("A camera that was added a second time isn't added again, whichever list has it")
+    func sameLogin() throws {
+        func camera(_ name: String, _ host: String, port: Int = 80, user: String = "admin", _ transport: ControlTransport? = nil) -> CameraEntry {
+            CameraEntry(displayName: name, host: host, port: port, username: user, controlTransport: transport)
+        }
+        let again = [camera("Porch again", "192.0.2.1"), camera("Yard again", "Yard.local", user: "Admin")]
+        let forgotten = camera("Forgotten", "192.0.2.7")
+        let others = [
+            camera("Other port", "192.0.2.1", port: 8_000), camera("Other user", "192.0.2.1", user: "guest"),
+            camera("Behind the same router", "192.0.2.1", port: 443, .https),
+        ]
+        try device.replace(with: again, date: 10)
+        try device.keepBeside([porch, camera("Yard", " yard.LOCAL"), forgotten] + others, id: 1, date: 30)
+        try device.keepBeside([camera("Forgotten, older", "192.0.2.7")], id: 2, date: 20)
+        #expect(launch().cameras == again + [forgotten] + others)
+        #expect(device.versions.isEmpty)
     }
 
     @Test("The missing cameras come after the file's, in the same order on every device", arguments: [true, false])
@@ -320,10 +386,11 @@ struct CameraListConflictTests {
 
     /// iCloud can list this device's own list as the one that lost before it
     /// puts the other one in place. File and version are then the same.
-    @Test("Our own list lost, but the other one isn't here yet: ours isn't given up", arguments: [true, false])
-    func ownListLost(iCloudSaysSo: Bool) throws {
+    @Test("Our own list lost, but the other one isn't here yet: ours isn't given up", arguments: [true, false], [true, false])
+    func ownListLost(iCloudSaysSo: Bool, hasNewerVersion: Bool) throws {
         try device.replace(with: [garage])
         device.versions = [Version(id: 1, data: try #require(device.file).data, date: device.file?.date)]
+        if hasNewerVersion { try device.keepBeside([garage], id: 2, date: 20) }
         device.isSettled = !iCloudSaysSo
         let store = launch()
         device.remoteChange()
@@ -412,6 +479,83 @@ struct CameraListConflictTests {
         #expect(device.events.isEmpty)
     }
 
+    @Test("The old local list can't be copied: that isn't reported as done")
+    func refusedLegacyCopy() throws {
+        device.legacy = try JSONEncoder().encode([yard])
+        device.refusesWrites = true
+        #expect(throws: CocoaError.self) { try list.load() }
+        #expect(launch().camerasAreMissing)
+        device.refusesWrites = false
+        #expect(launch().cameras == [yard])
+        #expect(try device.cameras == [yard])
+    }
+
+    // MARK: - The file is missing
+
+    @Test("Only a list beside the missing file is left: it is shown, and saved with the next change", arguments: [true, false])
+    func missingFile(hasLegacyList: Bool) throws {
+        if hasLegacyList { device.legacy = try JSONEncoder().encode([hall]) }
+        try device.keepBeside([porch, yard])
+        let store = launch()
+        #expect(store.cameras == [porch, yard])
+        #expect(!store.listIsUnreadable)
+        #expect(try list.load() == [porch, yard])  // as Shortcuts does
+        device.remoteChange()
+        #expect(device.events.isEmpty)
+
+        store.remove(yard.id)
+        device.remoteChange()
+        #expect(store.cameras == [porch])
+        #expect(try device.cameras == [porch])
+        #expect(device.versions.isEmpty)
+    }
+
+    @Test("While iCloud may still have the file, a list beside it is shown but nothing can be saved")
+    func missingFileMayCome() throws {
+        try device.keepBeside([porch])
+        device.iCloudHasAnswered = false
+        let store = launch()
+        #expect(store.cameras == [porch])
+        #expect(!store.add(yard, password: "secret"))
+        #expect(device.events.isEmpty)
+
+        try device.replace(with: [garage])
+        device.iCloudHasAnswered = true
+        device.remoteChange()
+        #expect(store.cameras == [garage, porch])
+    }
+
+    @Test("The file goes missing while the app runs: the cameras on screen stay, also with another list beside it")
+    func fileGoesMissing() throws {
+        try device.replace(with: [porch, yard])
+        let store = launch()
+        device.file = nil
+        device.remoteChange()
+        #expect(store.cameras == [porch, yard])
+        try device.keepBeside([garage, yard], date: 20)
+        device.remoteChange()
+        #expect(store.cameras == [porch, yard, garage])
+        #expect(device.events.isEmpty)
+
+        store.remove(yard.id)
+        device.remoteChange()
+        #expect(store.cameras == [porch, garage])
+        #expect(try device.cameras == [porch, garage])
+    }
+
+    @Test("The file is missing and the list beside it can't be read: the old local one is shown, but not saved")
+    func nothingReadable() throws {
+        try device.keepBeside([porch])
+        device.missing = [1]
+        #expect(launch().cameras.isEmpty)
+        #expect(try list.load() == nil)
+        device.legacy = try JSONEncoder().encode([hall])
+        #expect(launch().cameras == [hall])
+        #expect(device.events.isEmpty)
+        device.missing = []
+        #expect(launch().cameras == [porch])
+    }
+
     // MARK: - Any order of events
 
     /// iCloud for a few pretend devices, as Apple describes it: whoever saves
@@ -490,7 +634,7 @@ struct CameraListConflictTests {
         func dateError() -> Double? { [0, 0, 0, 5, nil].randomElement(using: &random)! }
 
         func add(_ i: Int) {
-            let camera = CameraEntry(displayName: "Camera \(time)", host: "192.0.2.1", username: "admin")
+            let camera = CameraEntry(displayName: "Camera \(time)", host: "\(time).example", username: "admin")
             if stores[i].add(camera, password: "secret") { expected.insert(camera.id) }
         }
         /// All devices are online and can save. Returns how many rounds it takes until nobody does anything.

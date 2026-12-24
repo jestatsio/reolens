@@ -92,7 +92,7 @@ public final class CameraListPersistence {
     private struct Saved {
         /// What the file holds, nil when there is none.
         var file: [CameraEntry]?
-        /// The same, joined with the versions iCloud kept. Without a file, the old local list.
+        /// The same, joined with the versions iCloud kept. Without either, the old local list.
         var list: [CameraEntry]?
         /// The versions that `list` has everything of.
         var joined: [Conflict.Version] = []
@@ -104,29 +104,30 @@ public final class CameraListPersistence {
     /// brought it or a newer version wrote it.
     ///
     /// When iCloud kept other versions of it, all are joined, and the result
-    /// is saved. With `adoptingLegacy`, a missing list is replaced by the one from
-    /// before iCloud, but only once iCloud has said that it has none.
-    public func load(adoptingLegacy: Bool = false) throws -> [CameraEntry]? {
-        let saved = try read(adoptingLegacy: adoptingLegacy)
+    /// is saved. When only those are left, they are joined with `known`, the
+    /// cameras on the caller's screen, but not saved: the list itself may still
+    /// come. When there is nothing at all, on screen either, the list from
+    /// before iCloud is used, but only once iCloud has said that it has none.
+    public func load(known: [CameraEntry] = []) throws -> [CameraEntry]? {
+        let saved = try read(known: known)
         guard saved.isSettled, saved.list != saved.file || !saved.joined.isEmpty else { return saved.list }
         do {
-            return try save(adoptingLegacy: adoptingLegacy, isChange: false) { $0.isSettled ? $0.list : nil } ?? saved.list
+            return try save(known: known, isChange: false) { $0.isSettled ? $0.list : nil } ?? saved.list
         } catch where saved.file != nil {
             // The versions are still there, so the next try joins them again.
             return saved.list
         }
     }
 
-    private func read(adoptingLegacy: Bool) throws -> Saved {
+    private func read(known: [CameraEntry]) throws -> Saved {
         do {
             var saved = Saved()
-            if let data = try backend.read() {
-                let file = try decode(data)
-                saved.file = file
-                saved.list = file
-                if let conflict = backend.conflict() { join(conflict, to: file, data, in: &saved) }
-            } else if adoptingLegacy {
-                saved.list = try legacyList()
+            let data = try backend.read()
+            saved.file = try data.map(decode)
+            saved.list = saved.file
+            if let conflict = backend.conflict() { join(conflict, to: saved.file ?? known, data, in: &saved) }
+            if saved.file == nil, saved.joined.isEmpty {
+                saved.list = known.isEmpty ? try legacyList() : nil
             }
             readFailed = false
             return saved
@@ -142,12 +143,21 @@ public final class CameraListPersistence {
 
     /// Adds every camera that is in a version but not in the file. Of two
     /// states of one camera, the one from the list that was saved last wins.
-    private func join(_ conflict: Conflict, to file: [CameraEntry], _ fileData: Data, in saved: inout Saved) {
+    ///
+    /// Leaves out cameras that were probably removed or replaced on purpose:
+    /// - A version that shares a camera with the file but is more than 30 days
+    ///   older is an old state of it. It isn't joined or marked. One that shares
+    ///   none is a different list, whatever its age.
+    /// - A camera that is in the list under another ID was added a second time.
+    private func join(_ conflict: Conflict, to file: [CameraEntry], _ fileData: Data?, in saved: inout Saved) {
         var lists: [(date: Date, data: Data, cameras: [CameraEntry])] = []
         for version in conflict.versions {
             do {
                 let data = try version.read()
-                lists.append((version.date ?? .distantPast, data, try decode(data)))
+                let cameras = try decode(data)
+                if let date = version.date, let fileDate = conflict.fileDate, fileDate.timeIntervalSince(date) > 30 * 86_400,
+                   cameras.contains(where: { camera in file.contains { $0.id == camera.id } }) { continue }
+                lists.append((version.date ?? .distantPast, data, cameras))
                 saved.joined.append(version)
             } catch {
                 // It stays with iCloud, for a later try or a newer version of the app.
@@ -158,11 +168,21 @@ public final class CameraListPersistence {
         lists.sort { $0.date == $1.date ? $0.data.lexicographicallyPrecedes($1.data) : $0.date > $1.date }
         let newer = lists.prefix { $0.date > conflict.fileDate ?? .distantFuture }
         let newestFirst = newer.flatMap(\.cameras) + file + lists.dropFirst(newer.count).flatMap(\.cameras)
-        var known = Set(file.map(\.id))
-        let missing = newestFirst.filter { known.insert($0.id).inserted }
-        saved.list = (file + missing).map { camera in newestFirst.first { $0.id == camera.id } ?? camera }
+        var list = file
+        for camera in newestFirst where !list.contains(where: {
+            $0.id == camera.id || $0.isAt(host: camera.host, port: camera.port, username: camera.username)
+        }) { list.append(camera) }
+        saved.list = list.map { camera in
+            let states = newestFirst.filter { $0.id == camera.id }
+            var newest = states.first ?? camera
+            // Without a fingerprint, the next connection would trust any certificate.
+            newest.tlsFingerprint = newest.tlsFingerprint ?? states.first {
+                $0.tlsFingerprint != nil && $0.host == newest.host && $0.port == newest.port
+            }?.tlsFingerprint
+            return newest
+        }
         // The same bytes are the same save: ours lost, and the list that won isn't here yet.
-        saved.isSettled = conflict.isSettled && !lists.contains { $0.data == fileData }
+        saved.isSettled = fileData != nil && conflict.isSettled && !lists.contains { $0.data == fileData }
     }
 
     private func legacyList() throws -> [CameraEntry]? {
@@ -185,10 +205,10 @@ public final class CameraListPersistence {
     /// the saved one alone, when that one can't be read, may still be on its
     /// way, or can't be written. `change` runs only when it could be read.
     @discardableResult
-    func update(adoptingLegacy: Bool = false, _ change: ([CameraEntry]?) -> [CameraEntry]) throws -> [CameraEntry] {
-        try save(adoptingLegacy: adoptingLegacy, isChange: true) { saved in
+    func update(known: [CameraEntry] = [], _ change: ([CameraEntry]?) -> [CameraEntry]) throws -> [CameraEntry] {
+        try save(known: known, isChange: true) { saved in
             let entries = change(saved.list)
-            guard saved.list != nil || backend.mayStartList else { throw CocoaError(.ubiquitousFileUnavailable) }
+            guard saved.file != nil || backend.mayStartList else { throw CocoaError(.ubiquitousFileUnavailable) }
             return entries
         } ?? []
     }
@@ -196,12 +216,12 @@ public final class CameraListPersistence {
     /// Reads the list and saves what `change` makes of it, in one step.
     /// If that is nil, everything stays as it is.
     private func save(
-        adoptingLegacy: Bool, isChange: Bool, _ change: (Saved) throws -> [CameraEntry]?
+        known: [CameraEntry], isChange: Bool, _ change: (Saved) throws -> [CameraEntry]?
     ) throws -> [CameraEntry]? {
         var entries: [CameraEntry]?
         do {
             try backend.inOneStep {
-                let saved = try read(adoptingLegacy: adoptingLegacy)
+                let saved = try read(known: known)
                 entries = try change(saved)
                 guard let entries else { return }
                 if isChange || entries != saved.file {
