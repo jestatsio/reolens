@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The HomeKit switch.** It never added a camera to the Home app.
 
+### Fixed
+
+- **Live video no longer repeats a refused password.** Cameras lock the
+  account after a few wrong ones. Reolens now stops and says what to do.
+- **A camera that doesn't answer shows an error** instead of loading forever,
+  also on Apple TV.
+
 ## [0.10.5] — 2026-12-24
 
 Three fixes for the Mac app. iPhone and iPad work as in 0.10.4.
