@@ -29,6 +29,12 @@ struct ActivityFeedTests {
         let noon = record(at: Self.midnight.addingTimeInterval(43_200))
         let days = ActivityFeed.days([early, late, noon], calendar: Self.calendar)
         #expect(days.map { $0.records.map(\.id) } == [[noon.id, early.id], [late.id]])
+
+        // By the user's own midnight, not by UTC's.
+        var losAngeles = Self.calendar
+        losAngeles.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let local = ActivityFeed.days([early, late, noon], calendar: losAngeles)
+        #expect(local.map { $0.records.map(\.id) } == [[noon.id], [early.id, late.id]])
     }
 
     @Test("an alert opens its channel at the time it fired", arguments: [NotificationRecord.Source.local, .cloudKitSilentPush])
@@ -47,7 +53,8 @@ struct ActivityFeedTests {
 
     @Test("an alert from a removed camera opens nothing")
     func removedCamera() {
-        #expect(ActivityFeed.target(for: record(at: Self.midnight), cameras: []) == nil)
+        let other = CameraEntry(displayName: "Garden", host: "10.0.0.2", username: "admin")
+        #expect(ActivityFeed.target(for: record(at: Self.midnight), cameras: [other]) == nil)
     }
 
     @Test("a digest and a test alert open nothing, not even with a camera in the list", arguments: [NotificationRecord.Source.digest, .test])

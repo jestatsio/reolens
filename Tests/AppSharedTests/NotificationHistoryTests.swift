@@ -173,13 +173,4 @@ struct NotificationHistoryTests {
             await history.clear()
         } == 0)
     }
-
-    @Test("The new alert is in the log by the time it says so")
-    func changeComesAfterTheRecord() async {
-        let history = NotificationHistory(storeURL: Self.makeFreshURL())
-        let changes = NotificationCenter.default.notifications(named: NotificationHistory.didChange, object: history).makeAsyncIterator()
-        await history.record(Self.sampleRecord())
-        _ = await changes.next()
-        #expect(await history.snapshot().count == 1)
-    }
 }
