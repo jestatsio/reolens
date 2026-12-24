@@ -37,6 +37,9 @@ targets:
       - path: Sources
       - path: Resources/Assets.xcassets
         buildPhase: resources
+      - path: ../Resources/DemoHome
+        type: folder
+        buildPhase: resources
     info:
       path: Resources/Info.plist
       properties:
@@ -450,6 +453,9 @@ targets:
           - "Reolens.appstore.entitlements"
           - "Widgets"
       - path: MacResources/Assets.xcassets
+        buildPhase: resources
+      - path: ../Resources/DemoHome
+        type: folder
         buildPhase: resources
     info:
       path: MacResources/Info.plist
