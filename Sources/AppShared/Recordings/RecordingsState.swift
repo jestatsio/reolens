@@ -108,8 +108,8 @@ struct UnsearchableCameras: Equatable {
     var reason: String? {
         guard isEveryCamera, let first = names.first else { return nil }
         return names.count == 1
-            ? "Reolens can't look up recordings on \(first), because its web access is off."
-            : "Reolens can't look up recordings on these cameras, because their web access is off."
+            ? "Reolens can't look up recordings on \(first), because its web access is off or missing."
+            : "Reolens can't look up recordings on these cameras, because their web access is off or missing."
     }
 
     /// For under "No Clips", which is only true for the others.

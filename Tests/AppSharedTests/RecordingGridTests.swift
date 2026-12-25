@@ -223,7 +223,7 @@ struct RecordingGridTests {
 
     @Test("cameras that can't be searched aren't loading and haven't failed, and their bookmarks still show")
     func cannotSearch() {
-        let text = "Reolens can't look up recordings on Front Door, because its web access is off."
+        let text = "Reolens can't look up recordings on Front Door, because its web access is off or missing."
         #expect(state(0, cannotSearch: text) == .cannotSearch(text))
         #expect(state(0, isLoading: true, missing: "missing", error: "no answer", cannotSearch: text) == .cannotSearch(text))
         #expect(state(2, RecordingFilter(bookmarksOnly: true), cannotSearch: text) == .clips)
