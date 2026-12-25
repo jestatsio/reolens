@@ -66,6 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   hub.**
 - **Bookmarks and Refresh are visible in Recordings on iPhone and iPad.**
 - **On iPhone, a tile no longer stays dimmed after you open its menu.**
+- **A recording waits for its picture.** With a slow camera, switching between
+  Low and High in the middle of a clip could leave the player empty or on an
+  old picture. It now keeps loading until the right one is there.
 - **Live video no longer repeats a refused password.** Cameras lock the
   account after a few wrong ones. Reolens now stops and says what to do.
 - **A camera that doesn't answer shows an error** instead of loading forever,
