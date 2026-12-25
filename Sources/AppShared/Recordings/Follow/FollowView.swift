@@ -80,6 +80,10 @@ struct FollowView: View {
     var body: some View {
         NavigationStack {
             content
+                #if os(macOS)
+                // The date is right above the picture there.
+                .padding(.top, 8)
+                #endif
                 .navigationTitle(FollowWords.title)
                 .navigationSubtitle(day.start.formatted(date: .abbreviated, time: .omitted))
                 .toolbarTitleDisplayMode(.inline)
@@ -178,7 +182,8 @@ struct FollowView: View {
             stage
                 .aspectRatio(16.0 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: isLow ? .infinity : nil)
-                .background(.black)
+                // Not behind the title, which would be black on black.
+                .background(.black, ignoresSafeAreaEdges: isLow ? [.leading, .bottom] : [])
                 .layoutPriority(1)
             // Where there is little room, everything scrolls.
             if typeSize.isAccessibilitySize || isLow {
@@ -235,7 +240,7 @@ struct FollowView: View {
         } else if player.isFinished {
             VStack(spacing: 12) {
                 Text(endText).multilineTextAlignment(.center)
-                Button("Start Over") { startOver() }.buttonStyle(.bordered)
+                Button("Start Over") { startOver() }.buttonStyle(.bordered).tint(.white)
             }
             .padding(16)
             .background(.black.opacity(0.65), in: .rect(cornerRadius: 16))
