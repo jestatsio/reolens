@@ -46,17 +46,6 @@ struct SettingsView: View {
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
         .padding()
-        .sheet(isPresented: $showingLog) {
-            NavigationStack {
-                NotificationLogView()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showingLog = false }
-                        }
-                    }
-            }
-            .frame(minWidth: 520, minHeight: 600)
-        }
         .sheet(isPresented: $showingDiagnostics) {
             NavigationStack {
                 DiagnosticsCenterView()
