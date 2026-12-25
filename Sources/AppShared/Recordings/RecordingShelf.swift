@@ -88,7 +88,10 @@ struct RecordingFilter: Equatable {
 
     func allows(_ item: RecordingItem) -> Bool {
         if bookmarksOnly, !item.isBookmarked { return false }
-        if !cameras.isEmpty, !cameras.contains(item.camera) { return false }
+        // Not by the whole key: a renamed camera is still the one that was chosen.
+        if !cameras.isEmpty, !cameras.contains(where: { $0.isCamera(item.camera.deviceID, channel: item.camera.channel) }) {
+            return false
+        }
         return kinds.isEmpty || !kinds.isDisjoint(with: item.detections)
     }
 }
@@ -123,7 +126,8 @@ enum RecordingShelf {
         }
     }
 
-    /// A section for each day, for bookmarks and search.
+    /// A section for each day, for bookmarks and search. For Bookmarks Only pass only the
+    /// items made from bookmarks, or a bookmarked clip shows twice.
     static func byDay(_ items: [RecordingItem], filter: RecordingFilter, calendar: Calendar = .current) -> [Section] {
         let days = Dictionary(grouping: newestFirst(items, filter)) { $0.start.map(calendar.startOfDay(for:)) }
         let style = Date.FormatStyle(

@@ -182,6 +182,13 @@ struct RecordingShelfTests {
         #expect(RecordingFilter(bookmarksOnly: true).isOn)
     }
 
+    @Test("a camera that was renamed is still the chosen one, and its neighbor on the hub isn't")
+    func renamedCamera() throws {
+        let before = Camera(deviceID: Self.door.deviceID, channel: Self.door.channel, label: "Porch")
+        let items = [try Self.item("door"), try Self.item("yard", camera: Self.yard)]
+        #expect(sections(items, RecordingFilter(cameras: [before])).flatMap { Self.names($0) } == ["door"])
+    }
+
     // MARK: - Bookmarks
 
     @Test("Bookmarks Only has the bookmarks of all days, by day, also when the clip is gone from the camera")

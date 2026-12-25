@@ -248,19 +248,22 @@ public final class RecordingsLoader {
         Self.subFileMatch(for: file, in: subFiles)
     }
 
-    /// Shared with `ClipDetails`.
+    /// Shared with `ClipDetails`. Of two that overlap equally long the earlier one wins,
+    /// whatever order the camera lists them in.
     nonisolated static func subFileMatch(for file: SearchFile, in subFiles: [SearchFile]) -> SearchFile? {
         guard let mainStart = file.startDate, let mainEnd = file.endDate else { return nil }
-        var best: (sub: SearchFile, overlap: TimeInterval)?
+        var best: (sub: SearchFile, start: Date, overlap: TimeInterval)?
         for sub in subFiles {
             guard let subStart = sub.startDate, let subEnd = sub.endDate else { continue }
             let lo = max(mainStart, subStart)
             let hi = min(mainEnd, subEnd)
             let overlap = hi.timeIntervalSince(lo)
             guard overlap > 0 else { continue }
-            if best == nil || overlap > best!.overlap {
-                best = (sub, overlap)
+            if let best {
+                let isEarlier = (subStart, sub.name) < (best.start, best.sub.name)
+                guard overlap > best.overlap || (overlap == best.overlap && isEarlier) else { continue }
             }
+            best = (sub, subStart, overlap)
         }
         return best?.sub
     }

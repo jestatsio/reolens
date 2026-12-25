@@ -63,6 +63,18 @@ struct ClipDetailsTests {
         #expect(details["b"] == ClipDetails())
     }
 
+    @Test("of two Low clips that overlap equally long the earlier one is taken, in any order")
+    func lowClipTie() async throws {
+        let clip = [try file("a", 8, 0...10)]
+        let early = try file("z early", 8, 0...5), late = try file("b late", 8, 5...10)
+        for answer in [found(early, late), found(late, early)] {
+            let hub = Hub()
+            hub.lowAnswers = [answer]
+            let details = await load(clip, from: hub)
+            #expect(details["a"]?.low == early)
+        }
+    }
+
     @Test("a busy hub is asked once more, after a wait")
     func busyOnce() async throws {
         let hub = Hub(), low = try file("low", 8)
