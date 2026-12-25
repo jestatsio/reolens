@@ -2,16 +2,8 @@ import XCTest
 
 /// 0.6.0 plan §D — XCUITest journey suite for the iOS app.
 ///
-/// Without real Reolink hardware on a CI simulator, the journeys
-/// here exercise reachability + empty-state correctness rather than
-/// real recording playback / motion delivery. That's enough to catch
-/// SwiftUI structural regressions across the three highest-risk
-/// surfaces from the release plan:
-///
-/// - **Recordings**: empty-state copy, AI filter pills present.
-/// - **Notifications**: Settings → Notifications → Diagnostics
-///   sections render without crashing on first appear.
-/// - **Activity**: opens from Settings.
+/// Without real Reolink hardware on a CI simulator, these check that every
+/// section can be reached and shows its empty state.
 ///
 /// Each test launches a fresh app instance so state from prior
 /// scenarios doesn't bleed.
@@ -21,32 +13,50 @@ final class ReolensiOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    // MARK: - Launch
-
     @MainActor
-    func testColdLaunchExposesPrimaryNavigation() throws {
+    private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-ReolensUITestMode", "1"]
         app.launch()
+        return app
+    }
 
-        // iPhone shows a TabView with Live / Recordings / Devices /
-        // Settings; iPad shows a sidebar split with the same labels
-        // under different parent elements. Either way, the Settings
-        // affordance should be reachable.
-        let settingsHit = waitForElement(app, label: "Settings", timeout: 15)
-        XCTAssertTrue(
-            settingsHit != nil,
-            "Cold launch should expose a Settings entry point (tab bar or sidebar)"
-        )
+    // MARK: - Sections
+
+    @MainActor
+    func testIPhoneKeepsFourTabsWhenTurned() throws {
+        let app = launch()
+        for name in ["Live", "Activity", "Recordings", "Settings"] {
+            XCTAssertTrue(app.tabBars.buttons[name].waitForExistence(timeout: 15), "\(name) tab is missing")
+        }
+        XCTAssertFalse(app.tabBars.buttons["Devices"].exists)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.tabBars.buttons["Activity"].waitForExistence(timeout: 5), "Turning the iPhone removed the tabs")
+    }
+
+    @MainActor
+    func testActivityStartsEmpty() throws {
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["Activity"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Activity"].tap()
+        XCTAssertTrue(app.staticTexts["No alerts yet"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testLiveOpensAddCamera() throws {
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Live"].tap()
+        app.buttons["Add Camera"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Add Camera"].waitForExistence(timeout: 8))
     }
 
     // MARK: - Settings → Notifications
 
     @MainActor
     func testSettingsNotificationsSectionRenders() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-ReolensUITestMode", "1"]
-        app.launch()
+        let app = launch()
 
         guard let settings = waitForElement(app, label: "Settings", timeout: 15) else {
             XCTFail("Settings entry point not visible on launch")
@@ -61,41 +71,6 @@ final class ReolensiOSUITests: XCTestCase {
         XCTAssertTrue(
             notificationsHeader.waitForExistence(timeout: 8),
             "Settings should expose a Notifications section header"
-        )
-    }
-
-    // MARK: - Activity reachable
-
-    @MainActor
-    func testSettingsOpensActivity() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-ReolensUITestMode", "1"]
-        app.launch()
-
-        guard let settings = waitForElement(app, label: "Settings", timeout: 15) else {
-            XCTFail("Settings entry point not visible on launch")
-            return
-        }
-        settings.tap()
-
-        // The Activity row sits below the fold; scroll the
-        // form until it's visible. Cap the scroll attempts so a
-        // genuinely-missing row fails fast instead of looping.
-        let row = app.staticTexts["Activity"]
-        var attempts = 0
-        while !row.exists, attempts < 8 {
-            app.swipeUp()
-            attempts += 1
-        }
-        guard row.waitForExistence(timeout: 5) else {
-            XCTFail("Activity should be reachable from Settings")
-            return
-        }
-        row.tap()
-
-        XCTAssertTrue(
-            app.navigationBars["Activity"].waitForExistence(timeout: 5),
-            "The row should push Activity"
         )
     }
 

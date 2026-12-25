@@ -254,6 +254,56 @@ struct CameraStoreNavigationTests {
         #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id])
     }
 
+    @Test("Move Up and Move Down go one place, and stop at the ends")
+    func movesByOne() {
+        let store = makeStore()
+        store.move(porch.id, by: 1)
+        #expect(store.orderedCameras().map(\.id) == [yard.id, porch.id])
+        store.move(porch.id, by: 1)
+        store.move(yard.id, by: -1)
+        store.move(UUID(), by: 1)
+        #expect(store.orderedCameras().map(\.id) == [yard.id, porch.id])
+        store.move(porch.id, by: -1)
+        #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id])
+    }
+
+    @Test("the app reopens the last camera, or the list when that camera is gone")
+    func reopensLastCamera() {
+        #expect(makeStore().selection == nil)
+        preferences.lastViewedCameraID = yard.id
+        #expect(makeStore().selection == .device(yard.id))
+        preferences.lastViewedCameraID = UUID()
+        #expect(makeStore().selection == nil)
+    }
+
+    @Test("opening a camera is remembered, going back to the list doesn't forget it")
+    func remembersCamera() {
+        let store = makeStore()
+        store.selection = .channel(deviceID: yard.id, channel: 1)
+        store.selection = nil
+        #expect(preferences.lastViewedCameraID == yard.id)
+    }
+
+    @Test("the sidebar's first camera isn't taken for one the person chose")
+    func firstCamera() {
+        let store = makeStore()
+        store.moveCameras(fromOffsets: [1], toOffset: 0)
+        store.openFirstCamera()
+        #expect(store.selection == .device(yard.id))
+        #expect(preferences.lastViewedCameraID == nil)
+    }
+
+    @Test("an alert's clip is forgotten when the person opens another camera")
+    func leavesAlert() {
+        let store = makeStore()
+        AppIntentFocus.request(.recording(deviceID: porch.id, channelID: 0, at: .now))
+        store.applyPendingIntentFocus()
+        store.selection = .channel(deviceID: porch.id, channel: 0)
+        #expect(store.pendingRecordingScroll != nil)
+        store.livePath = []
+        #expect(store.pendingRecordingScroll == nil)
+    }
+
     private func hub(in store: CameraStore) {
         openSession(porch, in: store).channels = [
             ChannelStatus(channel: 0, name: "Garden Gate", online: 1, typeInfo: nil),

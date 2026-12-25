@@ -46,6 +46,11 @@
 	<array>
 		<string>io.reolens.camera-detail</string>
 	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
@@ -77,18 +82,6 @@
 			<string>Reolens channel drag payload</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.reolens.channelDrag</string>
-			<key>UTTypeTagSpecification</key>
-			<dict/>
-		</dict>
-		<dict>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-			</array>
-			<key>UTTypeDescription</key>
-			<string>Reolens device drag payload</string>
-			<key>UTTypeIdentifier</key>
-			<string>com.reolens.deviceDrag</string>
 			<key>UTTypeTagSpecification</key>
 			<dict/>
 		</dict>
