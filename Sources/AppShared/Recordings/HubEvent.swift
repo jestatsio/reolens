@@ -141,7 +141,7 @@ public enum AnyJSON: Decodable, Sendable {
     public var int: Int? {
         switch self {
         case .int(let v): v
-        case .double(let v): Int(v)
+        case .double(let v): Int(exactly: v.rounded(.towardZero))
         case .string(let s): Int(s)
         default: nil
         }
