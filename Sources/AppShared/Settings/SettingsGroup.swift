@@ -121,6 +121,10 @@ extension CameraReach {
         }
     }
 
+    var onlineCount: Int {
+        if case .connected(let online, _) = self { online } else { 0 }
+    }
+
     var text: String {
         switch self {
         case .needsPassword: "Needs a password"

@@ -1,0 +1,40 @@
+import Foundation
+import ReolinkAPI
+import Testing
+@testable import AppShared
+
+@Suite("Cameras in Settings") struct CamerasSettingsTests {
+    let entry = CameraEntry(displayName: "Home Hub", host: "10.0.0.5", username: "admin")
+    @Test("What the Cameras group says", arguments: [
+        ([], GroupStatus("None added")),
+        ([.connected(online: 5, of: 5), .connected(online: 1, of: 1)], GroupStatus("6 online")),
+        ([.connected(online: 4, of: 5), .connected(online: 1, of: 1)], GroupStatus("5 of 6 online", needsAttention: true)),
+        ([.connected(online: 5, of: 5), .failed], GroupStatus("5 of 6 online", needsAttention: true)),
+        ([.connected(online: 5, of: 5), .needsPassword], GroupStatus("1 needs a password", needsAttention: true)),
+        ([.connected(online: 5, of: 5), .connecting], GroupStatus("Connecting")),
+    ] as [([CameraReach], GroupStatus)])
+    func status(cameras: [CameraReach], expected: GroupStatus) {
+        #expect(CamerasSettings.status(cameras) == expected)
+    }
+    @Test("A single camera is one row, also before it connects") func single() {
+        let porch = ChannelStatus(channel: 0, name: "On camera", online: 1, typeInfo: nil)
+        #expect(CamerasSettings.rows(for: entry, channels: []).map(\.title) == ["Home Hub"])
+        #expect(CamerasSettings.rows(for: entry, channels: [porch]).map(\.channel) == [0])
+    }
+    @Test("A hub is one row, then one for each camera") func hub() {
+        let rows = CamerasSettings.rows(for: entry, channels: [
+            ChannelStatus(channel: 0, name: "Porch", online: 1, typeInfo: nil),
+            ChannelStatus(channel: 2, name: " ", online: 0, typeInfo: "RLC"),
+        ])
+        #expect(rows.map(\.title) == ["Home Hub", "Porch", "Channel 3"])
+        #expect(rows.map(\.channel) == [nil, 0, 2])
+    }
+    @Test("Errors shown for a camera never contain its address", arguments: [true, false]) func messages(saving: Bool) {
+        let url = URL(string: "https://admin:pw@10.0.0.5/cgi-bin/api.cgi?token=abc")!
+        let error = URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: url, NSLocalizedDescriptionKey: "\(url)"])
+        let text = CamerasSettings.message(for: error, saving: saving)
+        #expect(!text.contains("10.0.0.5") && !text.contains("pw") && !text.contains("abc"))
+        #expect(CamerasSettings.message(for: CGIError(rspCode: CGIErrorCode.notSupport.rawValue), saving: saving)
+                == "This camera doesn't support this setting.")
+    }
+}

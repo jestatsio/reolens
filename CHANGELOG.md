@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Settings are in seven groups,** the same on every device: Cameras, Alerts,
   Always-on Mac, Viewing, iCloud & Passwords, Advanced and About.
+- **Each camera's settings in one place.** Settings > Cameras has a page for
+  every camera and hub: name, password, alerts, picture, privacy zones and
+  schedules.
 - **Adding a camera checks the password first.** A wrong one is reported right
   there, and the camera isn't saved. A camera that is switched off can still
   be added.
