@@ -21,7 +21,7 @@ struct AllRecordingsModelTests {
     private let hub = FakeRecordingsDataSource()
 
     private func model(waitForMore: @escaping @MainActor () async -> Void = {}) -> AllRecordingsModel {
-        AllRecordingsModel(cache: cache, index: index, waitForMore: waitForMore, waitWhileBusy: {})
+        AllRecordingsModel(cache: cache, index: index, descriptions: { [] }, waitForMore: waitForMore, waitWhileBusy: {})
     }
 
     private func clip(_ name: String, _ camera: CameraChannelKey, hour: Int = 8, on day: Date? = nil) -> ScopedRecording {
@@ -409,8 +409,11 @@ struct RecordingSearchTests {
         return file
     }
 
-    private func search(waitForTyping: @escaping @MainActor () async -> Void = {}) -> RecordingSearch {
-        RecordingSearch(index: index, history: history, waitForTyping: waitForTyping)
+    private func search(
+        descriptions: @escaping @MainActor () async -> [EventDescription] = { [] },
+        waitForTyping: @escaping @MainActor () async -> Void = {}
+    ) -> RecordingSearch {
+        RecordingSearch(index: index, history: history, descriptions: descriptions, waitForTyping: waitForTyping)
     }
 
     @Test("a search shows what it found, and an empty one nothing")
@@ -432,11 +435,11 @@ struct RecordingSearchTests {
         _ = await ingest("a", .person)
         let pause = AsyncSignal()
         var pauses = 0
-        let search = search {
+        let search = search(waitForTyping: {
             pauses += 1
             // Only the first letters are followed by more.
             if pauses == 1 { await pause.wait() }
-        }
+        })
         let first = Task { await search.run("peop", cameras: []) }
         await waitUntil { pauses == 1 }
         first.cancel()
@@ -472,6 +475,44 @@ struct RecordingSearchTests {
         search.remember("vehicles")
         await search.run("vehicles", cameras: [])
         #expect(history.entries == ["person", "people"])
+    }
+
+    @Test("a description shows alone when the search names no kind, and with the clips when it does")
+    func described() async {
+        _ = await ingest("a", .person)
+        let couch = EventDescription(
+            cameraID: door.deviceID, channel: 0, cameraName: "Front Door", detection: .pet, time: day, text: "Dog lying on a couch"
+        )
+        let search = search(descriptions: { [couch] })
+        await search.run("couch", cameras: [])
+        #expect(search.described == [couch])
+        #expect(search.hits.isEmpty)
+        search.remember("couch")
+        #expect(history.entries == ["couch"])
+        await search.run("people", cameras: [])
+        #expect(search.described.isEmpty)
+        #expect(search.hits.count == 1)
+        await search.run("umbrella", cameras: [])
+        #expect(search.hits.count == 1)
+
+        // A kind or a camera's name asks for clips, too.
+        _ = await ingest("b", .pet)
+        await search.run("dog", cameras: [])
+        #expect(search.described == [couch])
+        #expect(search.hits.count == 1)
+        await search.run("couch", cameras: [.init(cameraID: door.deviceID, name: "Couch")])
+        #expect(search.described == [couch])
+        #expect(search.hits.count == 1)
+
+        var filter = RecordingFilter()
+        #expect(filter.allows(couch))
+        filter.kinds = [.pet]
+        filter.cameras = [door]
+        #expect(filter.allows(couch))
+        filter.kinds = [.person]
+        #expect(!filter.allows(couch))
+        filter = RecordingFilter(bookmarksOnly: true)
+        #expect(!filter.allows(couch))
     }
 
     @Test("a hit is a clip with its kinds and the camera's name of today")

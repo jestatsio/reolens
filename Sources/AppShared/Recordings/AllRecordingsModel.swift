@@ -51,20 +51,24 @@ final class AllRecordingsModel {
 
     @ObservationIgnored private let cache: RecordingsCache
     @ObservationIgnored private let index: RecordingIndex
+    @ObservationIgnored private let descriptions: @MainActor () async -> [EventDescription]
     @ObservationIgnored private let waitForMore: @MainActor () async -> Void
     @ObservationIgnored private let waitWhileBusy: @MainActor () async -> Void
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var loadingDetails: Task<Void, Never>?
     @ObservationIgnored private var isOnScreen = true
 
-    /// - Parameter waitForMore: Several cameras often connect in a row.
+    /// - Parameters:
+    ///   - descriptions: All that this device has.
+    ///   - waitForMore: Several cameras often connect in a row.
     init(
-        cache: RecordingsCache, index: RecordingIndex,
+        cache: RecordingsCache, index: RecordingIndex, descriptions: @escaping @MainActor () async -> [EventDescription],
         waitForMore: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(500)) },
         waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
     ) {
         self.cache = cache
         self.index = index
+        self.descriptions = descriptions
         self.waitForMore = waitForMore
         self.waitWhileBusy = waitWhileBusy
     }
@@ -223,6 +227,11 @@ final class AllRecordingsModel {
         }
     }
 
+    /// After a description came or went.
+    func descriptionsChanged(_ scope: Scope) async {
+        if digest != nil { await summarize(scope) }
+    }
+
     private func summarize(_ scope: Scope) async {
         guard let day = shownDay, Calendar.current.isDateInToday(day) else { return }
         guard unanswered.isEmpty, scope.silent.isEmpty else {
@@ -233,12 +242,14 @@ final class AllRecordingsModel {
         let summaries = scope.cameras.map { camera in
             let own = clips[camera] ?? []
             return EventSummarizer.CameraSummary(
-                cameraID: camera.deviceID, cameraName: camera.label, totalClips: own.count,
+                cameraID: camera.deviceID, channel: camera.channel, cameraName: camera.label, totalClips: own.count,
                 triggers: own.flatMap(\.file.triggers).reduce(into: [:]) { $0[$1, default: 0] += 1 }
             )
         }
-        let digest = await EventSummarizer.shared.summarize(day: day, perCamera: summaries)
-        if !Task.isCancelled { self.digest = digest }
+        let shown = rows
+        let digest = await EventSummarizer.shared.summarize(day: day, perCamera: summaries, descriptions: await descriptions())
+        // A load that began meanwhile makes its own.
+        if !Task.isCancelled, shownDay == day, rows == shown, unanswered.isEmpty { self.digest = digest }
     }
 
     /// Starts are read once, because that is slow.

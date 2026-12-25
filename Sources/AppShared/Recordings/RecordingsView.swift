@@ -50,6 +50,7 @@ public struct RecordingsView: View {
         screen
             .task(id: LoadKey(day: loader.selectedDate, canSearch: canSearch)) { await reload() }
             .task { await loadBookmarks() }
+            .onActive { if store.places.sample == nil { Task { await LateDescriptions.shared.fetch() } } }
             // SwiftUI cancels only the load in `task`, not one from a button.
             .onAppear { isOnScreen = true }
             .onDisappear {

@@ -98,6 +98,12 @@ struct RecordingFilter: Equatable {
         }
         return kinds.isEmpty || !kinds.isDisjoint(with: item.detections)
     }
+
+    /// A description isn't a bookmark.
+    func allows(_ description: EventDescription) -> Bool {
+        !bookmarksOnly && (kinds.isEmpty || kinds.contains(description.detection))
+            && (cameras.isEmpty || cameras.contains { $0.isCamera(description.cameraID, channel: description.channel) })
+    }
 }
 
 /// Clips and bookmarks in sections, newest first.

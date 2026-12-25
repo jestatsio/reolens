@@ -7,6 +7,7 @@ struct ClipDemo: View {
     var state = ClipState.playing
     var hasStrip = false
     var isBookmarked = false
+    var sentence: String?
     var progress = ClipProgress(isComplete: true)
     @State var showsInfo = false
     @State private var openID = Self.first.id
@@ -32,7 +33,7 @@ struct ClipDemo: View {
                 quality: quality, qualities: [.low, .high], choose: { quality = $0 }, retry: {},
                 bookmark: ClipBookmark(isOn: isBookmarked) {},
                 shared: PlayableRecordingTransferable(recording: clip, quality: quality), export: { _ in },
-                rows: rows, strip: strip, showsInfo: $showsInfo
+                rows: rows, sentence: sentence, strip: strip, showsInfo: $showsInfo
             ) {
                 Color.black.overlay { if let picture { FilledPicture(jpeg: picture) } }.clipped()
             }
@@ -74,7 +75,7 @@ struct ClipDemo: View {
 }
 #else
 #Preview("With the strip") {
-    ClipDemo(hasStrip: true)
+    ClipDemo(hasStrip: true, sentence: "Person standing by a door")
 }
 
 #Preview("On its side", traits: .landscapeLeft) {

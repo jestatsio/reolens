@@ -8,38 +8,55 @@ import SwiftUI
 @Observable
 final class RecordingSearch {
     private(set) var hits: [RecordingIndex.IndexedRecording] = []
+    /// AI descriptions with the words of the search, newest first.
+    private(set) var described: [EventDescription] = []
     /// What `hits` are for. Nil before the first search.
     private(set) var prompt: String?
 
     @ObservationIgnored private let index: RecordingIndex
     let history: NLSearchHistory
+    @ObservationIgnored private let descriptions: @MainActor () async -> [EventDescription]
     @ObservationIgnored private let waitForTyping: @MainActor () async -> Void
     /// What the person has asked for, and not only typed.
     @ObservationIgnored private var asked: String?
+    /// Only the newest search may change anything.
+    @ObservationIgnored private var runs = 0
 
-    /// - Parameter waitForTyping: Until the person pauses. Every letter starts a new search.
+    /// - Parameters:
+    ///   - descriptions: All that this device has.
+    ///   - waitForTyping: Until the person pauses. Every letter starts a new search.
     init(
-        index: RecordingIndex, history: NLSearchHistory,
+        index: RecordingIndex, history: NLSearchHistory, descriptions: @escaping @MainActor () async -> [EventDescription],
         waitForTyping: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(300)) }
     ) {
         self.index = index
         self.history = history
+        self.descriptions = descriptions
         self.waitForTyping = waitForTyping
     }
 
     func run(_ text: String, cameras: [RecordingNLSearcher.CameraHint]) async {
         let text = Self.trimmed(text)
+        runs += 1
+        let run = runs
         if text != asked { asked = nil }
         guard !text.isEmpty else {
             hits = []
+            described = []
             prompt = nil
             return
         }
         await waitForTyping()
-        if Task.isCancelled { return }
-        let found = await index.query(RecordingNLSearcher().plan(prompt: text, availableCameras: cameras))
-        if Task.isCancelled { return }
-        hits = found
+        if Task.isCancelled || run != runs { return }
+        let searcher = RecordingNLSearcher(), plan = searcher.plan(prompt: text, availableCameras: cameras)
+        let found = await index.query(plan)
+        let all = await descriptions()
+        // Not here on the main actor: a month can have thousands.
+        let matches = await Task.detached { searcher.matches(prompt: text, in: all) }.value
+        if Task.isCancelled || run != runs { return }
+        // Without a kind or a camera, the clips are all there are, and would hide what was found.
+        hits = plan.tagFilter.isEmpty && plan.cameraIDs.isEmpty && !matches.isEmpty ? [] : found
+        described = matches
         prompt = text
         record()
     }
@@ -55,7 +72,7 @@ final class RecordingSearch {
         guard let prompt, prompt == asked else { return }
         asked = nil
         // Only what found something is worth suggesting again.
-        if !hits.isEmpty { history.record(prompt) }
+        if !hits.isEmpty || !described.isEmpty { history.record(prompt) }
     }
 
     /// Whether the answer to `text` isn't there yet.
@@ -91,16 +108,25 @@ struct RecordingSearchResults: View {
     @Binding var text: String
     /// The hits that the filter lets through.
     let sections: [RecordingShelf.Section]
+    /// The descriptions that the filter lets through.
+    let described: [EventDescription]
+    let cameras: [CameraChannelKey]
     let handlers: RecordingHandlers
     let showAll: () -> Void
+    let showDay: (Date) -> Void
     @State private var selection: String?
 
     var body: some View {
-        if !sections.isEmpty {
+        if !sections.isEmpty || !described.isEmpty {
             RecordingGrid(sections: sections, showsCamera: true, selection: $selection, handlers: handlers) {
                 SearchPrivacyNote()
+                if !described.isEmpty {
+                    FoundDescriptions(descriptions: described, cameras: cameras, showDay: showDay)
+                        // A new search starts short again.
+                        .id(search.prompt)
+                }
             }
-        } else if !search.hits.isEmpty {
+        } else if !search.hits.isEmpty || !search.described.isEmpty {
             message { NoClipsMatch(showAll: showAll) }
         } else if search.isSearching(text) {
             message {
@@ -124,6 +150,50 @@ struct RecordingSearchResults: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
         }
+    }
+}
+
+/// Above the clips: what AI descriptions say, each with its camera and time.
+private struct FoundDescriptions: View {
+    let descriptions: [EventDescription]
+    let cameras: [CameraChannelKey]
+    let showDay: (Date) -> Void
+    @State private var showsAll = false
+
+    private static let few = 5
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 8) {
+            Text("Descriptions")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            ForEach(showsAll ? descriptions : Array(descriptions.prefix(Self.few)), id: \.self) { row(for: $0) }
+            if !showsAll, descriptions.count > Self.few {
+                Button("Show All \(descriptions.count)") { showsAll = true }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Show all \(descriptions.count) descriptions")
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func row(for description: EventDescription) -> some View {
+        let camera = cameras.first { $0.isCamera(description.cameraID, channel: description.channel) }?.label ?? description.cameraName
+        let time = description.time.formatted(date: .abbreviated, time: .shortened)
+        return Button { showDay(description.time) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(description.text, systemImage: "sparkles")
+                Text("\(camera) · \(time)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("AI description: \(description.text), \(camera), \(time)")
+        .accessibilityHint("Shows the clips of that day.")
     }
 }
 

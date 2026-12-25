@@ -38,6 +38,8 @@ struct ClipScreen<Video: View>: View {
     let shared: PlayableRecordingTransferable
     let export: (RecordingExportDestination) -> Void
     let rows: [(name: String, value: String)]
+    /// What an AI description says about it.
+    var sentence: String?
     var strip: ClipStripView?
     @Binding var showsInfo: Bool
     @ViewBuilder let video: () -> Video
@@ -50,6 +52,15 @@ struct ClipScreen<Video: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             stage.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let sentence, hasRoomBelow {
+                Label(sentence, systemImage: "sparkles")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("AI description: \(sentence)")
+            }
             if let strip, !fillsWindow {
                 strip.padding(.vertical, 8)
             }
@@ -78,6 +89,15 @@ struct ClipScreen<Video: View>: View {
     private var fillsWindow: Bool {
         #if os(iOS)
         heightClass == .compact
+        #else
+        true
+        #endif
+    }
+
+    /// Not on an iPhone on its side, where the video needs all of it.
+    private var hasRoomBelow: Bool {
+        #if os(iOS)
+        heightClass != .compact
         #else
         true
         #endif

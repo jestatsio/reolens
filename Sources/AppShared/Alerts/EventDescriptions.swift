@@ -154,9 +154,10 @@ extension [EventDescription] {
         texts(cameraID: cameraID, channel: channel, from: start, to: end).first
     }
 
-    /// All inside a clip's time range, earliest first.
+    /// All inside a clip's time range, earliest first. Its end belongs to the next clip,
+    /// which often starts in the same second.
     public func texts(cameraID: UUID, channel: Int, from start: Date, to end: Date) -> [String] {
-        filter { $0.cameraID == cameraID && $0.channel == channel && $0.time >= start && $0.time <= end }
+        filter { $0.cameraID == cameraID && $0.channel == channel && $0.time >= start && ($0.time < end || $0.time == start) }
             .sorted { $0.time < $1.time }.map(\.text)
     }
 
