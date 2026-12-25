@@ -249,7 +249,7 @@ final class AllRecordingsModel {
         let shown = rows
         let digest = await EventSummarizer.shared.summarize(day: day, perCamera: summaries, descriptions: await descriptions())
         // A load that began meanwhile makes its own.
-        if !Task.isCancelled, shownDay == day, rows == shown { self.digest = digest }
+        if !Task.isCancelled, shownDay == day, rows == shown, unanswered.isEmpty { self.digest = digest }
     }
 
     /// Starts are read once, because that is slow.

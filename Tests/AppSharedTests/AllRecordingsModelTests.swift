@@ -495,6 +495,15 @@ struct RecordingSearchTests {
         await search.run("umbrella", cameras: [])
         #expect(search.hits.count == 1)
 
+        // A kind or a camera's name asks for clips, too.
+        _ = await ingest("b", .pet)
+        await search.run("dog", cameras: [])
+        #expect(search.described == [couch])
+        #expect(search.hits.count == 1)
+        await search.run("couch", cameras: [.init(cameraID: door.deviceID, name: "Couch")])
+        #expect(search.described == [couch])
+        #expect(search.hits.count == 1)
+
         var filter = RecordingFilter()
         #expect(filter.allows(couch))
         filter.kinds = [.pet]
