@@ -163,6 +163,7 @@ struct ReolensiOSApp: App {
                 .environment(store)
                 .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
     }
 }
 

@@ -51,6 +51,7 @@ public enum CameraContinuity {
         // entries across the wire — without it, large activities can
         // arrive with empty `userInfo` on the receiving device.
         activity.requiredUserInfoKeys = [UserInfoKey.cameraID]
+        activity.targetContentIdentifier = EventNotifier.mainWindowID
         return activity
     }
 
@@ -92,6 +93,7 @@ public extension View {
             }
             activity.userInfo = info
             activity.requiredUserInfoKeys = [CameraContinuity.UserInfoKey.cameraID]
+            activity.targetContentIdentifier = EventNotifier.mainWindowID
         }
     }
 }
