@@ -16,13 +16,13 @@ struct LocalAPISettings: View {
         // Never hidden while it's on.
         if AppPreferences.showsLocalAPI(developerMode: store.developerMode, isOn: runLocalAPI) {
             Section {
-                Toggle(isOn: $runLocalAPI) {
+                // Not `onChange`: turned off, this whole section can go away before that runs.
+                Toggle(isOn: Binding(get: { runLocalAPI }, set: { on in
+                    LocalAPIController.shared.setEnabled(on, store: store)
+                    loadAPITokens()
+                })) {
                     Text("Local API")
                     Text("Lets other apps on your network use your cameras with a token.")
-                }
-                .onChange(of: runLocalAPI) { _, newValue in
-                    LocalAPIController.shared.setEnabled(newValue, store: store)
-                    loadAPITokens()
                 }
                 if runLocalAPI {
                     if LocalAPIController.shared.startFailed {

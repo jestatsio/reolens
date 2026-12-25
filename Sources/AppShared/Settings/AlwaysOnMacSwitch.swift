@@ -74,7 +74,10 @@ public final class AlwaysOnMacSwitch {
 
     /// Reads everything again. The user can change the login item in System Settings.
     func refresh() {
-        loginItem = actions.loginItem()
+        let now = actions.loginItem()
+        // The user changed it, so an earlier refusal says nothing about it any more.
+        if now != loginItem { loginRefused = false }
+        loginItem = now
         missing = Part.allCases.filter { part in
             switch part {
             case .watch: !defaults.bool(forKey: AppPreferences.runAsHubKey)
@@ -89,16 +92,17 @@ public final class AlwaysOnMacSwitch {
     /// Turns on what is missing, or turns everything off.
     func set(_ on: Bool) {
         refresh()
-        loginRefused = false
+        var refused = false
         if !on || missing.contains(.watch) || missing.contains(.relay) { actions.watchAndRelay(on) }
         if !on || missing.contains(.menuBar) { actions.menuBar(on) }
         if on == (loginItem == .off) {
             do {
                 try actions.setLoginItem(on)
             } catch {
-                loginRefused = true
+                refused = true
             }
         }
         refresh()
+        loginRefused = refused
     }
 }

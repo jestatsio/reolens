@@ -23,6 +23,9 @@ public enum TVCredentialSync {
     @Observable
     package final class State {
         package fileprivate(set) var uploadFailed = false
+        /// Sharing is being turned on or off. Here and not in the page, because the page
+        /// can be closed, or open in two windows.
+        package var isChanging = false
     }
 
     package static let state = State()

@@ -79,6 +79,18 @@ import Testing
         #expect(sut.loginRefused)
         #expect(sut.missing == [.watch, .relay, .menuBar])
     }
+    @Test("After a refusal, a change in System Settings clears the message", arguments: [true, false])
+    func fixedOutside(turnedOn: Bool) {
+        let mac = FakeMac(login: turnedOn ? .off : .on)
+        mac.refuses = true
+        let sut = mac.makeSwitch()
+        sut.set(turnedOn)
+        sut.refresh()
+        #expect(sut.loginRefused, "nothing changed yet")
+        mac.login = turnedOn ? .on : .off
+        sut.refresh()
+        #expect(!sut.loginRefused)
+    }
     @Test("A login item switched off in System Settings is noticed") func changedOutside() {
         let mac = FakeMac(on: [true, true, true], login: .on)
         let sut = mac.makeSwitch()
@@ -90,10 +102,10 @@ import Testing
 
 @Suite("Always-on Mac status") struct AlwaysOnMacStatusTests {
     private func status(
-        _ setup: SetupState = .on, _ iCloud: ICloudState = .ready, types: Bool = true,
+        _ setup: SetupState = .on, _ iCloud: ICloudState = .ready, types: Bool = true, muted: Bool = false,
         cameras: [CameraReach] = [.connected(online: 5, of: 5)], login: AlwaysOnMacSwitch.LoginItem = .on
     ) -> GroupStatus {
-        AlwaysOnMacSettings.status(setup: setup, iCloud: iCloud, anyEventType: types, cameras: cameras, loginItem: login)
+        AlwaysOnMacSettings.status(setup: setup, iCloud: iCloud, anyEventType: types, allCamerasMuted: muted, cameras: cameras, loginItem: login)
     }
     @Test("Off, partly set up, working") func setup() {
         #expect(status(.off, .unavailable, cameras: []) == GroupStatus("Off"))
@@ -106,6 +118,7 @@ import Testing
         #expect(status(.on, .unavailable) == problem("iCloud isn't available"))
         #expect(status(.on, .accountChanged) == problem("iCloud account changed"))
         #expect(status(types: false) == problem("No event types on"))
+        #expect(status(muted: true) == problem("All cameras muted"))
         #expect(status(cameras: []) == problem("No cameras"))
         #expect(status(cameras: [.connected(online: 1, of: 1), .needsPassword]) == problem("1 camera needs a password"))
         #expect(status(cameras: [.connected(online: 1, of: 1), .failed]) == problem("1 camera is offline"))

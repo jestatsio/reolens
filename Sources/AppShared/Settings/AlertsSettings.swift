@@ -10,13 +10,11 @@ struct AlertsSettings: View {
     @State private var notifier = EventNotifier.shared
 
     static func status(store: CameraStore) -> GroupStatus? {
-        let cameras = store.orderedCameras()
-        let muting = CameraNotificationPreferences.shared
-        return status(
+        status(
             enabled: EventNotifier.shared.enabled,
             permission: EventNotifier.shared.permissionStatus,
             anyEventType: EventNotifier.shared.hasEventTypeOn,
-            allCamerasMuted: !cameras.isEmpty && cameras.allSatisfy { !muting.isNotificationsEnabled(for: $0.id) }
+            allCamerasMuted: store.allCamerasMuted
         )
     }
 

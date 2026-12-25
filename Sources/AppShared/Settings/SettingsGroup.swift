@@ -161,6 +161,20 @@ extension CameraStore {
         let session = session(for: id)
         return CameraReach(status: session?.status, channels: session?.liveChannels ?? [])
     }
+
+    /// Whether no camera can send an alert. Each of a hub's cameras has its own switch.
+    var allCamerasMuted: Bool {
+        !cameras.isEmpty && cameras.allSatisfy { entry in
+            Self.isMuted(entry.id, channels: session(for: entry.id)?.liveChannels.map(\.channel) ?? [])
+        }
+    }
+
+    static func isMuted(
+        _ id: UUID, channels: [Int], preferences: CameraNotificationPreferences = .shared
+    ) -> Bool {
+        guard !channels.isEmpty else { return !preferences.isNotificationsEnabled(for: id) }
+        return channels.allSatisfy { !preferences.isNotificationsEnabled(for: id, channel: $0) }
+    }
 }
 
 extension View {

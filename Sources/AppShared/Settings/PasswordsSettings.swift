@@ -3,7 +3,6 @@ import SwiftUI
 /// Settings > iCloud & Passwords.
 struct PasswordsSettings: View {
     @Environment(CameraStore.self) private var store
-    @State private var working = false
     @State private var problems: [PasswordSharing.Problem] = []
     @State private var result: String?
 
@@ -28,6 +27,8 @@ struct PasswordsSettings: View {
         case .on: return GroupStatus("Synced")
         }
     }
+
+    private var working: Bool { TVCredentialSync.state.isChanging }
 
     var body: some View {
         ICloudAccountNotice()
@@ -91,12 +92,12 @@ struct PasswordsSettings: View {
     /// One change at a time.
     private func run(_ action: @escaping @MainActor () async -> Void) {
         guard !working else { return }
-        working = true
+        TVCredentialSync.state.isChanging = true
         problems = []
         result = nil
         Task {
             await action()
-            working = false
+            TVCredentialSync.state.isChanging = false
         }
     }
 

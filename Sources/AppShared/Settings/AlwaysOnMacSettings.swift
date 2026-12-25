@@ -11,15 +11,19 @@ struct AlwaysOnMacSettings: View {
 
     static func status(store: CameraStore, alwaysOn: AlwaysOnMacSwitch?, iCloud: ICloudState) -> GroupStatus? {
         guard let alwaysOn else { return nil }
+        if store.camerasAreMissing, alwaysOn.setup == .on {
+            return GroupStatus("Can't read your cameras", needsAttention: true)
+        }
         return status(
             setup: alwaysOn.setup, iCloud: iCloud, anyEventType: EventNotifier.shared.hasEventTypeOn,
+            allCamerasMuted: store.allCamerasMuted,
             cameras: store.orderedCameras().map { store.reach(of: $0.id) }, loginItem: alwaysOn.loginItem
         )
     }
 
     /// Says "Working" only when alerts can go out.
     nonisolated static func status(
-        setup: SetupState, iCloud: ICloudState, anyEventType: Bool, cameras: [CameraReach],
+        setup: SetupState, iCloud: ICloudState, anyEventType: Bool, allCamerasMuted: Bool, cameras: [CameraReach],
         loginItem: AlwaysOnMacSwitch.LoginItem
     ) -> GroupStatus {
         func problem(_ text: String) -> GroupStatus { GroupStatus(text, needsAttention: true) }
@@ -35,6 +39,7 @@ struct AlwaysOnMacSettings: View {
         }
         if !anyEventType { return problem("No event types on") }
         if cameras.isEmpty { return problem("No cameras") }
+        if allCamerasMuted { return problem("All cameras muted") }
         let locked = cameras.count { $0 == .needsPassword }
         if locked > 0 { return problem(locked == 1 ? "1 camera needs a password" : "\(locked) cameras need a password") }
         let offline = cameras.map(\.offlineCount).reduce(0, +)
@@ -86,6 +91,11 @@ struct AlwaysOnMacSettings: View {
 
     private var cameras: some View {
         Section {
+            if store.camerasAreMissing {
+                Text(UnreadableCameraListView.message)
+            } else if store.cameras.isEmpty {
+                Text("Add a camera in Live.")
+            }
             ForEach(store.orderedCameras()) { entry in
                 let reach = store.reach(of: entry.id)
                 LabeledContent(entry.displayName) {

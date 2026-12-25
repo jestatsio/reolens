@@ -86,11 +86,7 @@ public struct PerCameraNotificationsSection: View {
     }
 
     private func channelLabel(for ch: ChannelStatus) -> String {
-        let trimmed = (ch.name ?? "").trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty {
-            return "Camera \(ch.channel + 1)"
-        }
-        return trimmed
+        ch.title
     }
 
     /// How many of the hub's cameras are muted, so that it shows without opening the hub.
