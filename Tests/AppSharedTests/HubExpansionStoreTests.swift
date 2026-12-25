@@ -65,4 +65,21 @@ struct HubExpansionStoreTests {
         store.setExpanded(false, for: id)
         #expect(store.collapsedHubs == before)
     }
+
+    @Test("A collapsed hub is still collapsed after an immediate restart")
+    func collapsedAfterRestart() {
+        let defaults = MemoryDefaults()
+        let id = UUID()
+        HubExpansionStore(kv: nil, defaults: defaults).setExpanded(false, for: id)
+        #expect(!HubExpansionStore(kv: nil, defaults: defaults).isExpanded(deviceID: id))
+    }
+
+    @Test("Only a list in iCloud replaces the one on this device")
+    func missingCloudListKeepsHubs() {
+        let mine = UUID(), other = UUID()
+        #expect(HubExpansionStore.hubs(cloud: nil, local: [mine.uuidString]) == [mine])
+        #expect(HubExpansionStore.hubs(cloud: [other.uuidString], local: [mine.uuidString]) == [other])
+        #expect(HubExpansionStore.hubs(cloud: [], local: [mine.uuidString]).isEmpty)
+        #expect(HubExpansionStore.hubs(cloud: nil, local: nil).isEmpty)
+    }
 }
