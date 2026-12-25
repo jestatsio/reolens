@@ -3,7 +3,8 @@ import ReolinkAPI
 
 /// The add-camera form on Mac, iPhone and iPad: cameras found on the network to
 /// choose from, an address to type instead, and one user name and password for
-/// all of them. Signs in before it saves. `AddCameraView` shows it as a sheet.
+/// all of them. Signs in before it saves. `AddCameraView` shows it as a sheet, and
+/// `FindStep` as a page of the wizard.
 ///
 /// Platform differences:
 /// - The Mac scans as soon as the form opens. iPhone and iPad wait for a tap the
@@ -16,8 +17,21 @@ import ReolinkAPI
 struct AddCameraForm: View {
     @Bindable var model: AddCameras
     @Binding var draft: CameraEntryDraft
+    /// Set in the wizard. Then it is a `SetupPage`, and nothing is looked for before a tap.
+    var setup: Setup?
     /// All that the person chose is saved. Gets every new camera.
     let onAdded: ([CameraEntry.ID]) -> Void
+
+    struct Setup {
+        let skipTitle: String
+        let skip: () -> Void
+        /// Cameras that came from iCloud and can't be used yet.
+        let needPassword: Int
+        let enterPasswords: () -> Void
+    }
+
+    static let permissionText =
+        "The first time, the system asks if Reolens may find devices on your local network. Choose Allow. Without it, Reolens can't reach your cameras, even if you type an address."
 
     @Environment(CameraStore.self) private var store
 
@@ -48,42 +62,79 @@ struct AddCameraForm: View {
     }
 
     var body: some View {
-        Form {
-            Group {
-                scanSection
-                // Next to the cameras it is about, where it can be seen.
-                anywaySection
-                addressSection
-                signInSection
+        page
+            // Both are tied to the form, so closing it stops them.
+            .task(id: scanRequest) {
+                if scanRequest > 0 {
+                    await model.scan(store.preferences)
+                    announceScan()
+                } else if setup == nil, AddCameras.scansAtOnce(store.preferences) {
+                    scanRequest = 1
+                }
             }
-            .disabled(model.isSigningIn)
-            Section {
-                Text("Passwords are stored on this device's Keychain. Your camera list and grid layout sync across devices via iCloud; passwords do not leave the device they were entered on unless you turn on sharing in Settings.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            .task(id: addRequest) {
+                if addRequest > 0 { await add() }
             }
-        }
-        .formStyle(.grouped)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(addTitle) { addRequest += 1 }
-                    .accessibilityLabel(targets.count > 1 ? "Add \(targets.count) Cameras" : "Add Camera")
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canAdd)
+            .cameraListSaveAlert(isPresented: $model.saveFailed)
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        if let setup {
+            SetupPage(
+                "Find Your Camera",
+                text: "Look for cameras on your network, or type an address. For a Home Hub, use the hub's address and password.",
+                next: SetupButton(title: "Sign In", isEnabled: canAdd) { addRequest += 1 },
+                skip: SetupButton(title: setup.skipTitle, isEnabled: !model.isSigningIn, action: setup.skip)
+            ) {
+                if setup.needPassword > 0 {
+                    Section {
+                        LabeledContent(setup.needPassword == 1 ? "1 camera came from iCloud." : "\(setup.needPassword) cameras came from iCloud.") {
+                            Button("Enter Passwords", action: setup.enterPasswords)
+                        }
+                    }
+                    .disabled(model.isSigningIn)
+                }
+                sections
             }
+        } else {
+            Form { sections }
+                .formStyle(.grouped)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(addTitle) { addRequest += 1 }
+                            .accessibilityLabel(targets.count > 1 ? "Add \(targets.count) Cameras" : "Add Camera")
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(!canAdd)
+                    }
+                }
         }
-        // Both are tied to the form, so closing it stops them.
-        .task(id: scanRequest) {
-            if scanRequest > 0 {
-                await model.scan(store.preferences)
-            } else if AddCameras.scansAtOnce(store.preferences) {
-                scanRequest = 1
-            }
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        Group {
+            scanSection
+            // Next to the cameras it is about, where it can be seen.
+            anywaySection
+            addressSection
+            signInSection
         }
-        .task(id: addRequest) {
-            if addRequest > 0 { await add() }
+        .disabled(model.isSigningIn)
+        Section {
+            Text("Passwords are stored on this device's Keychain. Your camera list and grid layout sync across devices via iCloud; passwords do not leave the device they were entered on unless you turn on sharing in Settings.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
-        .cameraListSaveAlert(isPresented: $model.saveFailed)
+    }
+
+    /// The wizard has room for one thing at a time, so VoiceOver says when it is done.
+    private func announceScan() {
+        guard setup != nil, !Task.isCancelled, !model.isDenied else { return }
+        let count = model.scan.devices.count
+        AccessibilityNotification.Announcement(
+            count == 0 ? "No cameras found" : count == 1 ? "1 camera found" : "\(count) cameras found"
+        ).post()
     }
 
     // MARK: - Cameras on the network
@@ -129,7 +180,7 @@ struct AddCameraForm: View {
             Text("Cameras on Your Network")
         } footer: {
             if scanRequest == 0 {
-                Text("The first time, the system asks if Reolens may find devices on your local network. Choose Allow. Without it, Reolens can't reach your cameras, even if you type an address.")
+                Text(Self.permissionText)
             }
         }
     }

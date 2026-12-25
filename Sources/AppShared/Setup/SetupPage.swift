@@ -17,18 +17,20 @@ struct SetupPage<Content: View>: View {
     private let title: String
     private let text: String
     private let next: SetupButton
+    private let other: SetupButton?
     private let skip: SetupButton?
     private let content: Content
 
     @AccessibilityFocusState private var titleHasFocus: Bool
 
     init(
-        _ title: String, text: String, next: SetupButton, skip: SetupButton? = nil,
+        _ title: String, text: String, next: SetupButton, other: SetupButton? = nil, skip: SetupButton? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.text = text
         self.next = next
+        self.other = other
         self.skip = skip
         self.content = content()
     }
@@ -77,13 +79,15 @@ struct SetupPage<Content: View>: View {
     private var buttons: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                skipButton
+                button(skip)
                 Spacer(minLength: 0)
+                button(other)
                 nextButton
             }
             VStack(spacing: 8) {
                 nextButton
-                skipButton
+                button(other)
+                button(skip)
             }
         }
         // The text above needs room, too.
@@ -105,10 +109,10 @@ struct SetupPage<Content: View>: View {
     }
 
     @ViewBuilder
-    private var skipButton: some View {
-        if let skip {
-            Button(skip.title, action: skip.action)
-                .disabled(!skip.isEnabled)
+    private func button(_ button: SetupButton?) -> some View {
+        if let button {
+            Button(button.title, action: button.action)
+                .disabled(!button.isEnabled)
         }
     }
 }
