@@ -40,6 +40,7 @@ struct TalkButton: View {
                         ForEach(Self.labels, id: \.self) { Text($0).hidden() }
                         Text(label)
                     }
+                    .multilineTextAlignment(.center)
                 }
             }
             .font(.subheadline.weight(.semibold))

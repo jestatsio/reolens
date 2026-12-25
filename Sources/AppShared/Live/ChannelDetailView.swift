@@ -191,6 +191,8 @@ struct ChannelDetailView: View {
                         .frame(width: fold?.video.width, height: fold?.video.height)
                     if showsControls, !isOver {
                         controls(.belowVideo)
+                            // As high as the text needs. Without this, a full half cuts it off.
+                            .fixedSize(horizontal: false, vertical: true)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                             .padding(fold == nil ? 0 : Self.spacing)
                             .frame(width: fold?.controls.width)
