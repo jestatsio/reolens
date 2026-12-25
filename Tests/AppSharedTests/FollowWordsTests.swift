@@ -33,6 +33,14 @@ extension FollowSample {
     }
 
     @Suite struct FollowWindowTests {
+        @Test("a row knows when its files are from, also after they change")
+        func recorded() {
+            var row = FollowRow(camera: door, files: [file("a", 0, 60), file("empty", 90, 90)])
+            #expect(row.recorded == [DateInterval(start: ten, end: ten + 60)])
+            row.files = [file("b", 100, 130)]
+            #expect(row.recorded == [DateInterval(start: ten + 100, end: ten + 130)])
+        }
+
         @Test("the time is in the middle, except at the ends of the day")
         func range() {
             #expect(FollowWindow.hour.range(around: ten, in: day) == DateInterval(start: ten - 1800, end: ten + 1800))

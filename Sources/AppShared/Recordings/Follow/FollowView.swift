@@ -24,6 +24,7 @@ struct FollowView: View {
     @Environment(\.verticalSizeClass) private var heightClass
     #endif
     @State private var player: FollowPlayer
+    @State private var ending: FollowEnding
     @State private var window = FollowWindow.tenMinutes
     @State private var descriptions: [EventDescription] = []
     /// Goes up with Try Again.
@@ -35,8 +36,10 @@ struct FollowView: View {
     /// - Parameters:
     ///   - sessions: Those of `cameras`. All of them must be able to search.
     ///   - quality: The one chosen in Settings.
+    ///   - ending: For whoever shows this, to end it once it has gone.
     init(
-        sessions: [CameraSession], cameras: [CameraChannelKey], day: Date, alert: Alert? = nil, quality: RecordingQuality
+        sessions: [CameraSession], cameras: [CameraChannelKey], day: Date, alert: Alert? = nil, quality: RecordingQuality,
+        ending: FollowEnding
     ) {
         let whole = Calendar.current.dateInterval(of: .day, for: day) ?? DateInterval(start: day, duration: 86_400)
         let sessions = Dictionary(sessions.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -54,6 +57,7 @@ struct FollowView: View {
         self.sources = sources
         self.day = whole
         self.quality = quality
+        _ending = State(wrappedValue: ending)
         _player = State(wrappedValue: FollowPlayer(
             cameras: cameras.filter { sessions[$0.deviceID] != nil }, at: alert?.time ?? whole.start, alertCamera: alert?.camera
         ) { stop in
@@ -69,6 +73,7 @@ struct FollowView: View {
         sources = []
         self.day = day
         quality = .high
+        _ending = State(wrappedValue: FollowEnding())
         _player = State(wrappedValue: player)
     }
 
@@ -117,14 +122,9 @@ struct FollowView: View {
             if isInBackground { player.rest() }
         }
         // The pictures of the list behind it wait, because a hub limits its connections.
-        .onAppear { ClipPictures.shared.setPlaying(Self.playingID, true) }
-        .onDisappear {
-            ClipPictures.shared.setPlaying(Self.playingID, false)
-            player.close()
-        }
+        .onAppear { ending.begin(player) }
+        .onDisappear { ending.end() }
     }
-
-    private static let playingID = "follow"
 
     // MARK: - Loading
 
@@ -180,8 +180,8 @@ struct FollowView: View {
                 .frame(maxWidth: .infinity, maxHeight: isLow ? .infinity : nil)
                 .background(.black)
                 .layoutPriority(1)
-            // Large text needs all the room below the picture.
-            if typeSize.isAccessibilitySize {
+            // Where there is little room, everything scrolls.
+            if typeSize.isAccessibilitySize || isLow {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         caption
@@ -190,6 +190,7 @@ struct FollowView: View {
                     }
                     .padding(16)
                 }
+                .frame(minWidth: isLow ? 320 : 0, minHeight: isLow ? 0 : 280)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     caption
@@ -198,7 +199,7 @@ struct FollowView: View {
                         .scrollBounceBehavior(.basedOnSize)
                 }
                 .padding([.horizontal, .top], 16)
-                .frame(minHeight: isLow ? 0 : 200)
+                .frame(minHeight: 280)
             }
         }
     }
@@ -226,19 +227,24 @@ struct FollowView: View {
 
     @ViewBuilder
     private var overlay: some View {
-        if player.current == nil, let empty = FollowWords.empty(player.rows) {
+        if player.current == nil, player.next == nil, let empty = FollowWords.empty(player.rows) {
             ViewThatFits(in: .vertical) {
                 message(empty)
                 ScrollView { message(empty) }
             }
         } else if player.isFinished {
             VStack(spacing: 12) {
-                Text(ending).multilineTextAlignment(.center)
+                Text(endText).multilineTextAlignment(.center)
                 Button("Start Over") { startOver() }.buttonStyle(.bordered)
             }
             .padding(16)
             .background(.black.opacity(0.65), in: .rect(cornerRadius: 16))
             .padding(16)
+        } else if player.isPaused, player.next == nil, player.current == nil || player.isWaiting {
+            // Back from the background: nothing loads until somebody asks for it.
+            Button("Play", systemImage: "play.fill") { player.togglePause() }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
         } else if player.current == nil {
             ProgressView(loadingText)
         } else if player.isWaiting {
@@ -261,7 +267,7 @@ struct FollowView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
-    private var ending: String {
+    private var endText: String {
         if !player.isFollowing { return "No more recordings from this camera on this day." }
         return isToday ? "That's all so far. New motion plays by itself." : "No more motion on this day."
     }
@@ -416,9 +422,17 @@ struct FollowView: View {
 
     private func stay(by step: Int) {
         let rows = player.rows
-        let now = player.current.flatMap { current in rows.firstIndex { $0.camera == current.stop.camera } }
-        let index = now.map { $0 + step } ?? 0
-        if rows.indices.contains(index) { player.stay(on: rows[index].camera, at: player.time) }
+        // Where a jump that still loads goes, so that pressing it twice moves two rows.
+        let shown = player.isWaiting ? player.next ?? player.current : player.current
+        let now = shown.flatMap { shown in rows.firstIndex { $0.camera == shown.stop.camera } }
+        var index = now.map { $0 + step } ?? 0
+        while rows.indices.contains(index) {
+            // One without a recording from then on has nothing to stay on.
+            if rows[index].recorded.contains(where: { $0.end > player.time }) {
+                return player.stay(on: rows[index].camera, at: player.time)
+            }
+            index += step
+        }
     }
 }
 
@@ -427,6 +441,28 @@ private extension FollowPlayer.Loaded {
 }
 
 // MARK: - Opening it
+
+/// Closes the player once, whichever way out SwiftUI reports: it can leave out `onDisappear`
+/// or `onDismiss`.
+@MainActor
+final class FollowEnding {
+    private var player: FollowPlayer?
+    private static let playingID = "follow"
+
+    func begin(_ player: FollowPlayer) {
+        guard self.player !== player else { return }
+        end()
+        self.player = player
+        ClipPictures.shared.setPlaying(Self.playingID, true)
+    }
+
+    func end() {
+        guard let player else { return }
+        self.player = nil
+        ClipPictures.shared.setPlaying(Self.playingID, false)
+        player.close()
+    }
+}
 
 /// What to follow.
 struct FollowRequest: Identifiable {
@@ -444,20 +480,21 @@ extension View {
 
 private struct FollowPresenter: ViewModifier {
     @Binding var request: FollowRequest?
+    @State private var ending = FollowEnding()
     @Environment(CameraStore.self) private var store
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        content.sheet(item: $request) { screen($0) }
+        content.sheet(item: $request, onDismiss: { ending.end() }) { screen($0) }
         #else
-        content.fullScreenCover(item: $request) { screen($0) }
+        content.fullScreenCover(item: $request, onDismiss: { ending.end() }) { screen($0) }
         #endif
     }
 
     private func screen(_ request: FollowRequest) -> some View {
         FollowView(
             sessions: request.sessions, cameras: request.cameras, day: request.day, alert: request.alert,
-            quality: store.preferences.defaultRecordingQuality
+            quality: store.preferences.defaultRecordingQuality, ending: ending
         )
         .cameraListSaveAlert(for: store)
     }

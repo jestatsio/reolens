@@ -89,7 +89,7 @@ private final class StandingClip: FollowClip {
     /// Moves a little each time, or the player would take it for stuck.
     var position: TimeInterval {
         steps += 1
-        return start + Double(steps % 2) * 0.01
+        return start + Double(steps) * 0.0001
     }
     private let start: TimeInterval
     private var steps = 0

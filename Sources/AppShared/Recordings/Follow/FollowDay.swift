@@ -11,11 +11,29 @@ struct FollowRow: Identifiable, Sendable {
     enum State: Sendable { case loading, ready, failed }
 
     let camera: CameraChannelKey
-    var state = State.loading
+    var state: State
     /// Both by start.
-    var files: [SearchFile] = [], spans: [MotionSpan] = []
+    var files: [SearchFile] { didSet { recorded = Self.recorded(files) } }
+    var spans: [MotionSpan]
+    /// When `files` are from. Worked out once, because the dates of a file are slow to read.
+    private(set) var recorded: [DateInterval]
 
     var id: CameraChannelKey { camera }
+
+    init(camera: CameraChannelKey, state: State = .loading, files: [SearchFile] = [], spans: [MotionSpan] = []) {
+        self.camera = camera
+        self.state = state
+        self.files = files
+        self.spans = spans
+        recorded = Self.recorded(files)
+    }
+
+    private static func recorded(_ files: [SearchFile]) -> [DateInterval] {
+        files.compactMap { file in
+            guard let start = file.startDate, let end = file.endDate, end > start else { return nil }
+            return DateInterval(start: start, end: end)
+        }
+    }
 }
 
 /// Asks the cameras what they recorded on one day, and when something moved.

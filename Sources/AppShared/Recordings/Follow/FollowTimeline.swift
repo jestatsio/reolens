@@ -50,8 +50,9 @@ struct FollowTimeline: View {
     let step: (_ isForward: Bool) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// While a finger moves the time. The window stands still then.
-    @State private var drag: Drag?
+    /// While a finger moves the time. The window stands still then. Also ends when the system
+    /// takes the touch away.
+    @GestureState private var drag: Drag?
 
     private struct Drag {
         /// The person can also have meant to scroll the rows.
@@ -76,13 +77,13 @@ struct FollowTimeline: View {
 
     private func scale(_ range: DateInterval, _ time: Date) -> some View {
         HStack {
-            Text(range.start, format: .dateTime.hour().minute())
+            if !typeSize.isAccessibilitySize { Text(range.start, format: .dateTime.hour().minute()) }
             Spacer()
             Text(time, format: .dateTime.hour().minute().second())
                 .fontWeight(.semibold)
                 .foregroundStyle(.primary)
             Spacer()
-            Text(range.end, format: .dateTime.hour().minute())
+            if !typeSize.isAccessibilitySize { Text(range.end, format: .dateTime.hour().minute()) }
         }
         .font(.caption)
         .monospacedDigit()
@@ -105,6 +106,12 @@ struct FollowTimeline: View {
     // MARK: - One camera
 
     private static let nameWidth: CGFloat = 120
+    #if os(macOS)
+    private static let rowHeight: CGFloat = 34
+    #else
+    /// For a finger.
+    private static let rowHeight: CGFloat = 44
+    #endif
 
     private func row(for row: FollowRow, range: DateInterval, time: Date) -> some View {
         let isOnScreen = row.camera == onScreen
@@ -115,7 +122,6 @@ struct FollowTimeline: View {
             Button { stay(row.camera, self.time) } label: { name(of: row.camera, isOnScreen: isOnScreen) }
                 .buttonStyle(.plain)
             bar(for: row, range: range, time: time)
-                .frame(height: 34)
                 .frame(maxWidth: .infinity)
         }
         .accessibilityElement(children: .ignore)
@@ -144,7 +150,7 @@ struct FollowTimeline: View {
         }
         .font(.subheadline)
         .frame(width: typeSize.isAccessibilitySize ? nil : Self.nameWidth, alignment: .leading)
-        .frame(minHeight: 34)
+        .frame(minHeight: Self.rowHeight)
         .contentShape(.rect)
         .help(camera.label)
     }
@@ -166,13 +172,14 @@ struct FollowTimeline: View {
                     // Simultaneous, so that the rows still scroll.
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 8)
-                            .onChanged { move($0, width: width, range: range) }
-                            .onEnded { _ in
-                                if let moving { seek(moving.time) }
-                                drag = nil
+                            .updating($drag) { value, drag, _ in drag = moved(drag, value, width: width, range: range) }
+                            .onEnded { value in
+                                let end = moved(drag, value, width: width, range: range)
+                                if end.isSideways { seek(end.time) }
                             }
                     )
             }
+            .frame(height: Self.rowHeight)
         }
     }
 
@@ -180,15 +187,15 @@ struct FollowTimeline: View {
         Text(text)
             .font(.caption)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
     }
 
-    private func move(_ value: DragGesture.Value, width: CGFloat, range: DateInterval) {
-        var drag = self.drag ?? Drag(
+    private func moved(_ drag: Drag?, _ value: DragGesture.Value, width: CGFloat, range: DateInterval) -> Drag {
+        var drag = drag ?? Drag(
             isSideways: abs(value.translation.width) > abs(value.translation.height), range: range, time: time
         )
         drag.time = FollowWindow.time(at: value.location.x / max(1, width), in: drag.range, near: rows.flatMap(\.spans))
-        self.drag = drag
+        return drag
     }
 
     /// Only what is inside `range`. Motion is a tall bar and other recording a thin line, so
@@ -201,9 +208,8 @@ struct FollowTimeline: View {
             let rect = CGRect(x: left, y: (size.height - height) / 2, width: max(2, right - left), height: height)
             return Path(roundedRect: rect, cornerRadius: min(3, height / 2))
         }
-        for file in row.files {
-            guard let start = file.startDate, let end = file.endDate, let path = bar(start, end, height: 3) else { continue }
-            context.fill(path, with: .style(.secondary))
+        for part in row.recorded {
+            if let path = bar(part.start, part.end, height: 3) { context.fill(path, with: .style(.secondary)) }
         }
         for span in row.spans {
             if let path = bar(span.start, span.end, height: 20) { context.fill(path, with: .style(.tint)) }
