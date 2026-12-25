@@ -49,13 +49,27 @@ struct CameraScreenTests {
 
 @Suite("Grid layout at any window size")
 struct GridLayoutTests {
-    @Test("fits as many 280-point tiles as the width allows, and always one", arguments: [
-        (200.0, 1, 176.0), (390.0, 1, 366.0), (640.0, 2, 302.0), (1024.0, 3, 325.33),
+    @Test("one column on iPhone, two on an iPad and three on a Mac, beside the sidebar", arguments: [
+        (200.0, 1), (390.0, 1), (934.0, 2), (1060.0, 3),
     ])
-    func adaptive(width: Double, columns: Int, tileWidth: Double) {
+    func adaptive(width: Double, columns: Int) {
         let layout = GridLayout.adaptive(width: width)
         #expect(layout.columns == columns)
-        #expect(abs(layout.tileWidth - tileWidth) < 0.01)
+        let used = 2 * layout.side + layout.tileWidth * CGFloat(columns) + layout.gap * CGFloat(columns - 1)
+        #expect(abs(used - width) < 0.01)
+        #expect(GridLayout.adaptive(width: 0).tileWidth == 0)
+    }
+
+    @Test("the line under the title counts the cameras, and those that don't work")
+    func summary() {
+        func camera(_ number: Int, online: Int = 1, sleep: Int = 0) -> ChannelStatus {
+            ChannelStatus(channel: number, name: "Camera", online: online, typeInfo: nil, sleep: sleep)
+        }
+        #expect(CameraGridView.summary([]) == "")
+        #expect(CameraGridView.summary([camera(0)]) == "1 camera")
+        #expect(CameraGridView.summary([camera(0), camera(1, sleep: 1)]) == "2 cameras, 1 asleep")
+        // A sleeping camera can count as offline.
+        #expect(CameraGridView.summary([camera(0, online: 0), camera(1, online: 0, sleep: 1)]) == "2 cameras, 1 asleep, 1 offline")
     }
 
     @Test("a fixed grid fits both ways and never goes negative")

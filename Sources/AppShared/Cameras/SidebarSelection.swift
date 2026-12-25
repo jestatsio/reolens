@@ -23,7 +23,7 @@ public enum SidebarSelection: Hashable, Sendable {
     }
 }
 
-/// The app's main sections. Live is the camera list plus the open camera.
+/// The app's main sections. Live is all cameras, or the open one.
 public enum AppSection: Hashable, Sendable { case live, activity, recordings, settings }
 
 /// One row of the sidebar, and one step of the iPhone Live tab's path.

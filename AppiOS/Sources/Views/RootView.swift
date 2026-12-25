@@ -20,14 +20,15 @@ struct RootView: View {
 private struct MainTabView: View {
     @Environment(CameraStore.self) private var store
     @State private var showsAddCamera = false
+    @State private var showsCameraList = false
+    @State private var addsAfterCameraList = false
 
     var body: some View {
         @Bindable var store = store
         TabView(selection: $store.section) {
             Tab("Live", systemImage: "play.rectangle.fill", value: AppSection.live) {
                 NavigationStack(path: $store.livePath) {
-                    CameraList(isSidebar: false) { showsAddCamera = true }
-                        .navigationTitle("Live")
+                    LiveView { showsAddCamera = true } manageCameras: { showsCameraList = true }
                         .navigationDestination(for: SidebarItem.self) { item in
                             if case .camera(let camera) = item {
                                 CameraDetailView(selection: camera)
@@ -50,5 +51,15 @@ private struct MainTabView: View {
         }
         .safeAreaInset(edge: .top) { HubOfflineBanner() }
         .sheet(isPresented: $showsAddCamera) { AddCameraView() }
+        // One sheet after the other: a new camera opens, which closes the list.
+        .sheet(isPresented: $showsCameraList, onDismiss: {
+            showsAddCamera = addsAfterCameraList
+            addsAfterCameraList = false
+        }) {
+            ManageCamerasView {
+                addsAfterCameraList = true
+                showsCameraList = false
+            }
+        }
     }
 }

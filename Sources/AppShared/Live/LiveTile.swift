@@ -21,6 +21,7 @@ public struct LiveTile: View {
     private let session: CameraSession
     private let channel: ChannelStatus
     private let stream: StreamKind
+    private let title: String
     private let onTap: (() -> Void)?
     private let paused: Bool
     private let onPlayerChanged: ((LiveVideoPlayer?) -> Void)?
@@ -42,6 +43,7 @@ public struct LiveTile: View {
     @State private var stillDate: Date?
 
     /// - Parameters:
+    ///   - title: The name to show. The one that the hub knows, unless given.
     ///   - paused: Stops the stream. Set while the same camera is open
     ///     elsewhere: a hub drops one of two streams to a channel.
     ///   - onPlayerChanged: Called when the player is made or goes away.
@@ -51,13 +53,14 @@ public struct LiveTile: View {
     ///     otherwise fill their cell, unless they are higher than wide.
     ///   - forcesNameBadge: Shows the camera name whatever the setting
     ///     says. Grids need it to tell tiles apart.
-    public init(session: CameraSession, channel: ChannelStatus, stream: StreamKind,
+    public init(session: CameraSession, channel: ChannelStatus, stream: StreamKind, title: String? = nil,
                 onTap: (() -> Void)? = nil, paused: Bool = false,
                 onPlayerChanged: ((LiveVideoPlayer?) -> Void)? = nil,
                 preferPreview: Bool = false, showsWholePicture: Bool = false, forcesNameBadge: Bool = false) {
         self.session = session
         self.channel = channel
         self.stream = stream
+        self.title = title ?? channel.title
         self.onTap = onTap
         self.paused = paused
         self.onPlayerChanged = onPlayerChanged
@@ -88,7 +91,7 @@ public struct LiveTile: View {
                     LiveVideoView(player: player, rotationDegrees: rotation)
                         // Without a name, VoiceOver has nothing to land on and zoom.
                         .accessibilityElement()
-                        .accessibilityLabel("Live video, \(channel.title)")
+                        .accessibilityLabel("Live video, \(title)")
                     if player.state == .connecting {
                         spinner
                     }
@@ -455,7 +458,7 @@ public struct LiveTile: View {
     private var nameBadge: some View {
         HStack(spacing: 6) {
             if channel.isAsleep { Image(systemName: "moon.fill") }
-            Text(channel.title)
+            Text(title)
                 .fontWeight(.semibold)
                 .lineLimit(1)
             if session.motionState[channel.channel] == true {
@@ -471,7 +474,7 @@ public struct LiveTile: View {
         .padding(.vertical, 5)
         .reolensCameraControl(isOverVideo: true, in: .capsule)
         .accessibilityElement()
-        .accessibilityLabel(channel.title)
+        .accessibilityLabel(title)
         .accessibilityValue(state)
     }
 

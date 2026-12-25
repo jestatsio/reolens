@@ -85,12 +85,12 @@ Requires Xcode 26 + Swift 6.2.
 
 1. **Launch Reolens.** It asks for Local Network permission (to reach your
    cameras) and Notification permission (for motion alerts).
-2. **Click + in the sidebar** to add cameras. Reolens lists the Reolink
+2. **Choose Add Camera** in the sidebar, or + on iPhone. Reolens lists the Reolink
    devices on your network by name. Choose yours and enter their password, or
    type an address. The rest is auto-detected, including cameras that ship
    with their web API turned off.
-3. **Pick a camera** to view it, and use the toolbar layout picker to switch
-   between adaptive / spotlight / 2×2 → 4×4 grids.
+3. **Pick a camera** in Live to view it. The … menu has the layouts of a hub's
+   grid: adaptive, spotlight, and 2×2 to 5×5.
 
 Drag tiles to rearrange; right-click for "Make primary", "Rotate", and
 per-channel settings.

@@ -28,6 +28,7 @@ struct ChannelDetailView: View {
     @Environment(\.isInSheet) private var isInSheet
     @Environment(\.isInFullscreenWindow) private var isInFullscreenWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @State private var pane: Pane
@@ -190,6 +191,9 @@ struct ChannelDetailView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .background {
+                if isOver, !reduceTransparency { VideoBackdrop(session: session, channel: channel.channel) }
+            }
             .task(id: [isOver, showsControls, keepsControls, fade.isShown, fade.isInUse]) {
                 guard isOver, showsControls, !keepsControls else { return }
                 await fade.hideWhenUnused()
@@ -327,6 +331,32 @@ struct ChannelDetailView: View {
         }
     }
     #endif
+}
+
+/// The camera's last picture, blurred, behind the video and under the bars.
+///
+/// A still and not the video. `backgroundExtensionEffect` draws copies of its
+/// content, and a video layer can only be in one place.
+private struct VideoBackdrop: View {
+    let session: CameraSession
+    let channel: Int
+
+    var body: some View {
+        Group {
+            if let sample = session.sample {
+                SampleStill(file: sample.still(channel))
+            } else {
+                CameraPreviewImage(
+                    cameraID: session.entry.id, channel: channel, snapshotURL: nil, showsWhole: false,
+                    takenAt: .constant(nil), saysWhenMissing: false)
+            }
+        }
+        .blur(radius: 40, opaque: true)
+        // The toolbar's text has to read on it, in light and dark.
+        .overlay(.background.opacity(0.6))
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
 }
 
 public extension EnvironmentValues {

@@ -21,6 +21,8 @@ struct CameraPreviewImage: View {
     let showsWhole: Bool
     /// When the picture on screen was taken.
     @Binding var takenAt: Date?
+    /// What there is to say without a picture. Not behind other content.
+    var saysWhenMissing = true
 
     private static let staleAfter: TimeInterval = 30 * 60
 
@@ -35,6 +37,8 @@ struct CameraPreviewImage: View {
                     image
                         .resizable()
                         .aspectRatio(contentMode: !showsWhole && LiveTileRules.fillsCell(picture.size) ? .fill : .fit)
+                } else if !saysWhenMissing {
+                    EmptyView()
                 } else if isLoading {
                     ProgressView().tint(.white)
                 } else {

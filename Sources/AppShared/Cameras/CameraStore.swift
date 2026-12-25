@@ -324,13 +324,15 @@ public final class CameraStore {
         set { preferences.showCameraNameOnFeed = newValue }
     }
 
-    /// The sidebar's highlighted row. Choosing a section keeps the open camera.
+    /// The sidebar's highlighted row. Live without an open camera is all cameras.
+    /// Choosing another section keeps the open camera.
     public var sidebarItem: SidebarItem? {
-        get { section == .live ? selection.map(SidebarItem.camera) : .section(section) }
+        get { section == .live ? selection.map(SidebarItem.camera) ?? .section(.live) : .section(section) }
         set {
             switch newValue {
             case .section(let new):
                 section = new
+                if new == .live { selection = nil }
             case .camera(let new):
                 section = .live
                 selection = new
@@ -340,7 +342,7 @@ public final class CameraStore {
         }
     }
 
-    /// The iPhone Live tab's path: the open camera, or empty for the list.
+    /// The iPhone Live tab's path: the open camera, or empty for all cameras.
     public var livePath: [SidebarItem] {
         get { selection.map { [.camera($0)] } ?? [] }
         set {
@@ -472,26 +474,31 @@ public final class CameraStore {
     /// Every camera in the order of the sidebar, those on a hub one by one.
     public var allCameras: [SidebarSelection] {
         orderedCameras().flatMap { entry -> [SidebarSelection] in
-            let channels = sessions[entry.id]?.liveChannels ?? []
-            return channels.count > 1
-                ? channels.map { .channel(deviceID: entry.id, channel: $0.channel) }
-                : [.device(entry.id)]
+            guard let session = sessions[entry.id], !session.shownChannels.isEmpty else { return [.device(entry.id)] }
+            return session.shownChannels.map { session.selection(of: $0.channel) }
         }
     }
 
-    /// `List.onMove`: offsets are into `orderedCameras()`.
-    public func moveCameras(fromOffsets source: IndexSet, toOffset target: Int) {
-        var order = orderedCameras().map(\.id)
-        order.move(fromOffsets: source, toOffset: target)
-        cameraOrder = order
+    /// `List.onMove`: offsets are into `group`, or else into `orderedCameras()`.
+    /// Cameras that aren't in the group keep their places.
+    public func moveCameras(_ group: [CameraEntry.ID]? = nil, fromOffsets source: IndexSet, toOffset target: Int) {
+        let order = orderedCameras().map(\.id)
+        // A camera can have been removed since the list was drawn.
+        var moved = group ?? order
+        guard Set(moved).isSubset(of: order),
+              source.allSatisfy(moved.indices.contains), (0...moved.count).contains(target) else { return }
+        moved.move(fromOffsets: source, toOffset: target)
+        let members = Set(moved)
+        var next = moved.makeIterator()
+        cameraOrder = order.map { members.contains($0) ? next.next() ?? $0 : $0 }
     }
 
-    /// One camera up (-1) or down (1). Does nothing at the end of the list.
-    public func move(_ id: CameraEntry.ID, by step: Int) {
-        var order = orderedCameras().map(\.id)
-        guard let old = order.firstIndex(of: id), order.indices.contains(old + step) else { return }
-        order.swapAt(old, old + step)
-        cameraOrder = order
+    /// One camera up (-1) or down (1) in `group`, or else in the whole list. Does
+    /// nothing at its end.
+    public func move(_ id: CameraEntry.ID, by step: Int, among group: [CameraEntry.ID]? = nil) {
+        let group = group ?? orderedCameras().map(\.id)
+        guard let old = group.firstIndex(of: id), group.indices.contains(old + step) else { return }
+        moveCameras(group, fromOffsets: [old], toOffset: step > 0 ? old + step + 1 : old + step)
     }
 
     private func persistCameraOrder() {
@@ -1051,14 +1058,6 @@ public final class CameraStore {
         guard selection == nil, let id = preferences.lastViewedCameraID,
               list.contains(where: { $0.id == id }) else { return }
         selection = .device(id)
-    }
-
-    /// For a layout with room for a camera beside the list. Not remembered as the
-    /// last camera, because the person didn't choose it.
-    func openFirstCamera() {
-        let last = preferences.lastViewedCameraID
-        selection = orderedCameras().first.map { .device($0.id) }
-        preferences.lastViewedCameraID = last
     }
 
     /// Takes over a list that was just read or saved.
