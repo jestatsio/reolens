@@ -30,6 +30,7 @@ public final class H265SampleBufferAssembler: @unchecked Sendable {
 
     /// Slice NALs of the in-progress access unit (same RTP timestamp).
     private var pendingSlices: [Data] = []
+    private var pendingBytes = 0
     private var pendingTimestamp: UInt32 = 0
     private var pendingHasKeyframe: Bool = false
     private var seenKeyframe: Bool = false
@@ -80,6 +81,15 @@ public final class H265SampleBufferAssembler: @unchecked Sendable {
                     return emitted
                 }
             }
+            // No picture is this big: its time never changes.
+            pendingBytes += bytes.count + 16
+            guard pendingBytes <= 2 * H265Depacketizer.maxNAL else {
+                pendingSlices.removeAll()
+                pendingHasKeyframe = false
+                seenKeyframe = false
+                pendingBytes = 0
+                return emitted
+            }
             pendingSlices.append(bytes)
             if isKey { pendingHasKeyframe = true }
         default:
@@ -94,6 +104,7 @@ public final class H265SampleBufferAssembler: @unchecked Sendable {
     }
 
     private func flushPending() throws -> CMSampleBuffer? {
+        pendingBytes = 0
         guard !pendingSlices.isEmpty, let formatDescription else {
             pendingSlices.removeAll()
             pendingHasKeyframe = false
