@@ -1068,9 +1068,9 @@ public final class CameraStore {
            cameras.contains(where: { $0.id == open }), !entries.contains(where: { $0.id == open }) {
             selection = nil
         }
-        if isUsersHome, let saved, saved != entries {
+        if isUsersHome, saved != entries {
             let removed = listPersistence.lastReadWasComplete
-                ? saved.map(\.id).filter { id in !entries.contains { $0.id == id } } : []
+                ? (saved ?? []).map(\.id).filter { id in !entries.contains { $0.id == id } } : []
             if !removed.isEmpty { Task { await TVCredentialSync.remove(removed, from: self) } }
             TVCredentialSync.camerasChanged(store: self)
         }
@@ -1210,6 +1210,7 @@ public final class CameraStore {
         guard stored != saved else {
             // At launch iCloud may not have answered yet. Now it may have.
             removeStrayPictures()
+            if isUsersHome, listPersistence.lastReadWasComplete { Task { await TVCredentialSync.remove([], from: self) } }
             return
         }
         if isLateList(stored) {
