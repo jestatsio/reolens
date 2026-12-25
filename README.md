@@ -12,7 +12,7 @@ For Mac, iPhone, iPad, Apple TV and Apple Watch.
 
 <picture>
   <source srcset="docs/assets/site/live-dark.jpg" media="(prefers-color-scheme: dark)">
-  <img src="docs/assets/site/live-light.jpg" alt="Five cameras live in a grid on the Mac">
+  <img src="docs/assets/site/live-light.jpg" alt="The cameras of the demo home live in a grid on the Mac">
 </picture>
 
 <sub>The demo home that comes with the app.</sub>
@@ -48,4 +48,7 @@ That builds the Mac app and needs Xcode 27. The rest is in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <sub>[MIT license](LICENSE). Reolens is an independent app and isn't made or
-endorsed by Reolink.</sub>
+endorsed by Reolink, which owns that trademark. What it knows about the cameras
+comes from Reolink's public documents and from the
+[reolink_aio](https://github.com/starkillerOG/reolink_aio) and
+[neolink](https://github.com/thirtythreeforty/neolink) projects.</sub>

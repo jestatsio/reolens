@@ -140,8 +140,8 @@ instead — that's the rule from [`AGENTS.md`](AGENTS.md) §6.
 ## Screenshots
 
 The pictures on the website and in the README are in `docs/assets/site/`.
-They show the demo home that comes with the app, so no real camera is ever in
-them. To take new ones, open the demo home and keep the names and sizes.
+They show only made-up cameras, most of them from the demo home that comes with
+the app. To take new ones, open the demo home and keep the names and sizes.
 
 ## Release process
 

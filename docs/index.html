@@ -7,7 +7,7 @@ demo: true
 <section class="hero" id="download">
   <div class="text">
     <h1>Your Reolink cameras, as a real Apple app.</h1>
-    <p class="lead">See every camera at once, find what happened, and get an alert with a picture when someone is at the door. On your Mac, iPhone, iPad, Apple TV and Apple Watch.</p>
+    <p class="lead">See every camera at once, find what happened, and get an alert with a picture when someone is at the door. On your Mac, iPhone and iPad, with apps for Apple TV and Apple Watch.</p>
     <div class="row" id="testflight">
       {% if site.app_store != "" %}<a class="button" href="{{ site.app_store }}">Get it on the App Store</a>{% else %}<a class="button" href="{{ site.testflight }}">Get it on TestFlight</a>{% endif %}
       <span>Free. No sign-up.</span>
@@ -16,7 +16,7 @@ demo: true
 </section>
 <div class="shot">
   <div>
-    {% include pic.html src="live-light.jpg" dark="live-dark.jpg" alt="Reolens on the Mac with five cameras live in a grid" w=2560 h=1600 class="picture" first=true %}
+    {% include pic.html src="live-light.jpg" dark="live-dark.jpg" alt="Reolens on the Mac with the cameras of the demo home live in a grid" w=2560 h=1600 class="picture" first=true %}
     {% include pic.html src="phone-light.jpg" dark="phone-dark.jpg" alt="The same cameras on an iPhone" w=1206 h=2622 class="phone" first=true %}
   </div>
 </div>
@@ -25,16 +25,16 @@ demo: true
   <div class="split">
     <div class="text">
       <h2>Finds your cameras. Asks for one password.</h2>
-      <p class="large">Reolens lists the Reolink cameras, hubs and recorders on your network by name. Choose yours, type their password once, and it signs in to all of them.</p>
+      <p class="large">Reolens lists the Reolink cameras, hubs and recorders on your network by name. Choose yours. If they share a password, you type it once.</p>
       <p class="large">No camera at hand? Look around the demo home first.</p>
     </div>
     <div class="side">
       <div class="found">
         <p>Found on your network</p>
-        <ul>
-          <li><span>Home Hub <small>Hub with 5 cameras</small></span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
-          <li><span>Porch <small>Camera</small></span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
-          <li><span>Workshop <small>Camera, web access off</small></span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
+        <ul role="list">
+          <li><span>Home Hub <small>Its cameras come with it</small></span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
+          <li><span>Porch</span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
+          <li><span>Workshop</span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
         </ul>
       </div>
     </div>
@@ -57,7 +57,7 @@ demo: true
     <div class="split top-aligned">
       <div class="text">
         <h2>Follow the Action</h2>
-        <p class="large">Someone walks from the driveway to the door and out through the side gate. Reolens plays one camera after another, wherever something moved next.</p>
+        <p class="large">Someone walks from the driveway to the door and on to the backyard. Reolens plays one camera after another, wherever something moved next.</p>
       </div>
       <div class="text">
         <h3>Or just ask</h3>
@@ -74,7 +74,7 @@ demo: true
     <div class="text">
       <h2>Know what it was before you open it.</h2>
       <p class="large">Alerts come with a picture and say whether it was a person, a vehicle or an animal. You choose the cameras, and what they alert you to.</p>
-      <p class="large"><strong>Always-on Mac.</strong> One switch lets a Mac at home watch your cameras and send alerts to your iPhone and iPad, through your own iCloud.</p>
+      <p class="large"><strong>Always-on Mac.</strong> iPhone and iPad can’t watch your cameras while Reolens is closed. One switch lets a Mac at home do that and send them the alerts, through your own iCloud.</p>
       <p class="large"><strong>AI Descriptions, in beta.</strong> Apple’s model on your own device can put an alert into a sentence. It’s off until you turn it on, and needs Apple Intelligence.</p>
     </div>
   </div>
@@ -96,7 +96,7 @@ demo: true
   <div class="stack">
     <h2>And everywhere else you look.</h2>
     <div class="devices">
-      <figure class="tv">{% include pic.html src="tv.jpg" alt="Five cameras in a grid on Apple TV" w=1920 h=1080 %}<figcaption><strong>Apple TV</strong>Your cameras on the big screen, in a grid or full screen.</figcaption></figure>
+      <figure class="tv">{% include pic.html src="tv.jpg" alt="The Front Door camera live on Apple TV" w=1920 h=1080 %}<figcaption><strong>Apple TV</strong>Choose a camera and watch it live on the big screen.</figcaption></figure>
       <figure class="pad">{% include pic.html src="pad-light.jpg" dark="pad-dark.jpg" alt="The Live grid on an iPad" w=2420 h=1668 %}<figcaption><strong>iPad</strong>The whole app, with a window for each camera if you like.</figcaption></figure>
       <figure class="watch">{% include pic.html src="watch.jpg" alt="The camera list on Apple Watch" w=416 h=496 %}<figcaption><strong>Apple Watch</strong>The latest picture from each camera.</figcaption></figure>
     </div>
@@ -108,7 +108,7 @@ demo: true
   <div class="stack">
     <h2 id="install">Good to know</h2>
     <div class="questions">
-      <div id="requirements"><h3>What do I need?</h3><p>A Reolink camera, hub or recorder on your home network, and a Mac with Apple silicon, an iPhone or an iPad with version 27 of its system.</p></div>
+      <div id="requirements"><h3>What do I need?</h3><p>A Reolink camera, hub or recorder on your home network, and a Mac with Apple silicon, an iPhone or an iPad with version 27 of its system. The Apple Watch app works with your iPhone and needs watchOS 11. The Apple TV app needs tvOS 26, and gets your cameras from your other devices if you share their passwords with it. If a camera’s web access is off, you get live video, but no recordings or settings.</p></div>
       <div><h3>Does it work when I’m away?</h3><p>Reolens doesn’t go through anyone’s cloud. To watch from elsewhere, connect to your home network with a VPN such as Tailscale. <a href="/remote-connectivity">How to set it up</a></p></div>
       <div><h3>What about battery cameras?</h3><p>They sleep to save power and wake when you open them.</p></div>
       <div><h3>What does it cost?</h3><p>Nothing. Reolens is free.</p></div>

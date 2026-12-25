@@ -168,12 +168,17 @@ a:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 3px solid v
 .wide pre code { font-size: inherit; }
 .wide pre i { color: #9fb6c9; font-style: normal; }
 .scroll { width: 100%; overflow-x: auto; }
-.scroll table { width: 100%; min-width: 460px; border-collapse: collapse; line-height: 1.4; }
+.scroll table { width: 100%; border-collapse: collapse; line-height: 1.4; }
 .scroll th, .scroll td { padding: 15px 18px; text-align: left; }
 .scroll th:first-child { padding-left: 0; }
 .scroll thead th { color: var(--soft); font-weight: 600; }
 .scroll tbody tr { border-top: 1px solid var(--line); }
 .scroll .no { color: var(--soft); }
+
+@media (max-width: 480px) {
+  .top nav { gap: 0 16px; font-size: 15px; }
+  .scroll th, .scroll td { padding: 13px 8px; font-size: 15px; }
+}
 
 /* The Markdown pages, with docs/_layouts/default.html */
 

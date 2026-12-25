@@ -86,7 +86,7 @@ It needs a device with Apple Intelligence. What is stored where is in
 
 ## Apple TV and Apple Watch
 
-- **Apple TV** shows your cameras live, in a grid or full screen. It gets them
+- **Apple TV** plays a camera you choose live, full screen. It gets them
   from your iPhone, iPad or Mac when "Share camera passwords" is on.
 - **Apple Watch** shows the latest picture of each camera and the motion of the
   last 24 hours, sent by your iPhone. It doesn't connect to a camera.
