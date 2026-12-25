@@ -171,9 +171,10 @@ public struct AllRecordingsView: View {
             // The same day again: a camera has connected. More may follow at once.
             if shownDay == Calendar.current.startOfDay(for: selectedDate) {
                 loadGeneration += 1
+                let generation = loadGeneration
                 isLoading = true
                 try? await Task.sleep(for: .milliseconds(500))
-                if Task.isCancelled { return }
+                if Task.isCancelled || generation != loadGeneration { return }
             }
             await reload()
         }
@@ -569,12 +570,16 @@ public struct AllRecordingsView: View {
         // Bookmarks load synchronously off-disk (small JSON files).
         // No day filter — the Bookmarks toggle is the "show All
         // Bookmarks" gate; day filtering would defeat the feature.
-        bookmarks = await loadAllBookmarks()
+        let loaded = await loadAllBookmarks()
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        bookmarks = loaded
 
         // Cache phase — paint immediately when available, otherwise
         // clear the previous day's rows so the list doesn't show
         // stale content while the fresh stream is in flight.
-        if !force, let cached = await RecordingsCache.shared.get(sessionIDs: sessionIDs, cameras: identities, day: day) {
+        let cached = force ? nil : await RecordingsCache.shared.get(sessionIDs: sessionIDs, cameras: identities, day: day)
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        if let cached {
             rows = cached.rows
             shownDay = dayStart
             cachedAt = cached.cachedAt
