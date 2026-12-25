@@ -103,6 +103,17 @@ struct LANTransportTests {
         }
     }
 
+    @Test("Bytes that can't become a message are told from a part of one")
+    func brokenHeader() {
+        let whole = makeRequest(msgID: 80, msgNum: 1).encode(cipher: .unencrypted)
+        #expect(!BcHeader.isBroken(whole))
+        #expect(!BcHeader.isBroken(whole.prefix(11)))
+        #expect(BcHeader.isBroken(Data(count: 12)))
+        var long = whole
+        long.replaceSubrange(8..<12, with: [0xFF, 0xFF, 0xFF, 0xFF])
+        #expect(BcHeader.isBroken(long))
+    }
+
     @Test("nextMessageNumber returns a monotonic counter")
     func messageNumberMonotonic() async {
         let transport = LANTransport(

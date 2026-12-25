@@ -96,6 +96,14 @@ public struct BcHeader: Sendable, Hashable {
         )
     }
 
+    /// Whether no more bytes can turn `data` into a message.
+    static func isBroken(_ data: Data) -> Bool {
+        guard data.count >= 12 else { return false }
+        let magic = data.readLE(at: 0, as: UInt32.self)
+        return (magic != BcConstants.magicHeader && magic != BcConstants.magicHeaderRev)
+            || data.readLE(at: 8, as: UInt32.self) > 16 * 1024 * 1024
+    }
+
     /// Sentinel high-byte for encryption negotiation in the legacy login reply.
     public static let encNegotiationHighByte: UInt8 = 0xDD
 
