@@ -60,7 +60,7 @@ struct ChannelDetailView: View {
             }
             switch pane {
             case .live:
-                live
+                live.navigationSubtitle(deviceName)
             case .recordings:
                 RecordingsView(session: session, channel: channel, scrollTarget: recordingTarget)
                     // It has its own copy by now. Kept here, the alert would
@@ -76,11 +76,10 @@ struct ChannelDetailView: View {
                         }
                     }
             case .settings:
-                ChannelSettingsView(session: session, channel: channel)
+                ChannelSettingsView(session: session, channel: channel).navigationSubtitle(deviceName)
             }
         }
         .navigationTitle(channel.title)
-        .navigationSubtitle(session.channels.count > 1 ? session.entry.displayName : "")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             if picksInToolbar {
@@ -116,6 +115,9 @@ struct ChannelDetailView: View {
             channelID: channel.channel
         )
     }
+
+    /// Not for Recordings, which has its own subtitle.
+    private var deviceName: String { session.channels.count > 1 ? session.entry.displayName : "" }
 
     private var picksInToolbar: Bool {
         #if os(macOS)

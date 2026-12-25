@@ -48,10 +48,9 @@ public enum RecordingsAutoPlay {
         loadedDay: Date?,
         hasOfflineCopy: Bool
     ) -> BookmarkSource {
-        // Without a name, the match by time can be a neighboring clip.
-        if hasOfflineCopy, bookmark.sourceFileName == nil { return .offlineCopy }
-        if let file = recording(for: bookmark, in: files) { return .recording(file) }
+        // First, because it needs no camera and is never a neighboring clip.
         if hasOfflineCopy { return .offlineCopy }
+        if let file = recording(for: bookmark, in: files) { return .recording(file) }
         guard let loadedDay, Calendar.current.isDate(bookmark.startDate, inSameDayAs: loadedDay) else { return .dayNotOpen }
         return .goneFromCamera
     }

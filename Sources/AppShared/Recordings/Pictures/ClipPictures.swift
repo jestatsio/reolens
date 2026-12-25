@@ -54,6 +54,8 @@ final class ClipPictures {
     /// The clips that wait, per camera. All are on screen.
     @ObservationIgnored private var lines: [UUID: [ClipPictureRequest]] = [:]
     @ObservationIgnored private var loading: [UUID: (request: ClipPictureRequest, task: Task<Void, Never>)] = [:]
+    /// Whose source changed while they were loading from the one before.
+    @ObservationIgnored private var changed: Set<ClipPictureRequest> = []
     @ObservationIgnored private var failures: [ClipPictureRequest: Int] = [:]
     /// How many windows play each clip.
     @ObservationIgnored private var playing: [String: Int] = [:]
@@ -87,6 +89,25 @@ final class ClipPictures {
         // In line at once, so that the order on screen counts and not that of the cache's answers.
         if !hasGivenUp { lines[request.camera, default: []].append(request) }
         readCache(request)
+    }
+
+    /// Call it when a clip on screen can get its picture from somewhere else than before.
+    /// One without a picture tries again, unless two tries have failed.
+    func sourceChanged(_ request: ClipPictureRequest, source: @escaping Source) {
+        guard views[request] != nil else { return }
+        sources[request] = source
+        if loading[request.camera]?.request == request {
+            changed.insert(request)
+        } else {
+            tryAgain(request)
+            startNext(on: request.camera)
+        }
+    }
+
+    private func tryAgain(_ request: ClipPictureRequest) {
+        guard pictures[request] == Picture.none, !hasGivenUp(on: request) else { return }
+        pictures[request] = Picture.waiting
+        lines[request.camera, default: []].append(request)
     }
 
     func disappeared(_ request: ClipPictureRequest) {
@@ -189,6 +210,7 @@ final class ClipPictures {
             await cache.write(jpeg, camera: request.camera, channel: request.channel, clip: request.clip)
         }
         loading[request.camera] = nil
+        let hasChanged = changed.remove(request) != nil
         if isTooLate || Task.isCancelled {
             // Not a failure. Whoever still waits for it gets it later. After `stop`, nobody
             // does, unless the clip appeared again since.
@@ -204,6 +226,7 @@ final class ClipPictures {
             // Without an address, the camera wasn't asked, so that doesn't use up a try.
             if url != nil { failures[request, default: 0] += 1 }
             show(.none, for: request)
+            if hasChanged { tryAgain(request) }
         }
         startNext(on: request.camera)
     }

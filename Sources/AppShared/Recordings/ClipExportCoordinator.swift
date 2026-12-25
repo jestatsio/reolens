@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "clip-export-coordinator")
 
@@ -76,9 +77,14 @@ public struct StagedExport: Sendable, Equatable {
     }
 }
 
-public enum ClipExportCoordinatorError: Error, Sendable, Equatable {
+public enum ClipExportCoordinatorError: LocalizedError, Sendable, Equatable {
     case stagingDirectoryUnavailable
-    case exporterFailed(String)
+    case exporterFailed
+
+    /// It names no file. The system shows it, too, when sharing a clip fails.
+    static let sentence = "Couldn't prepare the clip. Check that this device has free space, then try again."
+
+    public var errorDescription: String? { Self.sentence }
 }
 
 public enum ClipExportCoordinator {
@@ -179,7 +185,7 @@ public enum ClipExportCoordinator {
             )
             return dir
         } catch {
-            log.error("Could not create staging directory at \(dir.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            log.error("Could not create staging directory: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             throw ClipExportCoordinatorError.stagingDirectoryUnavailable
         }
     }
@@ -218,10 +224,12 @@ public enum ClipExportCoordinator {
                 stagedURL: result.outputURL,
                 durationSeconds: result.durationSeconds
             )
-        } catch let error as ClipExporter.ExportError {
-            throw ClipExportCoordinatorError.exporterFailed(String(describing: error))
+        } catch ClipExporter.ExportError.exportFailed(let codes) {
+            log.error("Couldn't cut a clip: \(codes, privacy: .public)")
+            throw ClipExportCoordinatorError.exporterFailed
         } catch {
-            throw ClipExportCoordinatorError.exporterFailed(error.localizedDescription)
+            log.error("Couldn't cut a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            throw ClipExportCoordinatorError.exporterFailed
         }
     }
 
@@ -256,7 +264,7 @@ public enum ClipExportCoordinator {
                 try FileManager.default.removeItem(at: entry)
                 removed += 1
             } catch {
-                log.warning("Could not prune staged export \(entry.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                log.warning("Could not prune staged export: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             }
         }
         return removed

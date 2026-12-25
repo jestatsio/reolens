@@ -1,3 +1,4 @@
+import Foundation
 import ReolinkAPI
 
 /// What Recordings shows, for a day of all cameras or of one.
@@ -37,5 +38,40 @@ enum RecordingsState: Equatable {
         case .loading: "Loading…"
         case .clips, .noClips, .noMatch: isLoading ? "Loading…" : shown == 1 ? "1 clip" : "\(shown) clips"
         }
+    }
+}
+
+/// The alert that opened a camera's Recordings, until its clip plays.
+struct RecordingsAlert: Equatable {
+    /// Its clip still has to be opened.
+    private(set) var pending: Date?
+    /// It had no clip.
+    private(set) var missed: Date?
+
+    init(at target: Date?, now: Date = Date()) {
+        pending = RecordingsAutoPlay.alert(at: target, now: now)
+    }
+
+    /// For the camera whose recordings are on screen already. The filter could hide the
+    /// clip, that there is none, or why the day didn't load.
+    mutating func arrive(at target: Date, filter: inout RecordingFilter, now: Date = Date()) {
+        self = RecordingsAlert(at: target, now: now)
+        filter = RecordingFilter()
+    }
+
+    /// Once another day was picked, the alert no longer applies.
+    mutating func show(_ day: Date) {
+        guard let target = pending ?? missed, !Calendar.current.isDate(target, inSameDayAs: day) else { return }
+        pending = nil
+        missed = nil
+    }
+
+    /// The clip to open. Ask only once a load has succeeded, so that Try Again still opens it.
+    mutating func takeClip(from files: [SearchFile]) -> SearchFile? {
+        guard let target = pending else { return nil }
+        pending = nil
+        let clip = RecordingsAutoPlay.bestMatch(for: target, in: files)
+        if clip == nil { missed = target }
+        return clip
     }
 }

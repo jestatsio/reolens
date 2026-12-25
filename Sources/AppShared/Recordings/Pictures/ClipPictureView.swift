@@ -4,16 +4,25 @@ import SwiftUI
 /// picture, dimmed. The length, the bookmark and the rounded corners come from
 /// whoever shows it.
 struct ClipPictureView: View {
+    /// What a source can take the picture from, as far as that can change on screen.
+    struct Offers: Equatable {
+        var low: String?
+        var hasCopy = false
+    }
+
     private let request: ClipPictureRequest
     private let source: ClipPictures.Source?
+    private let offers: Offers
     /// Only what this device already has. Nothing asks the camera for it.
     @State private var lastPicture: Data?
 
     /// Without a `source` it waits and loads nothing. Pass one as soon as it is known
     /// where the picture can come from.
-    init(request: ClipPictureRequest, source: ClipPictures.Source?) {
+    /// - Parameter offers: When it changes, a clip without a picture tries again.
+    init(request: ClipPictureRequest, source: ClipPictures.Source?, offers: Offers = Offers()) {
         self.request = request
         self.source = source
+        self.offers = offers
     }
 
     var body: some View {
@@ -47,7 +56,7 @@ struct ClipPictureView: View {
             // The clip's own label says what there is to know.
             .accessibilityHidden(true)
             // On its own, so that this view stays the same one when a source comes.
-            .background { if let source { ClipPictureLoad(request: request, source: source) } }
+            .background { if let source { ClipPictureLoad(request: request, source: source, offers: offers) } }
             .onChange(of: request) { old, new in
                 if old.camera != new.camera || old.channel != new.channel { lastPicture = nil }
             }
@@ -68,6 +77,7 @@ struct ClipPictureView: View {
 private struct ClipPictureLoad: View {
     let request: ClipPictureRequest
     let source: ClipPictures.Source
+    let offers: ClipPictureView.Offers
 
     var body: some View {
         Color.clear
@@ -77,6 +87,8 @@ private struct ClipPictureLoad: View {
                 ClipPictures.shared.disappeared(old)
                 ClipPictures.shared.appeared(new, source: source)
             }
+            // The clip can have changed at the same time. One that hasn't appeared yet is ignored.
+            .onChange(of: offers) { ClipPictures.shared.sourceChanged(request, source: source) }
     }
 }
 

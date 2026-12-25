@@ -127,6 +127,14 @@ final class ClipExportCoordinatorTests {
 
     // MARK: - Cleanup
 
+    @Test("What the person reads when a clip can't be cut names no file and no camera")
+    func errorText() async {
+        let missing = FileManager.default.temporaryDirectory.appending(path: "Driveway-\(UUID().uuidString).mp4")
+        let request = ClipExportRequest(sources: [.init(url: missing, range: 0...1)], suggestedFilename: "Driveway")
+        let error = await #expect(throws: ClipExportCoordinatorError.self) { try await ClipExportCoordinator.stage(request) }
+        #expect(error?.localizedDescription == ClipExportCoordinatorError.sentence)
+    }
+
     @Test("Prune removes files older than the cutoff, keeps fresh files")
     func pruneEvictsOldFilesOnly() throws {
         let dir = try ClipExportCoordinator.ensureStagingDirectory(at: folder)

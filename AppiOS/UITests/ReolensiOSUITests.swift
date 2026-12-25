@@ -57,7 +57,7 @@ final class ReolensiOSUITests: XCTestCase {
     }
 
     @MainActor
-    func testRecordingsShowsDayAndFilter() throws {
+    func testRecordingsWithoutCameraSaysSo() throws {
         let app = launch()
         XCTAssertTrue(app.tabBars.buttons["Recordings"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Recordings"].tap()

@@ -25,9 +25,8 @@ enum RecordingAction: Hashable {
     }
 
     /// In the order of the menu. Low is left out until a Low clip was found.
-    static func all(for item: RecordingItem) -> [RecordingAction] {
-        var actions: [RecordingAction] = [.play(.high)]
-        if case .clip(_, let details) = item.content, details.low != nil { actions.insert(.play(.low), at: 0) }
+    static func all(for item: RecordingItem, hasLow: Bool) -> [RecordingAction] {
+        let actions: [RecordingAction] = hasLow ? [.play(.low), .play(.high)] : [.play(.high)]
         return actions + (item.isBookmarked ? [.save, .removeBookmark] : [.bookmark])
     }
 }
@@ -39,6 +38,8 @@ struct RecordingHandlers {
     let perform: (RecordingAction, RecordingItem) -> Void
     /// Nil as long as it isn't known where the clip's picture can come from.
     let picture: (RecordingItem) -> ClipPictures.Source?
+    /// Whether a bookmark's clip is known to have a Low one. A clip knows that itself.
+    var hasLow: (RecordingBookmark, CameraChannelKey) -> Bool = { _, _ in false }
     /// Nil when there is nothing to share, or to drag out.
     var share: (RecordingItem) -> BookmarkClipTransferable? = { _ in nil }
 }
@@ -134,7 +135,7 @@ struct RecordingGrid<Header: View>: View {
     private func cell(for item: RecordingItem) -> some View {
         RecordingCell(
             item: item, showsCamera: showsCamera, isSelected: selection == item.id,
-            actions: RecordingAction.all(for: item), picture: handlers.picture(item),
+            actions: RecordingAction.all(for: item, hasLow: hasLow(item)), picture: handlers.picture(item),
             shared: item.isBookmarked ? handlers.share(item) : nil,
             open: { handlers.open(item) },
             select: {
@@ -143,6 +144,13 @@ struct RecordingGrid<Header: View>: View {
             },
             perform: { handlers.perform($0, item) }
         )
+    }
+
+    private func hasLow(_ item: RecordingItem) -> Bool {
+        switch item.content {
+        case .clip(_, let details): details.low != nil
+        case .bookmark(let bookmark): handlers.hasLow(bookmark, item.camera)
+        }
     }
 
     // MARK: - Keys
@@ -223,7 +231,7 @@ private struct RecordingCell: View {
     }
 
     private var tile: some View {
-        RecordingTile(item: item, showsCamera: showsCamera, isSelected: isSelected, picture: picture)
+        RecordingTile(item: item, showsCamera: showsCamera, isSelected: isSelected, picture: picture, hasCopy: shared != nil)
             .contentShape(.rect)
     }
 
@@ -253,11 +261,13 @@ private struct RecordingTile: View {
     let showsCamera: Bool
     let isSelected: Bool
     let picture: ClipPictures.Source?
+    /// Whether the clip is on this device.
+    let hasCopy: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ClipPictureView(request: item.pictureRequest, source: picture)
+            ClipPictureView(request: item.pictureRequest, source: picture, offers: .init(low: lowClip, hasCopy: hasCopy))
                 .overlay(alignment: .bottomTrailing) {
                     if let length = item.lengthLabel {
                         Text(length)
@@ -300,6 +310,12 @@ private struct RecordingTile: View {
             .font(.subheadline)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
+    }
+}
+
+extension RecordingTile {
+    private var lowClip: String? {
+        if case .clip(_, let details) = item.content { details.low?.name } else { nil }
     }
 }
 

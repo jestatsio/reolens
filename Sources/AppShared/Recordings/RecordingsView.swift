@@ -19,11 +19,9 @@ public struct RecordingsView: View {
     @Environment(CameraStore.self) private var store
     @State private var loader: RecordingsLoader
     @State private var actions = RecordingActions()
-    /// The alert whose clip still has to be opened.
-    @State private var pendingTarget: Date?
-    /// The alert that had no clip.
-    @State private var missedTarget: Date?
+    @State private var alert: RecordingsAlert
     @State private var filter = RecordingFilter()
+    @State private var shelf = Remembered<ShelfInput, [RecordingShelf.Section]>()
     @State private var showingRawResponse = false
     @State private var measuringPictures = false
 
@@ -33,7 +31,7 @@ public struct RecordingsView: View {
         self.channel = channel
         self.scrollTarget = scrollTarget
         self.camera = CameraChannelKey(deviceID: session.entry.id, channel: channel.channel, label: channel.title)
-        self._pendingTarget = State(wrappedValue: RecordingsAutoPlay.alert(at: scrollTarget))
+        self._alert = State(wrappedValue: RecordingsAlert(at: scrollTarget))
         self._loader = State(wrappedValue: RecordingsLoader(
             source: session,
             channel: channel.channel,
@@ -55,20 +53,13 @@ public struct RecordingsView: View {
             // An alert about the camera whose recordings are on screen already.
             .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
-                pendingTarget = RecordingsAutoPlay.alert(at: target)
-                missedTarget = nil
+                alert.arrive(at: target, filter: &filter)
                 // The same alert again: with the same day, nothing would load, and
                 // the clip would not play. It may also have been saved only now.
                 if loader.selectedDate == target, !loader.isLoading { Task { await reload() } }
                 loader.selectedDate = target
             }
-            .onChange(of: loader.selectedDate) { _, day in
-                // Another day was picked, so the alert no longer applies.
-                if let target = pendingTarget ?? missedTarget, !Calendar.current.isDate(target, inSameDayAs: day) {
-                    pendingTarget = nil
-                    missedTarget = nil
-                }
-            }
+            .onChange(of: loader.selectedDate) { _, day in alert.show(day) }
             .sheet(isPresented: $showingRawResponse) {
                 RawResponseView(text: loader.lastRawResponse ?? "")
             }
@@ -106,7 +97,7 @@ public struct RecordingsView: View {
     private func reload() async {
         loader.captureRawResponses = store.developerMode
         await loader.reload()
-        playPendingTarget()
+        playAlert()
     }
 
     private func refresh() async {
@@ -114,14 +105,8 @@ public struct RecordingsView: View {
         await reload()
     }
 
-    /// Keeps the target until a load succeeds, so Try Again still opens the clip.
-    private func playPendingTarget() {
-        guard loader.phase == .ready, let target = pendingTarget else { return }
-        pendingTarget = nil
-        guard let clip = RecordingsAutoPlay.bestMatch(for: target, in: loader.files) else {
-            missedTarget = target
-            return
-        }
+    private func playAlert() {
+        guard loader.phase == .ready, let clip = alert.takeClip(from: loader.files) else { return }
         play(RecordingItem(ScopedRecording(file: clip, cameraKey: camera), details: details(of: clip)))
     }
 
@@ -140,7 +125,26 @@ public struct RecordingsView: View {
         actions.bookmarks.filter { camera.isCamera($0.cameraID, channel: $0.channel) }
     }
 
+    /// Everything that `makeSections` reads.
+    private struct ShelfInput: Equatable {
+        let camera: CameraChannelKey
+        let files: [SearchFile]
+        let details: [SearchFile.ID: ClipDetails]
+        let day: Date
+        let isDayLoaded: Bool
+        let bookmarks: [RecordingBookmark]
+        let filter: RecordingFilter
+    }
+
     private func sections(bookmarks: [RecordingBookmark]) -> [RecordingShelf.Section] {
+        let input = ShelfInput(
+            camera: camera, files: loader.files, details: loader.details, day: loader.selectedDate,
+            isDayLoaded: isPickedDayLoaded, bookmarks: bookmarks, filter: filter
+        )
+        return shelf.output(for: input) { makeSections(bookmarks: bookmarks) }
+    }
+
+    private func makeSections(bookmarks: [RecordingBookmark]) -> [RecordingShelf.Section] {
         if filter.bookmarksOnly {
             return RecordingShelf.byDay(bookmarks.map { RecordingItem($0, camera: camera) }, filter: filter)
         }
@@ -161,7 +165,9 @@ public struct RecordingsView: View {
     private var actionCamera: RecordingActions.Camera {
         RecordingActions.Camera(
             session: session, files: loader.files, loadedDay: loader.phase == .ready ? loader.filesDay : nil,
-            details: loader.details, name: cameraScopedName
+            details: loader.details, name: cameraScopedName,
+            // The list has the same problem, and shows it.
+            loginFailed: { await loader.reload() }
         )
     }
 
@@ -170,17 +176,14 @@ public struct RecordingsView: View {
             open: { play($0) },
             perform: { actions.perform($0, on: $1, camera: actionCamera) },
             picture: { picture(of: $0) },
-            share: { item in
-                actions.bookmarks(of: item, in: loader.files).lazy
-                    .compactMap { BookmarkClipTransferable.make(bookmark: $0, cameraName: camera.label) }.first
-            }
+            hasLow: { bookmark, _ in RecordingActions.hasLow(bookmark, camera: actionCamera) },
+            share: { actions.shareable($0, in: loader.files) }
         )
     }
 
     /// Plays in the quality chosen in Settings.
     private func play(_ item: RecordingItem) {
-        // The list has the same problem as a failed login, and shows it.
-        actions.play(item, in: store.preferences.defaultRecordingQuality, camera: actionCamera) { await loader.reload() }
+        actions.play(item, in: store.preferences.defaultRecordingQuality, camera: actionCamera)
     }
 
     private func picture(of item: RecordingItem) -> ClipPictures.Source? {
@@ -203,9 +206,9 @@ public struct RecordingsView: View {
     @ViewBuilder
     private var header: some View {
         // A refresh can bring in a clip that was still being saved.
-        if let missedTarget, !filter.bookmarksOnly, RecordingsAutoPlay.bestMatch(for: missedTarget, in: loader.files) == nil {
+        if let missed = alert.missed, !filter.bookmarksOnly, RecordingsAutoPlay.bestMatch(for: missed, in: loader.files) == nil {
             Label(
-                "No clip found around \(missedTarget.formatted(date: .omitted, time: .shortened)). Here is the rest of the day.",
+                "No clip found around \(missed.formatted(date: .omitted, time: .shortened)). Here is the rest of the day.",
                 systemImage: "info.circle"
             )
             .foregroundStyle(.secondary)

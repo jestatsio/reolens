@@ -28,13 +28,13 @@ struct RecordingGridTests {
     }
 
     private static func clip(
-        _ kinds: [DetectionType] = [.person], low: Bool = false, isBookmarked: Bool = false
+        _ kinds: [DetectionType] = [.person], isBookmarked: Bool = false
     ) -> RecordingItem {
         let start = ReolinkTime(year: 2026, mon: 12, day: 24, hour: 15, min: 26, sec: 0)
         let end = ReolinkTime(year: 2026, mon: 12, day: 24, hour: 15, min: 26, sec: 36)
         let file = SearchFile(name: "high", StartTime: start, EndTime: end)
         return RecordingItem(
-            ScopedRecording(file: file, cameraKey: door), details: ClipDetails(low: low ? file : nil, detections: kinds),
+            ScopedRecording(file: file, cameraKey: door), details: ClipDetails(detections: kinds),
             isBookmarked: isBookmarked
         )
     }
@@ -78,9 +78,9 @@ struct RecordingGridTests {
 
     @Test("the menu offers Low only when there is a Low clip, and saving only for a bookmark")
     func menu() {
-        #expect(RecordingAction.all(for: Self.clip()) == [.play(.high), .bookmark])
-        #expect(RecordingAction.all(for: Self.clip(low: true)) == [.play(.low), .play(.high), .bookmark])
-        #expect(RecordingAction.all(for: Self.clip(isBookmarked: true)) == [.play(.high), .save, .removeBookmark])
+        #expect(RecordingAction.all(for: Self.clip(), hasLow: false) == [.play(.high), .bookmark])
+        #expect(RecordingAction.all(for: Self.clip(), hasLow: true) == [.play(.low), .play(.high), .bookmark])
+        #expect(RecordingAction.all(for: Self.clip(isBookmarked: true), hasLow: false) == [.play(.high), .save, .removeBookmark])
     }
 
     @Test("a bookmark shares the picture of its clip")
@@ -206,6 +206,59 @@ struct RecordingGridTests {
     @Test("an error takes the place of the clips")
     func failed() {
         #expect(state(3, hasClips: true, error: "no answer") == .failed("no answer"))
+    }
+
+    // MARK: - Alerts
+
+    @Test("an alert that arrives turns the filter off, so that its clip or the error shows")
+    func alertArrives() {
+        let now = Self.date(12, 24, 15), target = Self.date(12, 24, 9)
+        var filter = RecordingFilter(kinds: [.vehicle], bookmarksOnly: true), alert = RecordingsAlert(at: nil, now: now)
+        alert.arrive(at: target, filter: &filter, now: now)
+        #expect(alert.pending == target)
+        #expect(!filter.isOn)
+        #expect(state(0, filter, error: "no answer") == .failed("no answer"))
+        #expect(state(3, hasClips: true, filter) == .clips)
+    }
+
+    @Test("an alert's clip opens once, and without one that is said until another day is picked")
+    func alertClip() {
+        let now = Date(), target = now.addingTimeInterval(-3600)
+        let file = SearchFile(
+            name: "a", StartTime: ReolinkTime(date: target), EndTime: ReolinkTime(date: target.addingTimeInterval(30))
+        )
+        var alert = RecordingsAlert(at: target, now: now)
+        let first = alert.takeClip(from: [file]), second = alert.takeClip(from: [file])
+        #expect(first == file)
+        #expect(second == nil)
+        #expect(alert.missed == nil)
+
+        alert = RecordingsAlert(at: target, now: now)
+        let none = alert.takeClip(from: [])
+        #expect(none == nil)
+        #expect(alert.missed == target)
+        alert.show(target)
+        #expect(alert.missed == target)
+        alert.show(target.addingTimeInterval(-3 * 86_400))
+        #expect(alert.missed == nil)
+    }
+
+    @MainActor
+    @Test("clips are sorted again only when something about them has changed")
+    func remembered() {
+        let shelf = Remembered<Int, String>()
+        var made = 0
+        func output(_ input: Int) -> String {
+            shelf.output(for: input) {
+                made += 1
+                return "\(input)"
+            }
+        }
+        #expect(output(1) == "1")
+        #expect(output(1) == "1")
+        #expect(made == 1)
+        #expect(output(2) == "2")
+        #expect(made == 2)
     }
 
     @Test("the number of clips is under the title, or that more can come")

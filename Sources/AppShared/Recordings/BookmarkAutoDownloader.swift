@@ -33,6 +33,9 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
     /// config. Posted by `BackgroundDownloadsSection`.
     public static let preferencesDidChange = Notification.Name("com.reolens.bookmarkDL.preferencesDidChange")
 
+    /// Posted on the main thread once a bookmark's clip is on this device. The object is the bookmark's ID.
+    static let didSaveClip = Notification.Name("com.reolens.bookmarkDL.didSaveClip")
+
     private static let backgroundIdentifier = "com.reolens.bookmarkDL"
     /// Guarded by `queue`. The session pointer itself is also guarded
     /// because `applyPreferenceChange()` swaps it under the delegate's
@@ -325,6 +328,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
             }
             try FileManager.default.moveItem(at: tempLocation, to: dest)
             log.info("Bookmark \(id, privacy: .public) download saved to disk")
+            DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didSaveClip, object: id) }
         } catch {
             log.error("Bookmark \(id, privacy: .public) finalize failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }

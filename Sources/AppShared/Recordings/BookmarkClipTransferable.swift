@@ -44,20 +44,13 @@ extension BookmarkClipTransferable: Transferable {
 }
 
 extension BookmarkClipTransferable {
-    /// Nil until the bookmark's offline copy is on this device. That copy is
-    /// the whole recording the bookmark covers, so the cut starts at zero.
-    public static func make(bookmark: RecordingBookmark, cameraName: String) -> BookmarkClipTransferable? {
-        guard BookmarkAutoDownloader.hasLocalClip(for: bookmark) else { return nil }
-        let basename = ClipExportCoordinator.suggestedFilename(
-            cameraName: cameraName,
-            start: bookmark.startDate
-        )
-        return BookmarkClipTransferable(
+    /// Needs the bookmark's copy on this device. That copy is the whole recording the
+    /// bookmark covers, so the cut starts at zero.
+    init(bookmark: RecordingBookmark, cameraName: String) {
+        let basename = ClipExportCoordinator.suggestedFilename(cameraName: cameraName, start: bookmark.startDate)
+        self.init(
             request: ClipExportRequest(
-                sources: [.init(
-                    url: BookmarkAutoDownloader.localFileURL(for: bookmark),
-                    range: 0...max(0, bookmark.duration)
-                )],
+                sources: [.init(url: BookmarkAutoDownloader.localFileURL(for: bookmark), range: 0...max(0, bookmark.duration))],
                 suggestedFilename: basename
             ),
             suggestedFilename: basename

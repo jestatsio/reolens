@@ -20,10 +20,25 @@ final class RecordingActions {
         var details: [SearchFile.ID: ClipDetails] = [:]
         /// For the file name of a saved clip.
         var name: String
+        /// Called when a clip has no address, after the person was told.
+        var loginFailed: (@MainActor () async -> Void)?
+    }
+
+    /// Where a clip plays from.
+    enum Source: Equatable {
+        /// On this device, in High.
+        case copy(RecordingBookmark)
+        case camera(SearchFile, ClipDetails)
+        /// On the camera, on a day that isn't loaded, so only its name is known.
+        case named(String, RecordingBookmark)
+        /// Says why.
+        case nothing(String)
     }
 
     private(set) var bookmarks: [RecordingBookmark] = []
     private(set) var hasLoadedBookmarks = false
+    /// The bookmarks whose clips are on this device, so that no picture has to look for a file.
+    private(set) var onDevice: Set<UUID> = []
     var nowPlaying: PlayableRecording?
     /// Shown at the bottom for a moment.
     private(set) var message: String?
@@ -33,16 +48,36 @@ final class RecordingActions {
     fileprivate var showsSavePanel = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
+    /// Removed here. A saved list that is being read can still have them.
+    @ObservationIgnored private var removed: Set<UUID> = []
+    @ObservationIgnored private let removeBookmark: @MainActor (RecordingBookmark) async -> Bool
 
-    /// Off the main thread, because iCloud Drive can be slow to answer.
+    init(
+        removeBookmark: @escaping @MainActor (RecordingBookmark) async -> Bool = {
+            await BookmarkAutoDownloader.shared.removeBookmark($0)
+        }
+    ) {
+        self.removeBookmark = removeBookmark
+    }
+
     func loadBookmarks(of cameras: [UUID]) async {
-        let found = await Task.detached(priority: .userInitiated) {
-            cameras.flatMap { RecordingBookmarkStore.read(cameraID: $0) }
-        }.value
+        let found = await Self.savedBookmarks(of: cameras)
         if Task.isCancelled { return }
-        bookmarks = found
+        bookmarks = found.all.filter { !removed.contains($0.id) }
+        // Added, because a download can have ended since. A copy goes only with its bookmark.
+        onDevice.formUnion(found.onDevice)
         hasLoadedBookmarks = true
     }
+
+    /// Off the main actor, because iCloud Drive can be slow to answer.
+    @concurrent
+    nonisolated private static func savedBookmarks(of cameras: [UUID]) async -> (all: [RecordingBookmark], onDevice: Set<UUID>) {
+        let all = cameras.flatMap { RecordingBookmarkStore.read(cameraID: $0) }
+        return (all, Set(all.filter { BookmarkAutoDownloader.hasLocalClip(for: $0) }.map(\.id)))
+    }
+
+    /// The download of a bookmark's clip has ended.
+    func clipSaved(_ bookmark: UUID) { onDevice.insert(bookmark) }
 
     /// The bookmarks made from this clip, or the one that it shows.
     func bookmarks(of item: RecordingItem, in files: [SearchFile]) -> [RecordingBookmark] {
@@ -62,7 +97,8 @@ final class RecordingActions {
 
     func perform(_ action: RecordingAction, on item: RecordingItem, camera: Camera) {
         switch action {
-        case .play(let quality): play(item, in: quality, camera: camera)
+        // The copy is High. Low is only offered when the camera has it.
+        case .play(let quality): play(item, in: quality, camera: camera, prefersCopy: quality == .high)
         case .bookmark: bookmark(item, session: camera.session)
         case .removeBookmark: removing = bookmarks(of: item, in: camera.files)
         case .save: save(item, camera: camera)
@@ -71,50 +107,82 @@ final class RecordingActions {
 
     // MARK: - Playing
 
-    /// - Parameter loginFailed: Called when the camera's clip has no address, after the person was told.
-    func play(
-        _ item: RecordingItem, in quality: RecordingQuality, camera: Camera, loginFailed: (@MainActor () async -> Void)? = nil
-    ) {
+    /// - Parameter prefersCopy: False when the person asked for the camera's Low clip.
+    func play(_ item: RecordingItem, in quality: RecordingQuality, camera: Camera, prefersCopy: Bool = true) {
         Task {
             do {
-                if let recording = try await recording(for: item, quality: quality, camera: camera) { nowPlaying = recording }
+                let origin = source(of: item, camera: camera, prefersCopy: prefersCopy)
+                if let recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
+                    nowPlaying = recording
+                }
             } catch {
-                // Bookmarked clips can be on this device.
-                if let copy = bookmarks(of: item, in: camera.files).first(where: BookmarkAutoDownloader.hasLocalClip) {
+                if let copy = localClip(of: item, in: camera.files) {
                     nowPlaying = Self.localCopy(of: copy, item)
                 } else {
                     say(ConnectFailureMessage.text(for: error))
-                    await loginFailed?()
+                    await camera.loginFailed?()
                 }
             }
         }
     }
 
-    /// Nil when there is nothing to play, after the person was told why.
-    private func recording(for item: RecordingItem, quality: RecordingQuality, camera: Camera) async throws -> PlayableRecording? {
+    /// A copy on this device comes first, and also does when the camera can't be asked.
+    func source(of item: RecordingItem, camera: Camera, prefersCopy: Bool = true) -> Source {
+        let copy = localClip(of: item, in: camera.files)
+        if prefersCopy, let copy { return .copy(copy) }
+        let source = cameraSource(of: item, camera: camera)
+        if case .nothing = source, let copy { return .copy(copy) }
+        return source
+    }
+
+    private func cameraSource(of item: RecordingItem, camera: Camera) -> Source {
+        guard camera.session != nil else { return .nothing(Self.notConnected) }
         switch item.content {
         case .clip(let file, let details):
-            guard let session = camera.session else { return tell(Self.notConnected) }
-            return try await Self.recording(of: file, details, item, quality: quality, session: session)
+            return .camera(file, details)
         case .bookmark(let bookmark):
-            switch Self.source(for: bookmark, camera: camera) {
-            case .offlineCopy:
-                return Self.localCopy(of: bookmark, item)
-            case .goneFromCamera:
-                return tell(Self.goneFromCamera)
-            case .recording(let file):
-                guard let session = camera.session else { return tell(Self.notConnected) }
-                let details = camera.details[file.id] ?? ClipDetails()
-                let recording = try await Self.recording(of: file, details, item, quality: quality, session: session)
-                download(bookmark, named: file.name, from: session)
-                return recording
+            switch RecordingsAutoPlay.source(
+                for: bookmark, in: camera.files, loadedDay: camera.loadedDay, hasOfflineCopy: false
+            ) {
+            case .offlineCopy: return .copy(bookmark)
+            case .recording(let file): return .camera(file, camera.details[file.id] ?? ClipDetails())
+            case .goneFromCamera: return .nothing(Self.goneFromCamera)
             case .dayNotOpen:
-                guard let session = camera.session else { return tell(Self.notConnected) }
-                guard let name = bookmark.sourceFileName else { return tell("Open this recording's day to play it.") }
-                let url = try await session.recordingURL(source: name, length: bookmark.duration)
-                download(bookmark, named: name, from: session)
-                return PlayableRecording(bookmark: bookmark, cameraName: item.camera.label, url: url, fileName: name)
+                guard let name = bookmark.sourceFileName else { return .nothing("Open this recording's day to play it.") }
+                return .named(name, bookmark)
             }
+        }
+    }
+
+    /// Whether the camera has a Low clip for a bookmark, as far as is known.
+    static func hasLow(_ bookmark: RecordingBookmark, camera: Camera) -> Bool {
+        RecordingsAutoPlay.recording(for: bookmark, in: camera.files).flatMap { camera.details[$0.id]?.low } != nil
+    }
+
+    private func localClip(of item: RecordingItem, in files: [SearchFile]) -> RecordingBookmark? {
+        bookmarks(of: item, in: files).first { BookmarkAutoDownloader.hasLocalClip(for: $0) }
+    }
+
+    /// Nil when there is nothing to play, after the person was told why.
+    private func recording(
+        of item: RecordingItem, from source: Source, quality: RecordingQuality, camera: Camera
+    ) async throws -> PlayableRecording? {
+        switch source {
+        case .copy(let bookmark):
+            return Self.localCopy(of: bookmark, item)
+        case .nothing(let reason):
+            say(reason)
+            return nil
+        case .camera(let file, let details):
+            guard let session = camera.session else { return nil }
+            let recording = try await Self.recording(of: file, details, item, quality: quality, session: session)
+            if case .bookmark(let bookmark) = item.content { download(bookmark, named: file.name, from: session) }
+            return recording
+        case .named(let name, let bookmark):
+            guard let session = camera.session else { return nil }
+            let url = try await session.recordingURL(source: name, length: bookmark.duration)
+            download(bookmark, named: name, from: session)
+            return PlayableRecording(bookmark: bookmark, cameraName: item.camera.label, url: url, fileName: name)
         }
     }
 
@@ -136,13 +204,6 @@ final class RecordingActions {
     private static func localCopy(of bookmark: RecordingBookmark, _ item: RecordingItem) -> PlayableRecording {
         PlayableRecording(
             bookmark: bookmark, cameraName: item.camera.label, url: BookmarkAutoDownloader.localFileURL(for: bookmark)
-        )
-    }
-
-    private static func source(for bookmark: RecordingBookmark, camera: Camera) -> RecordingsAutoPlay.BookmarkSource {
-        RecordingsAutoPlay.source(
-            for: bookmark, in: camera.files, loadedDay: camera.loadedDay,
-            hasOfflineCopy: BookmarkAutoDownloader.hasLocalClip(for: bookmark)
         )
     }
 
@@ -175,16 +236,27 @@ final class RecordingActions {
     }
 
     /// Gone from the screen at once, and back if that failed.
-    fileprivate func remove(_ removed: [RecordingBookmark]) {
+    func remove(_ chosen: [RecordingBookmark]) {
         removing = []
-        let ids = Set(removed.map(\.id))
+        let ids = Set(chosen.map(\.id))
+        removed.formUnion(ids)
         bookmarks.removeAll { ids.contains($0.id) }
         Task {
-            for bookmark in removed {
-                if await BookmarkAutoDownloader.shared.removeBookmark(bookmark) { continue }
+            for bookmark in chosen {
+                if await removeBookmark(bookmark) { continue }
+                removed.remove(bookmark.id)
                 bookmarks.append(bookmark)
                 say(Self.removeFailed)
             }
+        }
+    }
+
+    // MARK: - Sharing
+
+    /// To share or to drag out. Nil until the clip is on this device.
+    func shareable(_ item: RecordingItem, in files: [SearchFile]) -> BookmarkClipTransferable? {
+        bookmarks(of: item, in: files).first { onDevice.contains($0.id) }.map {
+            BookmarkClipTransferable(bookmark: $0, cameraName: item.camera.label)
         }
     }
 
@@ -195,7 +267,10 @@ final class RecordingActions {
         // Two saves would write the same cut copy.
         guard saveTask == nil, let bookmark = bookmarks(of: item, in: camera.files).first else { return }
         let file: SearchFile?
-        switch Self.source(for: bookmark, camera: camera) {
+        switch RecordingsAutoPlay.source(
+            for: bookmark, in: camera.files, loadedDay: camera.loadedDay,
+            hasOfflineCopy: BookmarkAutoDownloader.hasLocalClip(for: bookmark)
+        ) {
         case .recording(let found):
             file = found
         case .offlineCopy:
@@ -223,7 +298,13 @@ final class RecordingActions {
                 try await handOver(clip)
             } catch {
                 // Checked on the task, because cutting a clip reports a cancellation as its own error.
-                if Task.isCancelled { say(nil) } else { say("Export failed: \(Self.text(for: error))") }
+                if Task.isCancelled {
+                    say(nil)
+                } else {
+                    let failure = error as? SaveFailed
+                    log.error("Couldn't save a clip: \(ConnectErrorDetail.codes(for: failure?.cause ?? error), privacy: .public)")
+                    say(failure?.text ?? ClipExportCoordinatorError.sentence)
+                }
             }
         }
     }
@@ -232,14 +313,18 @@ final class RecordingActions {
     private func cut(_ bookmark: RecordingBookmark, file: SearchFile?, camera: Camera) async throws -> URL {
         var source = BookmarkAutoDownloader.localFileURL(for: bookmark)
         if !BookmarkAutoDownloader.hasLocalClip(for: bookmark), let name = file?.name ?? bookmark.sourceFileName {
-            guard let session = camera.session else { throw NotConnected() }
+            guard let session = camera.session else { throw SaveFailed(text: "Export failed: \(Self.notConnected)") }
             let url: URL
             do {
                 url = try await session.recordingURL(source: name, length: file?.durationSeconds ?? bookmark.duration)
             } catch {
-                throw LoginFailed(reason: ConnectFailureMessage.text(for: error))
+                throw SaveFailed(text: "Export failed: \(ConnectFailureMessage.text(for: error))", cause: error)
             }
-            source = try await PlayableRecordingTransferable.fullDownload(from: url, camera: bookmark.cameraID)
+            do {
+                source = try await PlayableRecordingTransferable.fullDownload(from: url, camera: bookmark.cameraID)
+            } catch {
+                throw SaveFailed(text: "Couldn't download the clip from the camera. Try again.", cause: error)
+            }
         }
         // A bookmark covers its whole recording, so without the file they start together.
         let start = file?.startDate ?? bookmark.startDate
@@ -265,7 +350,7 @@ final class RecordingActions {
         case .denied: say("Photos access denied. Enable it in Settings to save clips.")
         case .unsupported: say("Save to Photos isn't supported on this platform.")
         case .noFile: say("Couldn't prepare the clip file.")
-        case .failed(let message): say("Couldn't save: \(message)")
+        case .failed: say(ClipPhotosSaver.failed)
         }
     }
 
@@ -273,7 +358,9 @@ final class RecordingActions {
         savePanelClip = nil   // It holds the whole clip.
         switch result {
         case .success: say("Saved.")
-        case .failure(let error): say("Couldn't save: \(error.localizedDescription)")
+        case .failure(let error):
+            log.error("Couldn't write a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            say("Couldn't save the clip there. Choose another folder, then try again.")
         case nil: break
         }
     }
@@ -281,16 +368,12 @@ final class RecordingActions {
     /// When the screen goes.
     func cancelSaving() { saveTask?.cancel() }
 
-    /// The system's text for a failed login can quote the camera's address.
-    private struct LoginFailed: Error { let reason: String }
-    private struct NotConnected: Error {}
-
-    private static func text(for error: any Error) -> String {
-        switch error {
-        case let error as LoginFailed: error.reason
-        case is NotConnected: notConnected
-        default: error.localizedDescription
-        }
+    /// What went wrong, in our own words. The system's can name the file, and with it the
+    /// camera, or quote the camera's address.
+    private struct SaveFailed: Error {
+        let text: String
+        /// Only for the log.
+        var cause: (any Error)?
     }
 
     // MARK: - Messages
@@ -298,11 +381,6 @@ final class RecordingActions {
     private static let removeFailed = "Couldn't remove the bookmark."
     private static let goneFromCamera = "This recording is no longer on the camera."
     private static let notConnected = "Camera not connected — open it once, then try again."
-
-    private func tell(_ text: String) -> PlayableRecording? {
-        say(text)
-        return nil
-    }
 
     /// Also reads it to VoiceOver, which doesn't notice it by itself.
     private func say(_ text: String?, stays: Bool = false) {
@@ -357,7 +435,7 @@ private struct RecordingActionsPresenter: ViewModifier {
                 Button("Remove bookmark", role: .destructive) { actions.remove(bookmarks) }
                 Button("Cancel", role: .cancel) {}
             } message: { bookmarks in
-                if bookmarks.contains(where: BookmarkAutoDownloader.hasLocalClip) {
+                if bookmarks.contains(where: { actions.onDevice.contains($0.id) }) {
                     Text("Removes the bookmark and the downloaded clip from this device. The original recording on the camera isn't affected.")
                 } else {
                     Text("Removes the bookmark. The original recording on the camera isn't affected.")
@@ -372,6 +450,9 @@ private struct RecordingActionsPresenter: ViewModifier {
                 actions.savePanelClosed(result)
             } onCancellation: {
                 actions.savePanelClosed(nil)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: BookmarkAutoDownloader.didSaveClip)) { note in
+                if let bookmark = note.object as? UUID { actions.clipSaved(bookmark) }
             }
             .onDisappear { actions.cancelSaving() }
     }

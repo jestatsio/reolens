@@ -19,6 +19,7 @@ public struct AllRecordingsView: View {
     @State private var day = Date()
     @State private var filter = RecordingFilter()
     @State private var searchText = ""
+    @State private var shelf = Remembered<ShelfInput, [RecordingShelf.Section]>()
 
     /// The recordings of one hub.
     public init(session: CameraSession, initiallySelectedCameras: Set<CameraChannelKey> = []) {
@@ -166,7 +167,29 @@ public struct AllRecordingsView: View {
         }
     }
 
+    /// Everything that `makeSections` reads. What is typed isn't here, only what it found.
+    private struct ShelfInput: Equatable {
+        let cameras: [CameraChannelKey]
+        let bookmarks: [RecordingItem]
+        let saved: [RecordingBookmark]
+        let rows: [ScopedRecording]
+        let details: [CameraChannelKey: [SearchFile.ID: ClipDetails]]
+        let shownDay: Date?
+        let day: Date
+        let filter: RecordingFilter
+        /// Nil without a search.
+        let hits: [RecordingIndex.IndexedRecording]?
+    }
+
     private func sections(cameras: [CameraChannelKey], bookmarks: [RecordingItem]) -> [RecordingShelf.Section] {
+        let input = ShelfInput(
+            cameras: cameras, bookmarks: bookmarks, saved: actions.bookmarks, rows: model.rows, details: model.details,
+            shownDay: model.shownDay, day: day, filter: filter, hits: isSearching ? search.hits : nil
+        )
+        return shelf.output(for: input) { makeSections(cameras: cameras, bookmarks: bookmarks) }
+    }
+
+    private func makeSections(cameras: [CameraChannelKey], bookmarks: [RecordingItem]) -> [RecordingShelf.Section] {
         if filter.bookmarksOnly, !isSearching { return RecordingShelf.byDay(bookmarks, filter: filter) }
         let clips = RecordingItem.clips(model.rows, details: model.details, bookmarks: actions.bookmarks)
         if isSearching {
@@ -182,13 +205,11 @@ public struct AllRecordingsView: View {
 
     private var handlers: RecordingHandlers {
         RecordingHandlers(
-            open: { actions.play($0, in: store.preferences.defaultRecordingQuality, camera: actionCamera(of: $0)) },
-            perform: { actions.perform($0, on: $1, camera: actionCamera(of: $1)) },
+            open: { actions.play($0, in: store.preferences.defaultRecordingQuality, camera: actionCamera(of: $0.camera)) },
+            perform: { actions.perform($0, on: $1, camera: actionCamera(of: $1.camera)) },
             picture: { picture(of: $0) },
-            share: { item in
-                actions.bookmarks(of: item, in: files(of: item.camera)).lazy
-                    .compactMap { BookmarkClipTransferable.make(bookmark: $0, cameraName: item.camera.label) }.first
-            }
+            hasLow: { RecordingActions.hasLow($0, camera: actionCamera(of: $1)) },
+            share: { actions.shareable($0, in: files(of: $0.camera)) }
         )
     }
 
@@ -202,13 +223,13 @@ public struct AllRecordingsView: View {
         model.details.first { $0.key.isCamera(camera.deviceID, channel: camera.channel) }?.value ?? [:]
     }
 
-    private func actionCamera(of item: RecordingItem) -> RecordingActions.Camera {
-        let files = files(of: item.camera)
+    private func actionCamera(of camera: CameraChannelKey) -> RecordingActions.Camera {
+        let files = files(of: camera)
         return RecordingActions.Camera(
-            session: session(of: item.camera), files: files,
+            session: session(of: camera), files: files,
             // Without a clip, the camera may just not have answered.
             loadedDay: files.isEmpty || model.isLoading ? nil : model.shownDay,
-            details: details(of: item.camera), name: item.camera.label
+            details: details(of: camera), name: camera.label
         )
     }
 
