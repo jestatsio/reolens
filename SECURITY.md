@@ -92,12 +92,13 @@ In scope:
 - **Live Activity push token leakage (0.5.1).**
   `LiveActivityPushTokenRegistry` persists per-activity APNs tokens
   to the iCloud Drive ubiquity container
-  (`live-activity-tokens_v1.json`). Tokens are tied to specific
+  (`live-activity-tokens_v1.json`), or to `Documents/Reolens` on the
+  device when iCloud Drive is off. Tokens are tied to specific
   Activity IDs and rotate when iOS tears down and rebuilds the
   activity. Any path that (a) logs the raw token at any level,
-  (b) writes the token outside this designated file, or (c)
+  (b) writes the token outside these designated files, or (c)
   serializes anything beyond `activityID + cameraID + pushTokenHex
-  + issuedAt` is in scope. Token storage outside iCloud Drive
+  + issuedAt` is in scope. Token storage anywhere else
   (e.g. into `cameras.json`, `UserDefaults`, or the App Group) is
   a regression.
 - **Background bookmark-download payload widening (0.5.1).** The
@@ -136,8 +137,9 @@ report alleging any of them is broken is automatically in scope:
 1. **By default, camera passwords never leave the device.** They live
    in Keychain with `kSecAttrSynchronizable: false`; they are not written to
    `cameras.json`, `UserDefaults`, logs at any level, or any network
-   payload other than RTSP/HTTP authentication to the specific
-   Reolink device. The user can opt in to one exception, off by
+   payload other than signing in to the specific Reolink device. A
+   backup of the device that is encrypted with a password holds them,
+   too, so that a new device gets them. The user can opt in to one exception, off by
    default: "Share camera passwords". It shares them with the user's
    iPhone, iPad and Mac through iCloud Keychain, and with their Apple TV
    through encrypted fields in their private iCloud (CloudKit) database.
@@ -148,8 +150,9 @@ report alleging any of them is broken is automatically in scope:
    The switch is for one device: another one that still shares uploads
    the Apple TV copy again.
 2. **iCloud sync carries metadata only.** `cameras.json` contains
-   display name, host, port, username, grid layout, channel order,
-   rotations — never a password.
+   display name, host, port, username, how the camera is reached, its
+   Reolink UID, its certificate fingerprint and display settings such as
+   grid layout, channel order and rotations — never a password.
 3. **No third-party analytics, no remote crash reporting.** The app
    talks to your Reolink devices, iCloud, and Apple's TestFlight /
    App Store. While it looks for cameras, it also asks each address on
@@ -176,6 +179,13 @@ report alleging any of them is broken is automatically in scope:
    server and sends no pushes, and the registry is only for diagnostics.
    The app itself updates the activity, from the camera's own events or
    from an alert that the always-on Mac sent through iCloud.
+
+What the camera's own protocols can't protect: with HTTP, the web login
+sends the password unencrypted over the local network. HTTPS protects that
+login only, and Reolens checks the camera's certificate there. Live video
+(RTSP) and Reolink's own protocol on port 9000 don't use HTTPS. They send a
+hash instead of the password, and a device in the camera's place could use it
+to guess a weak one. Use a long password for your cameras.
 
 See [`AGENTS.md`](AGENTS.md) for the full engineering principles.
 
