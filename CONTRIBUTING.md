@@ -30,8 +30,9 @@ Build & test:
 
 ```sh
 swift build                 # libs + macOS app
-swift test                  # ~340 tests across 68 suites
+swift test
 ./Scripts/build-app.sh run  # bundled .app with Local Network entitlement
+swift run reolens-cli --help  # needs the app's Local API on
 ```
 
 CI gates also runnable locally (both block PRs in `.github/workflows/ci.yml`):
@@ -60,8 +61,8 @@ open ReolensiOS.xcodeproj
 
 ## What to change where
 
-Layered, dependency-only-downward — see [`README.md`](README.md) for
-the diagram. The short version:
+Layered, dependency-only-downward — see
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the diagram. The short version:
 
 | If you're changing... | It probably lives in... |
 |---|---|
@@ -138,20 +139,9 @@ instead — that's the rule from [`AGENTS.md`](AGENTS.md) §6.
 
 ## Screenshots
 
-The committed screenshots under `docs/screenshots/` are procedurally
-rendered (see [`Scripts/make-stock-camera-views.swift`](Scripts/make-stock-camera-views.swift)
-and [`Scripts/make-placeholder-screenshots.swift`](Scripts/make-placeholder-screenshots.swift)).
-If you need to regenerate them:
-
-```sh
-./Scripts/make-stock-camera-views.swift
-./Scripts/make-placeholder-screenshots.swift
-```
-
-If you have real raw captures and want to publish them, run the stock
-images through [`Scripts/composite-screenshot.sh`](Scripts/composite-screenshot.sh)
-to overlay them onto the camera-tile regions — real footage doesn't
-ship in marketing materials.
+The pictures on the website and in the README are in `docs/assets/site/`.
+They show the demo home that comes with the app, so no real camera is ever in
+them. To take new ones, open the demo home and keep the names and sizes.
 
 ## Release process
 
