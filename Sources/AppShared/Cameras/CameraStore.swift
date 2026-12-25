@@ -1008,7 +1008,11 @@ public final class CameraStore {
     /// Cameras also leave the list on other devices, or while the app is
     /// closed. A list that may be missing some says nothing about that.
     private func removeStrayPictures() {
-        guard listPersistence.lastReadWasComplete, let saved else { return }
+        guard listPersistence.lastReadWasComplete, let saved else {
+            // A camera can come back for a moment here, so the same list counts as new again.
+            picturesKeptFor = nil
+            return
+        }
         let ids = Set(saved.map(\.id))
         guard ids != picturesKeptFor else { return }
         picturesKeptFor = ids
