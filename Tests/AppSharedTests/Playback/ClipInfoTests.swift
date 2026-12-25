@@ -232,8 +232,11 @@ struct ClipPlaybackTests {
     }
 
     private func playback(_ calls: Calls, pauseHasLasted: @escaping @MainActor () async -> Void = {}) -> ClipPlayback {
+        // A clip that has loaded in full counts no more, and this Mac can be that fast. With
+        // `keepsClip: false` it never gets that far, and nothing goes into the clip cache.
         ClipPlayback(
             setPlaying: { id, isPlaying in calls.all.append("\(id) \(isPlaying ? "on" : "off")") },
+            keepsClip: false,
             pauseHasLasted: pauseHasLasted
         )
     }
@@ -290,6 +293,7 @@ struct ClipPlaybackTests {
         await waitUntil { calls.all.last == "one on" }
         playback.engine?.player?.pause()
         await waitUntil { calls.all.last == "one off" && playback.engine?.loadsFromCamera == false }
+        #expect(!Task.isCancelled, "\(calls.all)")
         let before = calls.all
         playback.close()
         #expect(calls.all == before)
