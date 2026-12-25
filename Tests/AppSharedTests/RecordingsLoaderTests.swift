@@ -253,6 +253,45 @@ struct RecordingsLoaderTests {
         #expect(mainSearches(source) == 2)
     }
 
+    @Test("The search for the Low clips is also asked once more")
+    func busyLowSearch() async throws {
+        let source = source(answering: found("m1"))
+        source.queueSubResult(.busy("busy"))
+        source.queueSubResult(found("s1"))
+        let loader = makeLoader(source: source)
+        var waits = 0
+        loader.waitWhileBusy = {
+            waits += 1
+            #expect(loader.subFilesLoading)
+        }
+
+        await loader.reload()
+        while loader.subFilesLoading { try await Task.sleep(for: .milliseconds(1)) }
+
+        #expect(waits == 1)
+        #expect(loader.subFiles.map(\.name) == ["s1"])
+    }
+
+    @Test("No second search for the Low clips once the screen has gone")
+    func canceledLowSearch() async throws {
+        let source = source(answering: found("m1"))
+        source.queueSubResult(.busy("busy"))
+        source.queueSubResult(found("s1"))
+        let loader = makeLoader(source: source)
+        let waited = AsyncSignal()
+        loader.waitWhileBusy = {
+            loader.cancel()
+            waited.release()
+        }
+
+        await loader.reload()
+        await waited.wait()
+        for _ in 0..<20 { await Task.yield() }
+
+        #expect(source.subSearchesStarted == 1)
+        #expect(loader.subFiles.isEmpty)
+    }
+
     @Test("Any other error is shown at once")
     func otherErrorIsNotRepeated() async {
         let source = source(answering: .failure("no answer"), found("m1"))

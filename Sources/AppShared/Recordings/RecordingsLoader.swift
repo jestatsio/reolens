@@ -111,10 +111,7 @@ public final class RecordingsLoader {
     /// Per-file detection cache keyed by `SearchFile.id`. Invalidated
     /// whenever the inputs that feed `effectiveDetections(for:)` change
     /// (file list, alarm-video list, event log, or live aiEventLog).
-    /// `fingerprint` makes the invalidation explicit instead of relying
-    /// on identity comparisons that would miss in-place list mutation.
     private var detectionCache: [String: [DetectionType]] = [:]
-    private var detectionCacheFingerprint: Int = 0
 
     // MARK: - Init
 
@@ -213,7 +210,7 @@ public final class RecordingsLoader {
                 if !self.eventsUnsupported {
                     self.eventLog = []
                 }
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
                 self.phase = .ready
             }
             // 0.6.0 — Cross-day ingest. Fire-and-forget; the index is
@@ -290,13 +287,8 @@ public final class RecordingsLoader {
         return computed
     }
 
-    /// Returns every Baichuan alarm-video entry whose time range
-    /// overlaps `file`. Falls back to filename match when timestamps
-    /// are missing.
-    public func alarmVideosOverlapping(_ file: SearchFile) -> [BaichuanAlarmVideoFile] {
-        Self.alarmVideos(alarmVideoEntries, overlapping: file)
-    }
-
+    /// Every Baichuan alarm-video entry whose time range overlaps `file`.
+    /// Falls back to filename match when timestamps are missing.
     private nonisolated static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
         guard let fileStart = file.startDate, let fileEnd = file.endDate else {
             return entries.filter { $0.fileName == file.name }
@@ -357,14 +349,24 @@ public final class RecordingsLoader {
     }
 
     private func loadSubStream(start: Date, end: Date, generation: Int) async {
-        let outcome = await source.search(
-            channel: channel,
-            streamType: "sub",
-            start: start,
-            end: end,
-            captureRaw: false
-        )
+        func search() async -> RecordingsSearchOutcome {
+            await source.search(
+                channel: channel,
+                streamType: "sub",
+                start: start,
+                end: end,
+                captureRaw: false
+            )
+        }
+        var outcome = await search()
         guard generation == currentGeneration else { return }
+        // As for the High clips. Not `askingTwice`, because `cancel()` doesn't cancel this task.
+        if case .busy = outcome {
+            await waitWhileBusy()
+            guard generation == currentGeneration else { return }
+            outcome = await search()
+            guard generation == currentGeneration else { return }
+        }
         subFilesLoading = false
         switch outcome {
         case .success(let subResults, _, _):
@@ -376,8 +378,8 @@ public final class RecordingsLoader {
                 }
             }
             log.info("Sub-stream Search returned \(subResults.count) files")
-        case .failure(let message), .busy(let message):
-            log.info("Sub-stream Search unavailable on channel \(self.channel): \(message, privacy: .public). Falling back to main-only.")
+        case .failure, .busy:
+            log.info("Sub-stream Search unavailable on channel \(self.channel). Falling back to main-only.")
             publish(generation: generation) {
                 self.subFiles = []
             }
@@ -413,7 +415,7 @@ public final class RecordingsLoader {
                 if events.isEmpty {
                     self.eventsUnsupported = true
                 }
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
             }
         case .unsupported:
             publish(generation: generation) {
@@ -440,7 +442,7 @@ public final class RecordingsLoader {
             guard generation == currentGeneration else { return }
             publish(generation: generation) {
                 self.alarmVideoEntries = entries
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
             }
             // 0.6.0 — Enrich the cross-day index with the AI tags we
             // just got back.
@@ -493,10 +495,8 @@ public final class RecordingsLoader {
     }
 
     /// Invalidate the per-file detection cache. Called whenever any of
-    /// the inputs that feed `effectiveDetections(for:)` change. Cheap —
-    /// O(1) — because we just bump the generation and drop the dict.
-    private func bumpDetectionFingerprint() {
-        detectionCacheFingerprint &+= 1
+    /// the inputs that feed `effectiveDetections(for:)` change.
+    private func forgetDetections() {
         detectionCache.removeAll(keepingCapacity: true)
     }
 

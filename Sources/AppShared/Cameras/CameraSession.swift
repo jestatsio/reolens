@@ -149,6 +149,8 @@ public final class CameraSession {
     /// What the camera or hub says it can do, once a camera screen has asked.
     private var ability: Ability?
     private let ptzSender = PTZSender()
+    /// Every search for recordings goes through it.
+    let searchLine = SearchLine()
 
     public init(
         entry: CameraEntry,
