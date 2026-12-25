@@ -186,7 +186,7 @@ public actor RTSPClient {
                 "Transport": "RTP/AVP/TCP;unicast;interleaved=\(interleavedChannels.rtp)-\(interleavedChannels.rtcp)"
             ]
         )
-        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .public)")
+        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .private)")
         guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode, reason: resp.reason) }
         if let sess = resp.header("Session") {
             // `Session: 12345678;timeout=30` — parse both halves.
@@ -198,7 +198,7 @@ public actor RTSPClient {
                     self.sessionTimeoutSeconds = min(max(t, 3), 3600)
                 }
             }
-            log.debug("Session=\(self.session ?? "?", privacy: .public) timeout=\(self.sessionTimeoutSeconds)s")
+            log.debug("Session=\(self.session ?? "?", privacy: .private) timeout=\(self.sessionTimeoutSeconds)s")
         }
     }
 
@@ -450,7 +450,7 @@ public actor RTSPClient {
         if firstAttempt.statusCode == 401, let www = firstAttempt.header("WWW-Authenticate"),
            let challenge = DigestChallenge(headerValue: www) {
             // Cache (or refresh) the challenge for future requests.
-            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .public) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
+            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
             self.authChallenge = challenge
             cseq += 1
             let auth = currentAuthorization(for: method, uri: uri)
@@ -594,7 +594,7 @@ public actor RTSPClient {
                 failPendingResponse(with: RTSPError.connectionFailed(NWError.posix(.EMSGSIZE)))
                 // Not `close()`: that ends the video as if it were over, and the
                 // picture would stay frozen. Without new pictures, the player
-                // connects again.
+                // tries the next address or shows an error.
                 connection?.cancel()
                 return
             }

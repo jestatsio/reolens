@@ -364,7 +364,9 @@ public actor StreamingEngine {
         // An answer can be shorter than what was asked for. The rest of it
         // must arrive before `readScratch` loads the whole range.
         while let missing = missingRanges(within: range).first {
-            guard try await !fetch(range: missing, isProbe: false).isEmpty else {
+            let count = try await Int64(fetch(range: missing, isProbe: false).count)
+            // Tiny pieces would take thousands of requests.
+            guard count >= min(missing.upperBound - missing.lowerBound, 64 * 1024) else {
                 throw URLError(.badServerResponse)
             }
         }
@@ -426,7 +428,9 @@ public actor StreamingEngine {
             }
         }
 
-        if http.statusCode >= 400 {
+        // After the first request, anything but a piece of the clip is an
+        // error text, for example because the sign-in ended.
+        if http.statusCode >= 400 || (!isProbe && http.statusCode != 206) {
             throw URLError(.badServerResponse, userInfo: ["status": http.statusCode])
         }
 
