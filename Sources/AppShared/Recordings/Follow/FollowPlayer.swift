@@ -83,6 +83,8 @@ final class FollowPlayer {
         guard !isClosed, let index = rows.firstIndex(where: { $0.camera == row.camera }),
               !(row.state == .failed && rows[index].state == .ready) else { return }
         rows[index] = row
+        // A clip that the camera was still saving is another one by now.
+        failedStops.removeAll { $0.camera == row.camera && !row.files.contains($0.file) }
         spans = FollowOrder.sorted(rows.map(\.spans))
         guard hasStarted else { return }
         if isFinished {
@@ -123,7 +125,8 @@ final class FollowPlayer {
     private func watch() {
         guard let current else { return }
         let state = current.clip.state
-        if state != .failed { time = date(of: current) }
+        // A clip can start up to one key frame early, where Next would find its own motion again.
+        if state != .failed { time = max(current.stop.from, date(of: current)) }
         if isPaused {
             movedAt = clock()
             return
@@ -193,6 +196,7 @@ final class FollowPlayer {
                 if isPaused { return }
                 guard let stop = nextStop() else { return finish() }
                 open(stop)
+                movedAt = clock()
                 continue
             }
             let state = waiting.clip.state
@@ -218,6 +222,7 @@ final class FollowPlayer {
         currentIsRetry = nextIsRetry
         forgetNext()
         failures[loaded.stop.camera] = nil
+        leftOut.remove(loaded.stop.camera)
         place = (loaded.stop.camera, loaded.stop.until)
         time = loaded.stop.from
         lastPosition = loaded.clip.position

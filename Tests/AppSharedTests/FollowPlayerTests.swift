@@ -24,6 +24,8 @@ private final class FakeClip: FollowClip {
 private final class Rig {
     /// Names of files that never load, and that fail at once.
     var stuck: Set<String> = [], broken: Set<String> = []
+    /// How many seconds before the asked time a clip starts, as at a key frame.
+    var early: TimeInterval = 0
     private(set) var clips: [FakeClip] = []
     /// Every clip made, as "Driveway 30".
     private(set) var opened: [String] = []
@@ -42,7 +44,7 @@ private final class Rig {
         let name = stop.file.name
         let clip = FakeClip(
             stuck.contains(name) ? .loading : broken.contains(name) ? .failed : .paused,
-            at: stop.from.timeIntervalSince(stop.file.startDate!))
+            at: max(0, stop.from.timeIntervalSince(stop.file.startDate!) - early))
         clips.append(clip)
         opened.append(text(stop.camera, stop.from))
         mostAtOnce = max(mostAtOnce, open)
@@ -320,6 +322,44 @@ extension FollowSample {
             rig.player.stay(on: door, at: ten + 5)
             rig.player.nextMotion()
             #expect(rig.picture == "Front Door 200" && !rig.player.isFollowing)
+        }
+
+        @Test("Next goes on, also when the clip started a little early")
+        func startsEarly() {
+            let hour = file("hour", 0, 3600)
+            let spans = [300.0, 1200].map {
+                MotionSpan(camera: door, file: hour, start: ten + $0, end: ten + $0 + 20, detections: [])
+            }
+            let rig = Rig([FollowRow(camera: door, state: .ready, files: [hour], spans: spans)])
+            rig.early = 3
+            rig.player.tick()
+            rig.run(1)
+            #expect(rig.picture == "Front Door 300")
+            rig.player.nextMotion()
+            #expect(rig.picture == "Front Door 1200")
+        }
+
+        @Test("a clip that replaces the one that loads gets 10 seconds of its own")
+        func replaced() {
+            let rig = Rig([row(door, (100, 120)), FollowRow(camera: yard)])
+            rig.stuck = ["Front Door-100", "Backyard-50"]
+            rig.run(19)
+            rig.player.update(row(yard, (50, 70)))
+            rig.run(5)
+            #expect(rig.opened == ["Front Door 100", "Backyard 50"] && rig.player.skipped == nil)
+        }
+
+        @Test("a clip that the camera was still saving is tried again once it is longer")
+        func stillSaving() {
+            let rig = Rig([row(door, (0, 20))])
+            rig.broken = ["Front Door-0"]
+            rig.player.tick()
+            #expect(rig.player.isFinished)
+            rig.broken = []
+            rig.player.update(row(door, (0, 20)))
+            #expect(rig.player.isFinished)
+            rig.player.update(row(door, (0, 40)))
+            #expect(rig.picture == "Front Door 0")
         }
 
         @Test("a day without motion ends at once, with nothing opened")
