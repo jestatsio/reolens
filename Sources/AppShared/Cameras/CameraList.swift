@@ -19,10 +19,9 @@ public struct CameraList: View {
     @State private var renaming: CameraEntry?
     @State private var newName = ""
     @State private var removing: CameraEntry?
-    @AppStorage(Keychain.syncDefaultsKey) private var syncsPasswords = false
-    @AppStorage(TVCredentialSync.enabledKey) private var sharesWithTV = false
+    @State private var passwordsAreShared = false
     #if os(iOS)
-    @Environment(\.editMode) private var editMode
+    @State private var editMode = EditMode.inactive
     #endif
 
     /// - Parameters:
@@ -57,7 +56,7 @@ public struct CameraList: View {
             #if os(iOS)
             // Kept while it is on. Otherwise nothing would end it after the second
             // camera is removed.
-            if store.cameras.count > 1 || editMode?.wrappedValue.isEditing == true {
+            if store.cameras.count > 1 || editMode.isEditing {
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
             }
             #endif
@@ -65,6 +64,14 @@ public struct CameraList: View {
                 Button("Add Camera", systemImage: "plus", action: addCamera)
             }
         }
+        #if os(iOS)
+        .environment(\.editMode, $editMode)
+        #endif
+        // Two settings that the store can't tell about. `@AppStorage` misses a change
+        // that something else makes to a key with dots.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in updatePasswordsAreShared() }
+        .onAppear { updatePasswordsAreShared() }
         .sheet(item: $enteringPassword) { EnterPasswordSheet(entry: $0) }
         .alert("Rename", isPresented: isRenaming, presenting: renaming) { entry in
             TextField("Name", text: $newName)
@@ -113,7 +120,7 @@ public struct CameraList: View {
                 Text("Cameras")
             } footer: {
                 // "New", because turning sync off leaves synced passwords in iCloud.
-                Text(syncsPasswords || sharesWithTV
+                Text(passwordsAreShared
                     ? "The camera list and passwords sync through iCloud."
                     : "The camera list syncs through iCloud. New passwords are saved only on this device.")
             }
@@ -188,6 +195,11 @@ public struct CameraList: View {
     }
 
     // MARK: - State
+
+    private func updatePasswordsAreShared() {
+        let areShared = store.iCloudKeychainSyncEnabled || TVCredentialSync.isEnabled
+        if passwordsAreShared != areShared { passwordsAreShared = areShared }
+    }
 
     private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
