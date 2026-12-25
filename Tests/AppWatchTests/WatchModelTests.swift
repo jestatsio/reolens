@@ -39,4 +39,30 @@ struct WatchModelTests {
         ]).encoded())
         #expect(model.recentEvents(now: now).map(\.cameraName) == ["Porch", "Garage"])
     }
+
+    @Test("A camera says what it saw last, by its own events only")
+    func lastSeen() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        // Two hubs can both have a "Porch".
+        let mine = WatchPayload.Camera(cameraID: UUID(), channel: 1, name: "Porch", lastMotionAt: ago(2))
+        let other = WatchPayload.Camera(cameraID: UUID(), channel: 1, name: "Porch", lastMotionAt: ago(180))
+        let model = WatchModel()
+        model.apply(try WatchPayload(cameras: [mine, other, camera], events: [
+            .init(id: UUID(), camera: mine.id, cameraName: "Porch", date: ago(2), labels: ["Motion", "Person"]),
+        ]).encoded())
+        #expect(model.lastSeen(by: mine, now: now)?.hasPrefix("Person, 2") == true)
+        #expect(model.lastSeen(by: mine, now: ago(1.5)) == "Person, now")
+        #expect(model.lastSeen(by: other, now: now)?.hasPrefix("Motion, 3") == true)
+        #expect(model.lastSeen(by: camera, now: now) == nil)
+    }
+
+    @Test("An event is named after what was seen, with its symbol")
+    func eventTitle() {
+        func event(_ labels: [String]) -> WatchPayload.Event { .init(id: UUID(), cameraName: "Porch", date: Date(), labels: labels) }
+        #expect(event([]).title == "Motion")
+        #expect(event(["Motion", "Animal", "Person"]).title == "Animal, Person")
+        #expect(event(["Motion", "Person"]).systemImage == DetectionType.person.systemImage)
+        #expect(event(["Something new"]).systemImage == DetectionType.motion.systemImage)
+    }
 }

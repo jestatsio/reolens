@@ -99,6 +99,7 @@ struct WatchPayloadBuilderTests {
             events: [event(porch.id, "E1 Pro", tags: ["people"], hoursAgo: 1)])
         #expect(payload.cameras.map(\.name) == ["Front Door"])
         #expect(payload.events.map(\.cameraName) == ["Front Door"])
+        #expect(payload.events.map(\.camera) == payload.cameras.map(\.id))
     }
 
     @Test("An alert that a Mac sent counts as activity")

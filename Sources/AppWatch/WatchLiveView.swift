@@ -32,7 +32,7 @@ struct WatchLiveView: View {
                         .accessibilityLabel("Picture from \(camera.name)")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     if let updated = camera.lastUpdated {
                         Text("Taken \(updated, style: .relative) ago")
                             .font(.caption2)

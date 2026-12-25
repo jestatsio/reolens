@@ -27,12 +27,15 @@ public struct WatchPayload: Codable, Sendable, Equatable {
 
     public struct Event: Codable, Sendable, Equatable, Identifiable {
         public let id: UUID
+        /// The `id` of its camera. Nil from an older iPhone app.
+        public let camera: String?
         public let cameraName: String
         public let date: Date
         public let labels: [String]
 
-        public init(id: UUID, cameraName: String, date: Date, labels: [String]) {
+        public init(id: UUID, camera: String? = nil, cameraName: String, date: Date, labels: [String]) {
             self.id = id
+            self.camera = camera
             self.cameraName = cameraName
             self.date = date
             self.labels = labels

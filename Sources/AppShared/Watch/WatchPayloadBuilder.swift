@@ -64,6 +64,7 @@ enum WatchPayloadBuilder {
             .map { event in
                 WatchPayload.Event(
                     id: event.id,
+                    camera: WatchPayload.Camera(cameraID: event.cameraID, channel: event.channel, name: "").id,
                     cameraName: rowNames[Place(camera: event.cameraID, channel: event.channel)]
                         ?? names.safe(event.cameraName, channel: event.channel),
                     date: event.timestamp,

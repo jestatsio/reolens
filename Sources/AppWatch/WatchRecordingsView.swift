@@ -13,7 +13,7 @@ struct WatchRecordingsView: View {
             let events = model.recentEvents(now: context.date)
             if events.isEmpty {
                 ContentUnavailableView {
-                    Label("Nothing in the last 24 h", systemImage: "moon.zzz")
+                    Label("Nothing in the last 24 hours", systemImage: "moon.zzz")
                 } description: {
                     Text("Motion events will appear here as your cameras detect activity.")
                         .multilineTextAlignment(.center)
@@ -25,7 +25,7 @@ struct WatchRecordingsView: View {
                 .listStyle(.carousel)
             }
         }
-        .navigationTitle("Last 24 h")
+        .navigationTitle("Recent Events")
     }
 }
 
@@ -33,22 +33,24 @@ private struct WatchRecordingRow: View {
     let event: WatchPayload.Event
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(event.cameraName)
+        HStack(spacing: 10) {
+            Image(systemName: event.systemImage)
+                .font(.body)
+                .foregroundStyle(.tint)
+                .frame(width: 32, height: 32)
+                .background(.tint.opacity(0.2), in: .circle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(event.title)
                     .font(.headline)
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
-                Spacer()
+                Text(event.cameraName)
+                    .lineLimit(1)
                 Text(event.date, style: .time)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
-            if !event.labels.isEmpty {
-                Text(event.labels.joined(separator: " · "))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
