@@ -42,6 +42,7 @@ private final class FakeSpotlight: SpotlightIndex {
     private final class Saved: Sendable {
         private let items = Mutex<[EventDescription]>([])
         func set(_ new: [EventDescription]) { items.withLock { $0 = new } }
+        func add(_ new: EventDescription) { items.withLock { $0.append(new) } }
         var all: [EventDescription] { items.withLock { $0 } }
     }
 
@@ -66,6 +67,9 @@ private final class FakeSpotlight: SpotlightIndex {
 
     @Test("turning descriptions off removes everything, also what an earlier run listed") func off() async {
         let saved = Saved(), spotlight = EventSpotlight(saved: { saved.all }, index: index)
+        // Not before the camera list was read.
+        await spotlight.update()
+        #expect(index.texts == ["An old text"])
         await spotlight.list([porch])
         #expect(index.texts.isEmpty)
         saved.set([description("Person at the door", ago: 100)])
@@ -99,6 +103,22 @@ private final class FakeSpotlight: SpotlightIndex {
         #expect(index.log.last == "remove all")
     }
 
+    @Test("changes that overlap end with everything") func overlap() async {
+        let saved = Saved(), spotlight = EventSpotlight(saved: { saved.all }, index: index)
+        await spotlight.list([porch])
+        await withTaskGroup { group in
+            for number in 0..<20 {
+                let new = description("Person \(number)", ago: Double(number))
+                group.addTask {
+                    saved.add(new)
+                    await spotlight.update()
+                }
+            }
+        }
+        await spotlight.update()
+        #expect(index.texts.count == 20)
+    }
+
     @Test("a chosen one opens its recording, or live video while it is new") func opening() {
         let id = EventSpotlight.Item(description("Person at the door", ago: 0, channel: 3)).id
         #expect(EventSpotlight.target(for: id, now: now.addingTimeInterval(59)) == .liveChannel(deviceID: porch, channelID: 3))
@@ -113,7 +133,7 @@ private final class FakeSpotlight: SpotlightIndex {
     @Test("Spotlight gets the text, the camera and an end after 30 days, and no picture") func searchable() {
         let item = SystemSpotlight.searchable(.init(description("Person at the door", ago: 0)))
         #expect(item.attributeSet.title == "Person at the door")
-        #expect(item.attributeSet.contentDescription?.hasPrefix("Porch · ") == true)
+        #expect(item.attributeSet.contentDescription?.hasPrefix("Porch, ") == true)
         #expect(item.attributeSet.keywords == ["Porch", "Person"])
         #expect(item.expirationDate == now.addingTimeInterval(30 * 86_400))
         #expect(item.attributeSet.thumbnailData == nil && item.attributeSet.thumbnailURL == nil)

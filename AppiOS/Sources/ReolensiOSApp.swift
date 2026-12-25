@@ -93,7 +93,11 @@ struct ReolensiOSApp: App {
                         home.followRequest()
                     }
                 }
-                .task(id: store.cameras.map(\.id)) { await EventSpotlight.shared.follow(Set(store.cameras.map(\.id))) }
+                // A list that can't be read never looks like removed cameras.
+                .onChange(of: store.camerasAreMissing ? nil : Set(store.cameras.map(\.id)), initial: true) { _, cameras in
+                    guard let cameras else { return }
+                    Task { await EventSpotlight.shared.follow(cameras) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
@@ -127,6 +131,8 @@ struct ReolensiOSApp: App {
                         // alive so the "Hub offline" banner clears (or
                         // appears) when the user returns to the app.
                         Task { await HubHealth.shared.refresh() }
+                        // Nothing can be written there while the iPhone is locked.
+                        Task { await EventSpotlight.shared.update() }
                     case .background:
                         // Cancel the periodic loop while backgrounded
                         // so we don't fire snapshot HTTP calls iOS

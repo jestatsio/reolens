@@ -32,7 +32,8 @@ public actor EventSpotlight {
     private let index: any SpotlightIndex
     /// Nil before the first change, and after one that failed. Then the index starts over.
     private var listed: [String: Item]?
-    private var cameras: Set<UUID> = []
+    /// Nil until the camera list was read.
+    private var cameras: Set<UUID>?
     private var observer: (any NSObjectProtocol)?
     private var isUpdating = false
     private var hasChanged = false
@@ -62,7 +63,7 @@ public actor EventSpotlight {
     }
 
     /// One at a time. A change that comes during one is taken along right after it.
-    func update() async {
+    public func update() async {
         hasChanged = true
         guard !isUpdating else { return }
         isUpdating = true
@@ -74,6 +75,7 @@ public actor EventSpotlight {
     }
 
     private func updateOnce() async {
+        guard let cameras else { return }
         let items = await saved().filter { cameras.contains($0.cameraID) }.map(Item.init)
         let wanted = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let before = listed
@@ -124,10 +126,10 @@ protocol SpotlightIndex: Sendable {
     func removeAll() async throws
 }
 
-/// An index of its own, so that `removeAll` leaves the cameras alone, which Handoff lists.
 struct SystemSpotlight: SpotlightIndex {
+    /// Can't be read while an iPhone or iPad is locked. On a Mac, the login protects it.
     private var index: CSSearchableIndex {
-        CSSearchableIndex(name: "events", protectionClass: .completeUntilFirstUserAuthentication)
+        CSSearchableIndex(name: "descriptions", protectionClass: .complete)
     }
 
     func add(_ items: [EventSpotlight.Item]) async throws {
@@ -142,13 +144,14 @@ struct SystemSpotlight: SpotlightIndex {
 
     func removeAll() async throws {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
+        // shortcut: also empties the app's other indexes, delete by identifier once there is one
         try await index.deleteAllSearchableItems()
     }
 
     static func searchable(_ item: EventSpotlight.Item) -> CSSearchableItem {
         let attributes = CSSearchableItemAttributeSet(contentType: .text)
         attributes.title = item.text
-        attributes.contentDescription = "\(item.camera) · \(item.time.formatted(date: .abbreviated, time: .shortened))"
+        attributes.contentDescription = "\(item.camera), \(item.time.formatted(date: .abbreviated, time: .shortened))"
         attributes.keywords = [item.camera, item.kind]
         attributes.contentCreationDate = item.time
         let searchable = CSSearchableItem(uniqueIdentifier: item.id, domainIdentifier: nil, attributeSet: attributes)

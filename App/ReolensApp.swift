@@ -113,7 +113,11 @@ struct ReolensApp: App {
                         home.followRequest()
                     }
                 }
-                .task(id: store.cameras.map(\.id)) { await EventSpotlight.shared.follow(Set(store.cameras.map(\.id))) }
+                // A list that can't be read never looks like removed cameras.
+                .onChange(of: store.camerasAreMissing ? nil : Set(store.cameras.map(\.id)), initial: true) { _, cameras in
+                    guard let cameras else { return }
+                    Task { await EventSpotlight.shared.follow(cameras) }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
                     home.followRequest()
