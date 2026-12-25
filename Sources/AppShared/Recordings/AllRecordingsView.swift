@@ -28,6 +28,7 @@ public struct AllRecordingsView: View {
             .searchable(
                 text: $searchText, placement: searchPlacement, prompt: "Search Recordings"
             )
+            .onSubmit(of: .search) { search.remember(searchText) }
             .onAppear { model.appeared() }
             .task(id: scope.reloadKey(day: day)) { await model.reload(scope, day: day) }
             .task(id: sessions.map(\.entry.id)) { await loadBookmarks() }

@@ -364,26 +364,75 @@ struct RecordingSearchTests {
         return file
     }
 
-    @Test("only a search that found something is remembered")
-    func remembered() async {
+    private func search(waitForTyping: @escaping @MainActor () async -> Void = {}) -> RecordingSearch {
+        RecordingSearch(index: index, history: history, waitForTyping: waitForTyping)
+    }
+
+    @Test("a search shows what it found, and an empty one nothing")
+    func finds() async {
         _ = await ingest("a", .person)
-        let search = RecordingSearch(index: index, history: history)
+        let search = search()
         #expect(search.isSearching("vehicles"))
         await search.run("vehicles", cameras: [])
         #expect(!search.isSearching(" vehicles "))
         #expect(search.hits.isEmpty)
-        #expect(history.entries.isEmpty)
         await search.run(" people ", cameras: [])
         #expect(search.hits.count == 1)
-        #expect(history.entries == ["people"])
         await search.run("", cameras: [])
         #expect(search.hits.isEmpty)
+    }
+
+    @Test("while the person types, nothing is searched, and an emptied field doesn't wait")
+    func typing() async {
+        _ = await ingest("a", .person)
+        let pause = AsyncSignal()
+        var pauses = 0
+        let search = search {
+            pauses += 1
+            // Only the first letters are followed by more.
+            if pauses == 1 { await pause.wait() }
+        }
+        let first = Task { await search.run("peop", cameras: []) }
+        await waitUntil { pauses == 1 }
+        first.cancel()
+        pause.release()
+        await first.value
+        #expect(search.isSearching("peop"))
+
+        await search.run("people", cameras: [])
+        #expect(search.hits.count == 1)
+        await search.run("", cameras: [])
+        #expect(pauses == 2)
+        #expect(search.hits.isEmpty)
+    }
+
+    @Test("only a search that was submitted or chosen, and that found something, is remembered")
+    func remembered() async {
+        _ = await ingest("a", .person)
+        let search = search()
+        await search.run("people", cameras: [])
+        #expect(history.entries.isEmpty)
+        search.remember(" people ")
+        #expect(history.entries == ["people"])
+
+        // Before its answer is there.
+        search.remember("people today")
+        await search.run("vehicles", cameras: [])
+        #expect(history.entries == ["people"])
+        search.remember("person")
+        #expect(history.entries == ["people"])
+        await search.run("person", cameras: [])
+        #expect(history.entries == ["person", "people"])
+
+        search.remember("vehicles")
+        await search.run("vehicles", cameras: [])
+        #expect(history.entries == ["person", "people"])
     }
 
     @Test("a hit is a clip with its kinds and the camera's name of today")
     func items() async throws {
         let file = await ingest("a", .person)
-        let search = RecordingSearch(index: index, history: history)
+        let search = search()
         await search.run("people", cameras: [])
         let bookmark = try #require(RecordingBookmark(file: file, cameraID: door.deviceID, channel: 0, detections: []))
 
