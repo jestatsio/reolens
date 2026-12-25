@@ -66,6 +66,11 @@ public final class CameraKeychainStore {
         Keychain.password(for: id, preferSynced: iCloudSyncEnabled, items: items)
     }
 
+    /// Whether any of these cameras has a password. nil when that can't be told.
+    func hasAnyPassword(for ids: [UUID]) -> Bool? {
+        Keychain.hasAnyPassword(for: ids, items: items)
+    }
+
     // MARK: - Deletes
 
     /// Remove a camera's password. Called from `CameraListStore.remove`

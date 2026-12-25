@@ -78,6 +78,25 @@ package enum Keychain {
             ?? items.read(account: account, synced: !preferSynced)
     }
 
+    /// Whether any of these cameras has a password, on this device or in iCloud
+    /// Keychain. Reads none. nil when the Keychain can't tell: a locked one isn't
+    /// an empty one.
+    package static func hasAnyPassword(
+        for ids: [UUID], items: any KeychainItems = SystemKeychainItems()
+    ) -> Bool? {
+        var canTell = true
+        for id in ids {
+            for synced in [false, true] {
+                switch items.exists(account: id.uuidString, synced: synced) {
+                case true?: return true
+                case false?: break
+                case nil: canTell = false
+                }
+            }
+        }
+        return canTell ? false : nil
+    }
+
     /// Removes both copies, for when the camera itself is removed.
     package static func deletePassword(for id: UUID, items: any KeychainItems = SystemKeychainItems()) {
         items.delete(account: id.uuidString, synced: false)

@@ -132,6 +132,24 @@ struct CameraStoreNavigationTests {
         #expect(store.liveAlertCount == before)
     }
 
+    @Test("an alert tap closes the wizard for this launch, but not for a camera that is gone")
+    func alertTapDuringSetup() {
+        let defaults = MemoryDefaults()
+        let home = AppHome(store: makeStore(), footage: nil, defaults: defaults)
+        home.runSetupAgain()
+        AppIntentFocus.request(.liveCamera(deviceID: UUID()))
+        home.followRequest()
+        #expect(home.screen == .setup)
+        AppIntentFocus.request(.liveCamera(deviceID: porch.id))
+        home.followRequest()
+        #expect(home.screen == .app)
+        home.refresh()
+        #expect(home.screen == .app)
+        // Neither finished nor seen, so the next launch decides again.
+        #expect(defaults.string(forKey: AppHome.progressKey) == nil)
+        #expect(defaults.string(forKey: AppHome.whatsNewSeenKey) == nil)
+    }
+
     @Test("rename trims, saves and ignores an empty name")
     func rename() {
         let store = makeStore()

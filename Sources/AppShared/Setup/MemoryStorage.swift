@@ -48,6 +48,7 @@ final class MemoryKeychainItems: KeychainItems {
     }
     func delete(account: String, synced: Bool) { items[Key(account: account, synced: synced)] = nil }
     func modified(account: String, synced: Bool) -> Date? { items[Key(account: account, synced: synced)]?.saved }
+    func exists(account: String, synced: Bool) -> Bool? { items[Key(account: account, synced: synced)] != nil }
 }
 
 /// A camera list that never reaches iCloud or the disk.

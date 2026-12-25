@@ -356,6 +356,11 @@ public final class CameraStore {
 
     /// There is a saved list, but it can't be read right now.
     public private(set) var listIsUnreadable = false
+    /// Whether any camera has a password on this device. Nil when that can't be
+    /// told, because the list or the Keychain can't be read.
+    var hasAnyPassword: Bool? {
+        listIsUnreadable ? nil : keychainStore.hasAnyPassword(for: cameras.map(\.id))
+    }
     /// No cameras to show, only because the list can't be read.
     public var camerasAreMissing: Bool { listIsUnreadable && cameras.isEmpty }
     /// Drives the alert for a change that couldn't be saved and was undone.
@@ -504,23 +509,27 @@ public final class CameraStore {
     /// app's scene on launch and on foreground. Idempotent — consumes
     /// the pending key so it doesn't re-apply across background/
     /// foreground cycles.
-    public func applyPendingIntentFocus() {
-        guard let target = AppIntentFocus.consumePending() else { return }
+    ///
+    /// Returns whether it opened something: false without a request, or for a
+    /// camera that isn't in the list.
+    @discardableResult
+    public func applyPendingIntentFocus() -> Bool {
+        guard let target = AppIntentFocus.consumePending() else { return false }
         // The digest is a sheet, so it opens over the current section.
         if case .digest = target {} else { section = .live }
         switch target {
         case .liveCamera(let id):
-            guard cameras.contains(where: { $0.id == id }) else { return }
+            guard cameras.contains(where: { $0.id == id }) else { return false }
             selection = .device(id)
             liveAlertCount += 1
         case .liveChannel(let id, let channelID):
             // Hub-nested notification tap: surface the specific channel
             // rather than the device-level grid.
-            guard cameras.contains(where: { $0.id == id }) else { return }
+            guard cameras.contains(where: { $0.id == id }) else { return false }
             selection = .channel(deviceID: id, channel: channelID)
             liveAlertCount += 1
         case .recording(let id, let channelID, let at):
-            guard cameras.contains(where: { $0.id == id }) else { return }
+            guard cameras.contains(where: { $0.id == id }) else { return false }
             // Surface the user straight into the channel's Recordings
             // tab + auto-play the closest clip. `pendingRecordingScroll`
             // is consumed by `RecordingsView` on appear; `selection`
@@ -537,6 +546,7 @@ public final class CameraStore {
             // `DigestDetailView` as a sheet.
             pendingDigestDay = day
         }
+        return true
     }
 
     /// 0.5.0 Theme A5 — set by `applyPendingIntentFocus` when the

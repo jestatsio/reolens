@@ -10,6 +10,9 @@ package protocol KeychainItems {
     func delete(account: String, synced: Bool)
     /// When the item was last saved. nil when there is no item or no date.
     func modified(account: String, synced: Bool) -> Date?
+    /// Whether there is an item, without reading it. nil when the Keychain can't
+    /// tell, for example while it is locked.
+    func exists(account: String, synced: Bool) -> Bool?
 }
 
 /// The system Keychain. Every `SecItem` call for camera passwords lives here.
@@ -69,6 +72,20 @@ package struct SystemKeychainItems: KeychainItems {
         var result: AnyObject?
         SecItemCopyMatching(query as CFDictionary, &result)
         return (result as? [String: Any])?[kSecAttrModificationDate as String] as? Date
+    }
+
+    package func exists(account: String, synced: Bool) -> Bool? {
+        Self.exists(SecItemCopyMatching(query(account: account, synced: synced) as CFDictionary, nil))
+    }
+
+    /// What the system's answer says.
+    static func exists(_ status: OSStatus) -> Bool? {
+        switch status {
+        case errSecSuccess: true
+        // The second: a build signed on this Mac has no iCloud Keychain.
+        case errSecItemNotFound, errSecMissingEntitlement: false
+        default: nil
+        }
     }
 
     private func query(account: String, synced: Bool) -> [String: Any] {
