@@ -29,7 +29,7 @@ public struct NotificationCategoriesSection: View {
                     Label(tag.label, systemImage: tag.systemImage)
                 }
             }
-            Text("Pick which detections fire notifications — each is independent. Motion is off by default: it can flood when sustained. The AI categories (person, vehicle, pet, …) only fire when the camera classifies the trigger.")
+            Text("Pick which detections fire notifications — each is independent. Motion is off by default: it can flood when sustained. The AI categories (person, vehicle, animal, …) only fire when the camera classifies the trigger.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
