@@ -2,10 +2,6 @@ import SwiftUI
 
 /// Settings > iCloud & Passwords.
 struct PasswordsSettings: View {
-    @Environment(CameraStore.self) private var store
-    @State private var problems: [PasswordSharing.Problem] = []
-    @State private var result: String?
-
     static func status(iCloud: ICloudState) -> GroupStatus? {
         status(
             setup: PasswordSharing.setup(), appleTV: TVCredentialSync.copy(),
@@ -28,11 +24,9 @@ struct PasswordsSettings: View {
         }
     }
 
-    private var working: Bool { TVCredentialSync.state.isChanging }
-
     var body: some View {
         ICloudAccountNotice()
-        sharing
+        PasswordSharingSection()
         Section {
             LabeledContent(
                 "Camera List",
@@ -40,8 +34,17 @@ struct PasswordsSettings: View {
             )
         }
     }
+}
 
-    private var sharing: some View {
+/// The switch, and what came of it. Also a step of the wizard.
+struct PasswordSharingSection: View {
+    @Environment(CameraStore.self) private var store
+    @State private var problems: [PasswordSharing.Problem] = []
+    @State private var result: String?
+
+    private var working: Bool { TVCredentialSync.state.isChanging }
+
+    var body: some View {
         let setup = PasswordSharing.setup()
         let copy = TVCredentialSync.copy()
         return Section {

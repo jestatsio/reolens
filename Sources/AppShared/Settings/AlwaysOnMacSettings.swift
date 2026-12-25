@@ -51,42 +51,10 @@ struct AlwaysOnMacSettings: View {
     var body: some View {
         ICloudAccountNotice()
         if let alwaysOn {
-            mainSwitch(alwaysOn)
+            AlwaysOnMacSwitchSection(alwaysOn: alwaysOn)
             if !alwaysOn.missing.contains(.watch) { cameras }
             if !alwaysOn.missing.contains(.relay) { TestAlertSection() }
         }
-    }
-
-    private func mainSwitch(_ alwaysOn: AlwaysOnMacSwitch) -> some View {
-        Section {
-            Toggle(isOn: Binding(get: { alwaysOn.setup != .off }, set: { alwaysOn.set($0) })) {
-                Text("Always-on Mac")
-                Text("Watches your cameras, sends alerts to your other devices, stays in the menu bar and starts at login.")
-            }
-            if alwaysOn.setup == .partial {
-                LabeledContent {
-                    Button("Finish") { alwaysOn.set(true) }
-                } label: {
-                    Text("Not on yet: \(alwaysOn.missing.map(\.title).formatted(.list(type: .and))).")
-                }
-            }
-            if let problem = loginProblem(alwaysOn) {
-                LabeledContent {
-                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
-                } label: {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                }
-            }
-        }
-    }
-
-    private func loginProblem(_ alwaysOn: AlwaysOnMacSwitch) -> String? {
-        if alwaysOn.loginRefused {
-            return alwaysOn.loginItem == .off
-                ? "Your Mac didn't allow Reolens to start at login. Everything else is on."
-                : "Your Mac didn't remove Reolens from Login Items. Remove it there."
-        }
-        return alwaysOn.loginItem == .needsApproval ? "Allow Reolens in Login Items, so it starts with your Mac." : nil
     }
 
     private var cameras: some View {
@@ -112,6 +80,43 @@ struct AlwaysOnMacSettings: View {
             Text("Cameras Watched")
         }
         .sheet(item: $enteringPassword) { EnterPasswordSheet(entry: $0) }
+    }
+}
+
+/// The switch, and what the system says about starting at login. Also a step of the wizard.
+struct AlwaysOnMacSwitchSection: View {
+    let alwaysOn: AlwaysOnMacSwitch
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { alwaysOn.setup != .off }, set: { alwaysOn.set($0) })) {
+                Text("Always-on Mac")
+                Text("Watches your cameras, sends alerts to your other devices, stays in the menu bar and starts at login.")
+            }
+            if alwaysOn.setup == .partial {
+                LabeledContent {
+                    Button("Finish") { alwaysOn.set(true) }
+                } label: {
+                    Text("Not on yet: \(alwaysOn.missing.map(\.title).formatted(.list(type: .and))).")
+                }
+            }
+            if let problem = loginProblem {
+                LabeledContent {
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                } label: {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                }
+            }
+        }
+    }
+
+    private var loginProblem: String? {
+        if alwaysOn.loginRefused {
+            return alwaysOn.loginItem == .off
+                ? "Your Mac didn't allow Reolens to start at login. Everything else is on."
+                : "Your Mac didn't remove Reolens from Login Items. Remove it there."
+        }
+        return alwaysOn.loginItem == .needsApproval ? "Allow Reolens in Login Items, so it starts with your Mac." : nil
     }
 }
 
