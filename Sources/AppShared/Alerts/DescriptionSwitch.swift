@@ -49,8 +49,9 @@ public final class DescriptionSwitch {
     }
 
     public nonisolated static func deleteSavedText() async {
-        await LateDescriptions.shared.startOver()
         await EventDescriptions.shared.deleteAll()
+        // Last, so that a fetch in between doesn't count as done.
+        await LateDescriptions.shared.startOver()
     }
 
     /// Follow changes from other devices. Safe to call once per window.

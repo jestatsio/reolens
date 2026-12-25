@@ -26,7 +26,10 @@ struct DemoDoorsTests {
             "LateDescriptions.swift",       // fetched by the user's Activity only
             "DescriptionSwitch.swift",      // the user pressed the switch
         ],
-        "LateDescriptions.shared": ["ActivityView.swift", "DescriptionSwitch.swift"],
+        "LateDescriptions.shared": [
+            "ActivityView.swift",           // skips it in the demo
+            "DescriptionSwitch.swift",      // the user pressed the switch
+        ],
         "HubExpansionStore.shared": ["HomePlaces.swift"],
         "SystemKeychainItems()": ["Keychain.swift", "CameraKeychainStore.swift"],
         "StreamURLs(": [
