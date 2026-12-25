@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ReolinkAPI
 @testable import AppShared
 
 /// A camera can leave the list on another device, or while the app is closed.
@@ -55,6 +56,21 @@ struct StrayPicturesTests {
         storage.remoteChange()
 
         #expect(await kept(store) == ["Porch"])
+    }
+
+    @Test("A camera that another device removed is disconnected, the others aren't")
+    func removedElsewhereEndsSession() throws {
+        try storage.replace(with: [porch, yard])
+        let store = launch()
+        for camera in [porch, yard] {
+            store.sessions[camera.id] = CameraSession(entry: camera, credentials: CameraCredentials(
+                host: camera.host, port: camera.port, username: camera.username, password: "x", useHTTPS: false))
+        }
+
+        try storage.replace(with: [porch])
+        storage.remoteChange()
+
+        #expect(Array(store.sessions.keys) == [porch.id])
     }
 
     @Test("A camera that another device removed loses its pictures at the next save")
