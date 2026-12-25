@@ -146,6 +146,9 @@ public final class CameraSession {
     @ObservationIgnored
     private(set) var pollManager: PollManager!
     public private(set) var baichuanClient: BaichuanClient?
+    /// What the camera or hub says it can do, once a camera screen has asked.
+    private var ability: Ability?
+    private let ptzSender = PTZSender()
 
     public init(
         entry: CameraEntry,
@@ -240,6 +243,8 @@ public final class CameraSession {
         connectionAttempt = 0
         usingHTTPSFallback = false
         usingBaichuanControl = false
+        // A hub can have another camera on a channel by now.
+        ability = nil
         baichuanAnswered = false
         let deadline = Date().addingTimeInterval(policy.overallDeadlineSeconds)
 
@@ -821,22 +826,31 @@ public final class CameraSession {
     }
 
     public func ptz(channel: Int, op: PtzOp, speed: Int = 32, presetID: Int? = nil) async {
-        if usingBaichuanControl {
-            // CGI is off — drive PTZ over the Baichuan control plane. Presets
-            // aren't wired over Baichuan yet; directional / zoom / focus / stop
-            // all work. GitHub #76.
-            do {
+        await ptzSender.send(op, to: channel) { [self] in
+            if usingBaichuanControl {
+                // CGI is off — drive PTZ over the Baichuan control plane. Presets
+                // aren't wired over Baichuan yet; directional / zoom / focus / stop
+                // all work. GitHub #76.
                 try await baichuanClient?.ptzControl(channel: UInt8(clamping: channel), op: op)
-            } catch {
-                log.warning("Baichuan PTZ failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            } else {
+                try await client.sendIgnoringValue(Commands.ptzCtrl(channel: channel, op: op, speed: speed, id: presetID))
             }
-            return
         }
-        do {
-            try await client.sendIgnoringValue(Commands.ptzCtrl(channel: channel, op: op, speed: speed, id: presetID))
-        } catch {
-            // Surface to UI later via an alert pipeline.
-        }
+    }
+
+    /// Which controls the camera on this channel needs. All of them until `loadAbility`
+    /// has an answer.
+    func moves(channel: Int) -> CameraMoves {
+        CameraMoves(ptzType: ability?.channelCapability("ptzType", channel: channel)?.ver)
+    }
+
+    /// Asks once per connection, for all channels.
+    func loadAbility() async {
+        guard ability == nil, status == .connected, !usingBaichuanControl else { return }
+        // safe: without an answer every control is there.
+        ability = try? await client.send(
+            Commands.getAbility(username: credentials.username), as: AbilityEnvelope.self
+        ).Ability
     }
 
     public func snapshotURL(channel: Int) async -> URL? {

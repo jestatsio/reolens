@@ -7,6 +7,9 @@ import ReolinkStreaming
 /// Everything this view remembers belongs to one camera. Give it a new `id`
 /// where the camera can change under it.
 ///
+/// The controls are over the video and fade out, or below it where the picture is
+/// small. That depends on the size alone, so it is the same on every device.
+///
 /// Platform differences: only iPhone and iPad have Picture in Picture, because
 /// the Mac's version can't show this kind of video. The Live, Recordings and
 /// Settings picker is in the toolbar of a Mac window. A Mac sheet has no
@@ -33,6 +36,8 @@ struct ChannelDetailView: View {
     @Environment(\.isInSheet) private var isInSheet
     @Environment(\.isInFullscreenWindow) private var isInFullscreenWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @State private var pane: Pane
     /// The recording an alert is about, until `RecordingsView` has taken it.
     @State private var recordingTarget: Date?
@@ -41,6 +46,7 @@ struct ChannelDetailView: View {
     @State private var isCovered = false
     @State private var showsControls = true
     @State private var controlsHeight: CGFloat = 0
+    @State private var fade = ControlsFade()
     #if os(iOS)
     @State private var player: LiveVideoPlayer?
     @State private var pip: PiPObservable?
@@ -139,17 +145,41 @@ struct ChannelDetailView: View {
 
     private var live: some View {
         GeometryReader { proxy in
+            let isDualLens = session.isDualLens(channel: channel.channel)
+            let isOver = Self.putsControlsOverVideo(in: proxy.size, isDualLens: isDualLens)
             let size = Self.videoSize(
                 in: proxy.size,
-                controlsHeight: showsControls ? controlsHeight : 0,
-                isDualLens: session.isDualLens(channel: channel.channel)
+                controlsHeight: showsControls && !isOver ? controlsHeight : 0,
+                isDualLens: isDualLens
             )
             ScrollView {
                 VStack(spacing: Self.spacing) {
                     tile
                         .frame(width: size.width, height: size.height)
-                    if showsControls {
-                        controls
+                        // On top of the tile's own tap, which wakes a battery camera.
+                        .simultaneousGesture(TapGesture().onEnded { fade.tap() }, isEnabled: isOver && showsControls)
+                        // For Voice Control and a keyboard, which can't tap the video.
+                        .accessibilityActions {
+                            if isOver, showsControls, !fade.isShown, !keepsControls { Button("Show Controls") { fade.show() } }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if isOver, showsControls, fade.isShown || keepsControls {
+                                // Wider than a small picture, such as on an iPhone on its side.
+                                controls(.overVideo(width: max(size.width, min(proxy.size.width - 2 * Self.spacing, 640))))
+                                    .transition(.opacity)
+                            }
+                        }
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: fade.isShown)
+                        .onContinuousHover { phase in
+                            if case .active = phase {
+                                fade.hasPointer = true
+                                fade.show()
+                            } else {
+                                fade.hasPointer = false
+                            }
+                        }
+                    if showsControls, !isOver {
+                        controls(.belowVideo)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                             .transition(.opacity)
                     }
@@ -158,7 +188,21 @@ struct ChannelDetailView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .task(id: [isOver, showsControls, keepsControls, fade.isShown, fade.isInUse]) {
+                guard isOver, showsControls, !keepsControls else { return }
+                await fade.hideWhenUnused()
+            }
         }
+        .task(id: session.status == .connected) { await session.loadAbility() }
+    }
+
+    /// They can't find controls that have gone.
+    private var keepsControls: Bool { voiceOver || switchControl }
+
+    /// Below the video where it is too small for them, as on an upright iPhone.
+    /// The round pad and its margins are 156 high.
+    static func putsControlsOverVideo(in space: CGSize, isDualLens: Bool) -> Bool {
+        space.width >= 480 && videoSize(in: space, controlsHeight: 0, isDualLens: isDualLens).height >= 156
     }
 
     private static let spacing: CGFloat = 12
@@ -188,35 +232,12 @@ struct ChannelDetailView: View {
         .clipShape(.rect(cornerRadius: 10))
     }
 
-    private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 24) {
-                PTZControls(session: session, channel: channel.channel)
-                TalkButton(session: session, channel: channel.channel)
-                rotation
-            }
-            VStack(spacing: 16) {
-                PTZControls(session: session, channel: channel.channel)
-                TalkButton(session: session, channel: channel.channel)
-                rotation
-            }
-        }
+    private func controls(_ place: CameraControls.Place) -> some View {
+        CameraControls(session: session, channel: channel.channel, place: place, fade: fade)
     }
 
-    private var rotation: some View {
-        HStack(spacing: 6) {
-            let degrees = store.rotation(for: session.entry.id, channel: channel.channel, stream: .main)
-            Text("\(degrees)°")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Rotated \(degrees) degrees")
-            Button("Rotate", systemImage: "rotate.right") {
-                store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: .main)
-            }
-            .help("Rotate the main feed 90° clockwise")
-        }
-        .fixedSize()
+    private var rotation: Int {
+        store.rotation(for: session.entry.id, channel: channel.channel, stream: .main)
     }
 
     // Default placement on purpose. A Mac sheet, which is how the grid opens a
@@ -230,13 +251,6 @@ struct ChannelDetailView: View {
                     .keyboardShortcut("f", modifiers: [.command, .control])
             }
         }
-        ToolbarItem {
-            Button(showsControls ? "Hide Controls" : "Show Controls", systemImage: "slider.horizontal.3") {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsControls.toggle() }
-            }
-            .symbolVariant(showsControls ? .fill : .none)
-            .help("Show or hide the controls for moving, talking and rotating.")
-        }
         #if os(iOS)
         if let pip {
             ToolbarItem { PiPButton(pip: pip) }
@@ -246,6 +260,19 @@ struct ChannelDetailView: View {
             }
         }
         #endif
+        ToolbarItem {
+            Menu("More", systemImage: "ellipsis") {
+                Button(showsControls ? "Hide Controls" : "Show Controls", systemImage: "slider.horizontal.3") {
+                    fade.show()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsControls.toggle() }
+                }
+                Button("Rotate Video (\(rotation)°)", systemImage: "rotate.right") {
+                    store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: .main)
+                }
+            }
+            .menuIndicator(.hidden)
+            .help("Hide the controls or rotate the video.")
+        }
     }
 
     // MARK: - Picture in Picture

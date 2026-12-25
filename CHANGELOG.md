@@ -13,10 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   VoiceOver has zoom actions on every device.
 - **Move Earlier and Move Later in a camera's menu,** to rearrange the grid
   without dragging.
-- **More on iPhone and iPad:** a Rotate button, and a header with the model,
-  firmware, motion and detections of a camera opened from the grid.
-- **More on the Mac:** you can hide the camera controls, and a slow connection
-  shows "Still connecting…" with Try Again.
+- **Camera controls over the video.** They fade out when you don't use them and
+  come back when you tap the video or move the pointer. One round pad moves the
+  camera in eight directions, and you can steer without letting go. On an
+  upright iPhone the controls stay below the video. Controls that a camera
+  doesn't have are hidden.
+- **More on iPhone and iPad:** Rotate in the camera's … menu, and a header
+  with the model, firmware, motion and detections of a camera opened from the
+  grid.
+- **More on the Mac:** you can hide the camera controls in the … menu, and a
+  slow connection shows "Still connecting…" with Try Again.
 - **Reolens finds your cameras by name.** Each camera shows up as soon as it
   is found, with the name you gave it in the Reolink app. Choose several at
   once, and Reolens signs in to all of them with one password.
