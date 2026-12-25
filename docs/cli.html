@@ -1,0 +1,66 @@
+---
+layout: wide
+title: Reolens on the command line
+description: List cameras, take a snapshot, move a camera or save a clip from a script or an AI agent, through Reolens on your Mac.
+---
+<section class="section">
+  <div class="split">
+    <div class="text">
+      <h1 class="smaller">Your cameras, in Terminal.</h1>
+      <p class="lead">List cameras, take a snapshot, move a camera or save a clip, from a script or from an AI agent. It all runs through Reolens on your Mac.</p>
+      <a class="button" href="https://github.com/jestatsio/reolens/releases/latest">Download reolens-cli</a>
+    </div>
+    <div class="side">
+<pre tabindex="0" aria-label="Example commands"><code>$ reolens-cli cameras list | jq -r '.data[].displayName'
+<i>Front Door
+Driveway</i>
+$ reolens-cli --camera "Front Door" snapshot --file porch.jpg
+$ reolens-cli --camera Driveway ptz left --duration-ms 800
+$ reolens-cli events --types person</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="setup">
+  <div class="stack">
+    <h2>Set up once</h2>
+    <ol class="columns">
+      <li><span class="number" aria-hidden="true">1</span><h3>Turn it on</h3><p>In Reolens on your Mac, open Settings &gt; Advanced. Turn on Developer Mode, then Local API.</p></li>
+      <li><span class="number" aria-hidden="true">2</span><h3>Copy a token</h3><p>There is one for you, and one for AI agents that can do less.</p></li>
+      <li><span class="number" aria-hidden="true">3</span><h3>Use it in Terminal</h3><p>Set it as <code>REOLENS_API_TOKEN</code>, then run <code>reolens-cli health</code> to check.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section" id="agents">
+  <div class="split top-aligned">
+    <div class="text">
+      <h2>Give an AI agent less than you have.</h2>
+      <p class="large">Reolens works with Claude Code, Codex, Cursor and other agents that speak MCP. The app itself enforces what the agent’s token can do.</p>
+      <pre tabindex="0" aria-label="Command that starts the MCP server"><code>reolens-cli mcp-server</code></pre>
+      <a class="more" href="/cli-mcp">All commands and setup for each agent</a>
+    </div>
+    <div class="side">
+      <div class="scroll" tabindex="0" role="region" aria-label="What each token can do">
+        <table>
+          <thead><tr><td></td><th scope="col">Your token</th><th scope="col">Token for AI agents</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">List cameras</th><td>Yes</td><td>Yes</td></tr>
+            <tr><th scope="row">Take snapshots</th><td>Yes</td><td>Yes</td></tr>
+            <tr><th scope="row">Search and save recordings</th><td>Yes</td><td>Only if you allow it</td></tr>
+            <tr><th scope="row">Move a camera</th><td>Yes</td><td class="no">No</td></tr>
+            <tr><th scope="row">Change settings</th><td>Yes</td><td class="no">No</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="api">
+  <div class="text">
+    <h2>It stays on your Mac</h2>
+    <p class="large">The Local API answers only on that Mac, unless you open it to your network. Camera passwords never leave Reolens. The command line tool only holds the token, and you can replace that at any time.</p>
+    <a class="more" href="/api/">Read about the Local API</a>
+  </div>
+</section>
