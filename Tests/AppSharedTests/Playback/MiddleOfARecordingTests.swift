@@ -58,7 +58,9 @@ struct MiddleOfARecordingTests {
     }
 
     /// 299.5 is right before a key frame, where the picture could come too late.
-    @Test("waits on the picture it was asked for, with a small part of the file", arguments: [300, 299.5])
+    /// How much it loads from the start before the jump is up to AVPlayer, and on a busy Mac
+    /// it's a lot. That the loader only asks for what AVPlayer wants is tested further down.
+    @Test("waits on the picture it was asked for", arguments: [300, 299.5])
     func middle(startsAt: TimeInterval) async throws {
         let clip = try await Self.tenMinutes.value, (camera, asked) = try LoopbackCamera.serve(clip)
         defer { camera.listener.cancel() }
@@ -66,12 +68,12 @@ struct MiddleOfARecordingTests {
         let player = try start(engine)
         // Ready a moment too early would show the start of the clip.
         let (position, parts) = try await atNextStatus(of: engine) { (player.currentTime().seconds, asked.withLock { $0 }) }
+        #expect(engine.status == .ready)
         engine.stop()
         #expect((startsAt - 3...startsAt + 0.1).contains(position))
         #expect(parts.contains { middle(of: clip).contains($0.lowerBound) })
         // No single answer for all the rest.
         #expect(parts.allSatisfy { $0.count <= 1 << 20 })
-        #expect(parts.reduce(0) { $0 + $1.count } < clip.count / 2)
     }
 
     /// After about 9 seconds AVPlayer ends the jump without its picture, and still shows the start of the clip.
