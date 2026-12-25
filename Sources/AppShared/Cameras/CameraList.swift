@@ -46,7 +46,7 @@ public struct CameraList: View {
                 }
                 .listStyle(.sidebar)
                 .navigationTitle("Reolens")
-                .safeAreaInset(edge: .bottom, spacing: 0) { addButton }
+                .safeAreaBar(edge: .bottom, spacing: 0) { addButton }
             } else if store.camerasAreMissing {
                 UnreadableCameraListView()
             } else if store.cameras.isEmpty {
