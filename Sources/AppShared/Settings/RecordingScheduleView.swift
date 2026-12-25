@@ -182,7 +182,7 @@ public struct RecordingScheduleView: View {
                 await MainActor.run { applyToast = nil }
             }
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
-            applyError = "Camera firmware rejected the write — schedule isn't writable here. (Reolink error -9)"
+            applyError = "This camera doesn't let other apps change its recording schedule."
             // Show what the camera has, not what it refused.
             working = original
             loadPhase = .unsupported

@@ -56,8 +56,8 @@ public struct EnterPasswordSheet: View {
                 }
                 Section {
                     Text(store.iCloudKeychainSyncEnabled
-                        ? "This password is shared through iCloud Keychain, so your other Apple devices can use it. If iCloud refuses it, Reolens saves it on this device or tells you it couldn't."
-                        : "This password is saved in this device's Keychain. It isn't shared through iCloud Keychain.")
+                        ? "Your other devices get this password too, because Share camera passwords is on."
+                        : "This password stays on this device.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

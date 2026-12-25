@@ -10,7 +10,7 @@ import WidgetKit
 
 /// Owns the on-disk preview-snapshot cache for each (cameraID, channel)
 /// pair. Added in 0.4.0 alongside the static-preview-by-default grid
-/// mode (Settings → General → "Live previews in grid").
+/// mode (Settings > Viewing > Live Previews).
 ///
 /// Cache layout (under `~/Library/Caches/Reolens/previews/`):
 ///

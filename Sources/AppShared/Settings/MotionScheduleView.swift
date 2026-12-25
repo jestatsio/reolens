@@ -40,7 +40,7 @@ public struct MotionScheduleView: View {
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Reading motion schedule…").font(.caption)
+                    Text("Reading detection schedule…").font(.caption)
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding()
@@ -50,13 +50,13 @@ public struct MotionScheduleView: View {
 
             case .unavailable:
                 ContentUnavailableView(
-                    "No Motion Schedule", systemImage: "calendar.badge.exclamationmark",
-                    description: Text("This camera doesn't share its motion schedule. You may be able to change it in the Reolink app.")
+                    "No Detection Schedule", systemImage: "calendar.badge.exclamationmark",
+                    description: Text("This camera doesn't share its detection schedule. You may be able to change it in the Reolink app.")
                 )
 
             case .error(let msg):
                 ContentUnavailableView {
-                    Label("Couldn't read motion schedule", systemImage: "exclamationmark.triangle")
+                    Label("Couldn't read detection schedule", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(msg).textSelection(.enabled)
                 } actions: {
@@ -102,7 +102,7 @@ public struct MotionScheduleView: View {
             WeeklyScheduleEditor(
                 schedule: $workingMain,
                 readOnlyReason: loadPhase == .unsupported
-                    ? "This camera doesn't let other apps change its motion schedule."
+                    ? "This camera doesn't let other apps change its detection schedule."
                     : nil
             )
 
@@ -323,7 +323,7 @@ public struct MotionScheduleView: View {
                 await MainActor.run { applyToast = nil }
             }
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
-            applyError = "Camera firmware rejected the write — motion schedule isn't writable here. (Reolink error -9)"
+            applyError = "This camera doesn't let other apps change its detection schedule."
             // Show what the camera has, not what it refused.
             workingMain = originalMain
             workingTagOverrides = originalTagOverrides

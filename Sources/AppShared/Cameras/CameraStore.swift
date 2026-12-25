@@ -313,7 +313,7 @@ public final class CameraStore {
     /// because Reolink cameras typically burn their own OSD (date / time
     /// / name) into the top-left of the frame, so our app badge collides
     /// with it and the user has to chase the timestamp around. Users who
-    /// want our label back can flip this on in Settings → Display.
+    /// want our label back can flip this on in Settings > Viewing.
     /// Per-channel `hiddenAppBadgeChannels` still acts as an override:
     /// when the global is ON, individual channels can still be hidden.
     public var showCameraNameOnFeed: Bool {
@@ -1168,7 +1168,7 @@ public final class CameraStore {
     }
 }
 
-private extension String {
+extension String {
     func matches(search: String) -> Bool {
         range(of: search, options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }

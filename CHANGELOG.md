@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Settings are in seven groups,** the same on every device: Cameras, Alerts,
   Always-on Mac, Viewing, iCloud & Passwords, Advanced and About.
+- **Always-on Mac is one switch.** It replaces "Reolens Hub", "Launch at
+  login", the menu bar icon and sending alerts to your other devices. An older
+  setup stays as it is, and Settings offers to finish it.
+- **Share camera passwords is one switch.** It replaces "iCloud Keychain Sync"
+  and "Stream on Apple TV". An update no longer deletes the copy for Apple TV.
+- **Search in Settings on the Mac** finds a setting's group.
+- **iPhone and iPad show how your always-on Mac is doing.** Turning off "Get
+  alerts from your Mac" works right away.
 - **Each camera's settings in one place.** Settings > Cameras has a page for
   every camera and hub: name, password, alerts, picture, privacy zones and
   schedules.
@@ -73,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Removed
 
 - **The HomeKit switch.** It never added a camera to the Home app.
+- **Camera addresses in the list of muted cameras,** so they no longer show up
+  in screenshots.
+- **The cellular download setting on the Mac,** which has no cellular connection.
 
 ### Fixed
 

@@ -5,6 +5,7 @@ import SwiftUI
 /// Platform differences:
 /// - The Mac has a window of its own, with the groups in a sidebar. iPhone and
 ///   iPad show them as a list. There it goes inside a `NavigationStack`.
+/// - Only the Mac has a search field. The seven groups fit on an iPhone's screen.
 /// - Always-on Mac is a switch on the Mac, and the Mac's status elsewhere.
 public struct SettingsView<MacTools: View>: View {
     private let macTools: MacTools
@@ -15,6 +16,7 @@ public struct SettingsView<MacTools: View>: View {
     @State private var refreshes = 0
     #if os(macOS)
     @State private var selection = SettingsGroup.cameras
+    @State private var search = ""
     #endif
 
     /// - Parameter macTools: Shown in Advanced: views that only the Mac app can build.
@@ -40,8 +42,10 @@ public struct SettingsView<MacTools: View>: View {
     private var groups: some View {
         NavigationSplitView {
             List(selection: Binding(get: { selection }, set: { if let new = $0 { selection = new } })) {
-                ForEach(SettingsGroup.allCases) { row(for: $0).tag($0) }
+                ForEach(found) { row(for: $0).tag($0) }
             }
+            .searchable(text: $search, placement: .sidebar, prompt: "Search")
+            .overlay { if found.isEmpty { ContentUnavailableView.search(text: search) } }
             .navigationSplitViewColumnWidth(260)
             .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -50,6 +54,8 @@ public struct SettingsView<MacTools: View>: View {
         }
         .frame(minWidth: 720, minHeight: 480)
     }
+
+    private var found: [SettingsGroup] { SettingsGroup.allCases.filter { $0.matches(search: search) } }
     #else
     private var groups: some View {
         List {

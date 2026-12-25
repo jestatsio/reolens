@@ -12,7 +12,7 @@ public enum CLIHelp {
     public static let usage = """
     reolens-cli \(reolensCLIVersion) — drive your Reolens cameras from the terminal or an AI agent.
 
-    Talks to Reolens for Mac's Local API (Settings -> Local API, off by
+    Talks to Reolens for Mac's Local API (Settings > Advanced, off by
     default). The app holds camera sessions and passwords; this tool
     holds only the API bearer token. JSON output by default.
 
@@ -56,7 +56,7 @@ public enum CLIHelp {
       mcp-server                Run the MCP server over stdio
 
     Examples:
-      export REOLENS_API_TOKEN=...   # copy it in Settings -> Local API
+      export REOLENS_API_TOKEN=...   # copy it in Settings > Advanced
       reolens-cli cameras list
       reolens-cli --camera "Front Door" snapshot --file ./porch.jpg
       reolens-cli --camera porch ptz left --duration-ms 800

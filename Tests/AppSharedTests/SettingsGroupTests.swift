@@ -55,4 +55,17 @@ import Testing
             == ["runAsHub", "cloudKitRelay.publisherEnabled", "cloudKitRelay.subscriberEnabled", "iCloudKeychainSync",
                 "tvOSCredentialSync", "liveGridPreviews", "bookmarkDL.allowCellular"].map { "com.reolens.\($0)" })
     }
+
+    @Test("Search finds a group by its name or by a setting in it", arguments: [
+        ("", SettingsGroup.allCases),
+        ("  ", SettingsGroup.allCases),
+        ("viewing", [.viewing]),
+        ("apple tv", [.passwords]),
+        ("schedule", [.cameras]),
+        ("password", [.cameras, .passwords]),
+        ("zzz", []),
+    ] as [(String, [SettingsGroup])])
+    func search(text: String, expected: [SettingsGroup]) {
+        #expect(SettingsGroup.allCases.filter { $0.matches(search: text) } == expected)
+    }
 }

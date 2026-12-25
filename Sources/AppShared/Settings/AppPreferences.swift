@@ -78,7 +78,7 @@ public final class AppPreferences {
         didSet { defaults.set(hasScannedNetwork, forKey: Self.hasScannedNetworkKey) }
     }
 
-    /// 0.7.0 — "Run this Mac as a Reolens Hub" opt-in. When on, this
+    /// 0.7.0 — Settings > Always-on Mac opt-in. When on, this
     /// Mac connects every camera and publishes motion events to the
     /// user's private CloudKit database even with no window open, so it
     /// can act as the always-on listener that drives notifications,

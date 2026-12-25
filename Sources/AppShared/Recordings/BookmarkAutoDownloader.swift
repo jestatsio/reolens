@@ -15,7 +15,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "bookmark-autod
 /// - `enqueue(bookmark:sourceURL:)` is idempotent — calling it twice
 ///   for the same bookmark doesn't queue a second download.
 /// - Wi-Fi only by default to avoid surprising cellular usage; a
-///   `Settings → Background downloads on cellular` toggle ships
+///   `Settings > Viewing > Download on Cellular` toggle ships
 ///   later (0.5.2).
 /// - Persists `taskDescription = bookmark.id.uuidString` so a relaunch
 ///   re-binds in-flight tasks to their bookmark records.

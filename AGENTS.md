@@ -19,7 +19,7 @@ When you add a feature, ship it everywhere or open a tracking issue for the miss
 - App distribution — both platforms ship through the App Store / TestFlight under ONE multiplatform record (shared bundle id `com.reolens.Reolens`). 0.7.0 retired the macOS Developer-ID DMG + Sparkle auto-updater; the Mac app now updates via the App Store like iOS. No carve-out — distribution is uniform. See `.github/workflows/release.yml` + `Scripts/build-mac.sh` / `build-ios.sh`.
 - Picture-in-Picture — iOS / iPadOS only (no macOS analog).
 - Menu-bar mode + Launch at Login — macOS only.
-- **Reolens Hub (added in 0.7.0)** — macOS only. iPhone/iPad/Apple TV can't hold a persistent background camera connection, so one Mac acts as the listener that publishes motion events to the user's private CloudKit database; the other platforms consume those events. Explicit per-Mac opt-in (`AppPreferences.runAsHub`) starts the `HubEngine` (connect every camera + publish + CloudKit heartbeat). The engine keeps running after the window closes; pair it with "Launch at login" (the sandbox-safe `SMAppService.mainApp`) to restart after a reboot. The App Store build ships **no** headless `SMAppService.agent` LaunchAgent — a login agent that relaunches the binary itself isn't App Store compatible, so the always-on-while-logged-out tier was dropped when the Mac app moved to the App Store. There is still no Reolens server — CloudKit-under-the-user's-own-iCloud remains "the server" (AGENTS.md §5). See `Sources/AppShared/Alerts/HubEngine.swift` (cross-platform, testable reconcile logic) and `App/Hub/HubController.swift` (macOS lifecycle shell).
+- **Always-on Mac (added in 0.7.0 as "Reolens Hub", one switch since 0.11.0)** — macOS only. The app calls it Always-on Mac everywhere; "Hub" stays in code and for Reolink's Home Hub. iPhone/iPad/Apple TV can't hold a persistent background camera connection, so one Mac acts as the listener that publishes motion events to the user's private CloudKit database; the other platforms consume those events. One explicit per-Mac switch (`AlwaysOnMacSwitch`) covers four parts: the `HubEngine` (`AppPreferences.runAsHub`: connect every camera + CloudKit heartbeat), sending the alerts to the other devices, the menu bar icon, and the login item (the sandbox-safe `SMAppService.mainApp`) that restarts it after a reboot. A setup from 0.10 with only some of them on reads "Partly set up" and offers Finish; nothing changes by itself. The engine keeps running after the window closes. The App Store build ships **no** headless `SMAppService.agent` LaunchAgent — a login agent that relaunches the binary itself isn't App Store compatible, so the always-on-while-logged-out tier was dropped when the Mac app moved to the App Store. There is still no Reolens server — CloudKit-under-the-user's-own-iCloud remains "the server" (AGENTS.md §5). See `Sources/AppShared/Alerts/HubEngine.swift` (cross-platform, testable reconcile logic) and `App/Hub/HubController.swift` (macOS lifecycle shell).
 - Local-network Bonjour discovery sheet — historical iOS-only, gained macOS parity in 0.5.0.
 - **iOS Live Activities + Dynamic Island** — iOS / iPadOS only (ActivityKit has no macOS equivalent; macOS users see the menu-bar mode + desktop widget instead). Added in 0.5.0; 0.5.1 widened to hub-grouped semantics + APNs push-token registration (`pushType: .token`).
 - **Widgets** — ship on both platforms (Home Screen / Lock Screen / Control Center on iOS, desktop widgets on macOS). No carve-out needed for widgets themselves.
@@ -64,21 +64,32 @@ Don't blur this line:
 - Never write a password to a log.
 - Cross-device password sync is an **explicit user-facing opt-in to iCloud Keychain**, never a silent change. Surface the trade-off in the UI.
 
-### iCloud Keychain Sync opt-in (added in 0.4.0)
+### Share camera passwords (one switch since 0.11.0)
 
-Settings → iCloud & Passwords → "Sync camera passwords to iCloud Keychain" is the only path that flips passwords onto the synchronizable side of Keychain. Off by default. Controlled by `Sources/AppShared/Sync/Keychain.swift` (`syncEnabled` reads `UserDefaults` for `com.reolens.iCloudKeychainSync`) and `CameraStore.iCloudKeychainSyncEnabled`.
+Settings > iCloud & Passwords > "Share camera passwords" (`PasswordSharing`) is the only path that shares passwords. Off by default. It covers two copies, each with the key it had in 0.10:
 
-Behavior:
+- **iCloud Keychain** for the user's iPhone, iPad and Mac: `Sources/AppShared/Sync/Keychain.swift` (`syncEnabled` reads `com.reolens.iCloudKeychainSync`) and `CameraStore.iCloudKeychainSyncEnabled`.
+- **The encrypted CloudKit copy** for Apple TV, which has no iCloud Keychain sync for apps: `TVCredentialSync`, key `com.reolens.tvOSCredentialSync`.
+
+| Saved Apple TV value | At launch and every hour | In Settings |
+|---|---|---|
+| none | Nothing | Off |
+| `true` | Uploads. Never deletes | On |
+| `false` | **Nothing.** A saved `false` never deletes at launch | "Old copy in iCloud", with Remove |
+
+Only turning the switch off, Remove, or removing a camera deletes the Apple TV copy. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
+
+iCloud Keychain behavior:
 
 - **Off (default):** writes set `kSecAttrSynchronizable: false`. Reads try the local copy first, then the synced one. Turning sync off copies each password to this device and leaves the iCloud copy, so other devices keep working.
 - **On:** writes set `kSecAttrSynchronizable: true`, then remove the local copy. Reads try the synced copy first. The user's existing local-only passwords are migrated to the synced side via `Keychain.migrate(accounts:toSync:)` so the toggle isn't ambient — it takes effect immediately. When both copies exist and differ, the newer one is kept. A refused switch-on leaves sharing off and the local copies in place.
 - A synced copy is deleted only when its camera is removed. A refused write deletes nothing.
 
-Don't add a third state ("partial" / "per-camera"). The opt-in is one flag for the whole device.
+Don't add a per-camera choice. It is one switch for the whole device.
 
 ### Per-camera notification mute (added in 0.5.1)
 
-Per-camera notification on/off is a separate, much narrower opt-out from the iCloud Keychain Sync flag. The semantic is:
+Per-camera notification on/off is a separate, much narrower opt-out from Share camera passwords. The semantic is:
 
 - Default: every camera notifies.
 - The user can flip individual cameras off (e.g. an indoor camera during the day).
@@ -135,6 +146,8 @@ If you're tempted to add a 13th `@State` variable to a RecordingsView shell, or 
 - **Migrated, not mutated**: when an existing field's semantics change, version the field name (e.g. `order_v2`) rather than overloading the old one.
 
 When you bump the schema, write the migration in the PR description.
+
+**Retired in 0.11.0:** the UserDefaults key `com.reolens.launchAtLogin`. macOS itself says whether Reolens is a login item (`SMAppService.mainApp.status`), so a saved copy could only be wrong. Don't reuse the name.
 
 **0.5.0 introductions and their `_v1` markers:**
 

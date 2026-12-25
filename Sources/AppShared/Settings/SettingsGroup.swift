@@ -25,6 +25,26 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether the search in Settings finds this group: by its name, or by what is in it.
+    func matches(search: String) -> Bool {
+        let words = search.split(whereSeparator: \.isWhitespace)
+        return words.allSatisfy { word in ([title] + contents).contains { $0.matches(search: String(word)) } }
+    }
+
+    /// The names of the settings in this group, and other words people look for.
+    private var contents: [String] {
+        switch self {
+        case .cameras: ["Name", "Rename", "Reconnect", "Password", "Picture", "Date and Time", "Badges", "Privacy Zones",
+                        "Recording Schedule", "Detection Schedule", "Firmware", "Battery", "Hub"]
+        case .alerts: ["Notifications", "Mute", "Event Types", "People", "Vehicles", "Animals", "Motion", "Daily Summary", "Digest"]
+        case .alwaysOnMac: ["Menu Bar", "Login", "Hub", "Background", "Alerts"]
+        case .viewing: ["Live Previews", "Show Camera Names", "Playback Quality", "Recordings", "Cellular"]
+        case .passwords: ["Share camera passwords", "Keychain", "Apple TV", "Sync", "Camera List"]
+        case .advanced: ["Developer Mode", "Diagnostics", "Local API"]
+        case .about: ["Version"]
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .cameras: "video"
