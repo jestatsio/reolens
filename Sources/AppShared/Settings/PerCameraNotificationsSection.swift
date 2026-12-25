@@ -26,7 +26,7 @@ public struct PerCameraNotificationsSection: View {
             if store.cameras.isEmpty {
                 Text(store.camerasAreMissing
                     ? UnreadableCameraListView.message
-                    : "No cameras yet. Add one in the Devices tab; per-camera notification toggles will appear here.")
+                    : "No cameras yet. Once you add one, you can turn its notifications on and off here.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

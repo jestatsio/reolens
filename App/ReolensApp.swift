@@ -20,7 +20,6 @@ struct ReolensApp: App {
     var body: some Scene {
         WindowGroup("Reolens") {
             ContentView()
-                .environment(store)
                 .frame(minWidth: 900, minHeight: 600)
                 .task {
                     // Drain any pending intent the user fired before
@@ -133,45 +132,11 @@ struct ReolensApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: AppIntentFocus.didUpdate)) { _ in
                     store.applyPendingIntentFocus()
                 }
-                // TLS pinning mismatches surface as a global sheet so
-                // they can't be missed in any specific view. The sheet
-                // either records the new cert (user "trusts new") or
-                // cancels (connection stays rejected). AGENTS.md §3.
-                .sheet(item: Binding(
-                    get: { store.pendingTrustChange },
-                    set: { store.pendingTrustChange = $0 }
-                )) { request in
-                    TrustChangedSheet(request: request)
-                        .environment(store)
-                }
-                // 0.5.0 Theme A5 — digest sheet, presented when a
-                // digest notification tap routes through
-                // `applyPendingIntentFocus()`.
-                .sheet(item: Binding<DigestDaySheet?>(
-                    get: { store.pendingDigestDay.map { DigestDaySheet(day: $0) } },
-                    set: { _ in store.pendingDigestDay = nil }
-                )) { sheet in
-                    DigestDetailView(requestedDay: sheet.day)
-                }
-                // Keychain write failures bubble up here as an alert
-                // so the user sees them instead of bouncing back to
-                // "No password on this Mac" silently after entering
-                // a password.
-                .alert(
-                    "Couldn't save password",
-                    isPresented: Binding(
-                        get: { store.passwordSaveError != nil },
-                        set: { isShown in if !isShown { store.passwordSaveError = nil } }
-                    ),
-                    presenting: store.passwordSaveError
-                ) { _ in
-                    Button("OK", role: .cancel) {
-                        store.passwordSaveError = nil
-                    }
-                } message: { err in
-                    Text(err.message)
-                }
-                .cameraListSaveAlert(for: store)
+                .reolensAppSheets()
+                .environment(store)
+                // A camera handed over from another device goes to the open window. Without
+                // this, each one opened a window more.
+                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 
@@ -179,12 +144,12 @@ struct ReolensApp: App {
         // single camera. `WindowGroup(for: ReolensScene.self)` opens a
         // fresh window keyed by the scene value; SwiftUI handles
         // multi-window state automatically. Used by the sidebar
-        // context-menu's "Open in New Window" item — see
-        // [CameraListView.swift].
+        // context-menu's "Open in New Window" item.
         WindowGroup(for: ReolensScene.self) { $scene in
             CameraSceneHost(scene: scene ?? .main)
                 .environment(store)
                 .frame(minWidth: 720, minHeight: 480)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
         .windowToolbarStyle(.unified(showsTitle: true))
 
@@ -241,14 +206,6 @@ struct ReolensApp: App {
     private func showAboutPanel() {
         AboutPanelController.shared.show()
     }
-}
-
-/// 0.5.0 Theme A5 — `Identifiable` wrapper for `Date` so the digest
-/// sheet's `.sheet(item:)` binding has a stable identity that matches
-/// the requested-day epoch.
-private struct DigestDaySheet: Identifiable {
-    let day: Date
-    var id: TimeInterval { day.timeIntervalSince1970 }
 }
 
 /// Singleton owner of the About panel so its window stays alive across

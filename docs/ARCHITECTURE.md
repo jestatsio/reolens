@@ -53,7 +53,7 @@ App/                     — macOS SwiftUI executable
   ReolensApp.swift       — @main, About panel, Check-for-Updates menu
   Views/                 — window, sidebar, settings, About
 AppiOS/                  — iOS / iPadOS Xcode project (xcodegen-managed)
-  Sources/               — RootView, iPadSplitShell, iPhoneTabShell,
+  Sources/               — RootView (tabs, or the shared sidebar layout),
                            LiveActivities/
   Widgets/               — WidgetKit + Control Center extensions for iOS and
                            macOS, plus the iOS-only Live Activity

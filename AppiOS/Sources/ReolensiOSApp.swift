@@ -27,7 +27,6 @@ struct ReolensiOSApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(store)
                 .task {
                     // Drain any pending intent the user fired before
                     // the app was running (Shortcuts/Siri or a
@@ -145,43 +144,13 @@ struct ReolensiOSApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: AppIntentFocus.didUpdate)) { _ in
                     store.applyPendingIntentFocus()
                 }
-                // TLS pinning mismatches surface as a global sheet so
-                // they can't be missed in any specific tab. AGENTS.md
-                // §3 — TLS changes need explicit user re-consent.
-                .sheet(item: Binding(
-                    get: { store.pendingTrustChange },
-                    set: { store.pendingTrustChange = $0 }
-                )) { request in
-                    TrustChangedSheet(request: request)
-                        .environment(store)
-                }
-                // 0.5.0 Theme A5 — digest sheet, presented when a
-                // digest notification tap routes through
-                // `applyPendingIntentFocus()`.
-                .sheet(item: Binding<DigestDaySheet?>(
-                    get: { store.pendingDigestDay.map { DigestDaySheet(day: $0) } },
-                    set: { _ in store.pendingDigestDay = nil }
-                )) { sheet in
-                    DigestDetailView(requestedDay: sheet.day)
-                }
-                // Same Keychain-write-failure alert as macOS — turns
-                // silent password-save failures into observable ones.
-                .alert(
-                    "Couldn't save password",
-                    isPresented: Binding(
-                        get: { store.passwordSaveError != nil },
-                        set: { isShown in if !isShown { store.passwordSaveError = nil } }
-                    ),
-                    presenting: store.passwordSaveError
-                ) { _ in
-                    Button("OK", role: .cancel) {
-                        store.passwordSaveError = nil
-                    }
-                } message: { err in
-                    Text(err.message)
-                }
-                .cameraListSaveAlert(for: store)
+                .reolensAppSheets()
+                .environment(store)
+                // An alert opens in this window, even if a camera's own window was
+                // used last.
+                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
         }
+        .handlesExternalEvents(matching: [EventNotifier.mainWindowID])
 
         // 0.5.0 Theme A4 — secondary scene for iPadOS "Open in New
         // Window". The iPadOS sidebar's per-camera context menu uses
@@ -192,7 +161,9 @@ struct ReolensiOSApp: App {
         WindowGroup(for: ReolensScene.self) { $scene in
             CameraSceneHostiOS(scene: scene ?? .main)
                 .environment(store)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
     }
 }
 
@@ -381,6 +352,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             channel: event.channel
         )
         content.categoryIdentifier = "reolens.alarm"
+        content.targetContentIdentifier = EventNotifier.mainWindowID
         content.userInfo = [
             EventNotifier.userInfoCameraIDKey: event.cameraID.uuidString,
             EventNotifier.userInfoChannelKey: event.channel,
@@ -497,12 +469,3 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         await LiveActivityRelayUpdater.apply(event, picture: picture)
     }
 }
-
-/// 0.5.0 Theme A5 — `Identifiable` wrapper for `Date` so the digest
-/// sheet's `.sheet(item:)` binding has a stable identity that matches
-/// the requested-day epoch. Mirrors `App/ReolensApp.swift`.
-private struct DigestDaySheet: Identifiable {
-    let day: Date
-    var id: TimeInterval { day.timeIntervalSince1970 }
-}
-

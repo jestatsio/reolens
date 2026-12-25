@@ -55,18 +55,13 @@ public final class AppPreferences {
         }
     }
 
-    /// 0.6.0 — iOS / iPadOS "restore last camera on launch" memory.
-    /// Set by the platform shell whenever the user navigates into a
-    /// camera detail view; read on first appear to push that camera
-    /// back onto the navigation stack so returning users don't re-
-    /// pick the camera they were last viewing.
+    /// The camera that opens at the next launch, on every platform.
+    /// `CameraStore.selection` sets it.
     ///
     /// Storage stays in UserDefaults (per-device) on purpose: every
     /// Apple device has a different "last camera I was watching" —
     /// the iPhone landing on the iPad's last selection would surprise
-    /// users. macOS doesn't read this today because the macOS sidebar
-    /// already preserves selection across launches via its own
-    /// state-restoration plumbing.
+    /// users.
     public var lastViewedCameraID: UUID? {
         didSet {
             if let id = lastViewedCameraID {

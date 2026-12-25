@@ -1,26 +1,54 @@
 import SwiftUI
 import AppShared
 
-/// Top-level shell. Picks the right navigation paradigm for the device:
-///
-/// - iPhone (compact horizontal size class) gets a four-tab `TabView`.
-///   Each tab is a stand-alone NavigationStack so deep links inside one
-///   tab don't unwind when the user switches to another.
-/// - iPad and large iPhones in landscape get a three-column
-///   `NavigationSplitView`, mirroring the Mac sidebar.
-///
-/// Size-class branching is the right granularity here: the same iPhone
-/// rotated to landscape doesn't get the iPad layout (its regular width
-/// is still narrow). iPadOS multi-window scenes get the iPad layout in
-/// every Stage Manager configuration.
+/// The main window. An iPhone always has four tabs, at any window size: a large
+/// one turned sideways would otherwise change to the sidebar, which closes
+/// fullscreen video. An iPad has the sidebar, and the tabs while its window is
+/// narrow. The section and the open camera are in the store, so they stay.
 struct RootView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        if sizeClass == .compact {
-            iPhoneTabShell()
+        if UIDevice.current.userInterfaceIdiom == .phone || sizeClass == .compact {
+            MainTabView()
         } else {
-            iPadSplitShell()
+            MainSplitView()
         }
+    }
+}
+
+private struct MainTabView: View {
+    @Environment(CameraStore.self) private var store
+    @State private var showsAddCamera = false
+
+    var body: some View {
+        @Bindable var store = store
+        TabView(selection: $store.section) {
+            Tab("Live", systemImage: "play.rectangle.fill", value: AppSection.live) {
+                NavigationStack(path: $store.livePath) {
+                    CameraList(isSidebar: false) { showsAddCamera = true }
+                        .navigationTitle("Live")
+                        .navigationDestination(for: SidebarItem.self) { item in
+                            if case .camera(let camera) = item {
+                                CameraDetailView(selection: camera)
+                                    // An alert can put another camera in this one's place,
+                                    // which would keep its recordings.
+                                    .id(camera)
+                            }
+                        }
+                }
+            }
+            Tab("Activity", systemImage: "bell.fill", value: AppSection.activity) {
+                NavigationStack { AppSectionView(section: .activity) }
+            }
+            Tab("Recordings", systemImage: "clock.arrow.circlepath", value: AppSection.recordings) {
+                NavigationStack { AppSectionView(section: .recordings) }
+            }
+            Tab("Settings", systemImage: "gear", value: AppSection.settings) {
+                NavigationStack { AppSectionView(section: .settings) }
+            }
+        }
+        .safeAreaInset(edge: .top) { HubOfflineBanner() }
+        .sheet(isPresented: $showsAddCamera) { AddCameraView() }
     }
 }

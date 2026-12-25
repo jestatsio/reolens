@@ -104,17 +104,14 @@ targets:
         # camera UUID + channel index — no hostnames, no credentials.
         NSUserActivityTypes:
           - io.reolens.camera-detail
-        # Custom drag-and-drop UTIs for in-app reordering (channels in
-        # the grid, devices in the sidebar). Exported with a custom
-        # namespace so the payloads can't be consumed by other apps.
+        # For "Open in New Window" on iPad.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        # Custom drag-and-drop UTI for rearranging the grid. Exported with
+        # a custom namespace so other apps can't consume the payload.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.reolens.channelDrag
             UTTypeDescription: Reolens channel drag payload
-            UTTypeConformsTo:
-              - public.data
-            UTTypeTagSpecification: {}
-          - UTTypeIdentifier: com.reolens.deviceDrag
-            UTTypeDescription: Reolens device drag payload
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}
@@ -485,11 +482,6 @@ targets:
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.reolens.channelDrag
             UTTypeDescription: Reolens channel drag payload
-            UTTypeConformsTo:
-              - public.data
-            UTTypeTagSpecification: {}
-          - UTTypeIdentifier: com.reolens.deviceDrag
-            UTTypeDescription: Reolens device drag payload
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}

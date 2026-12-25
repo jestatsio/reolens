@@ -25,7 +25,7 @@ public struct SettingsCamerasBucket: View {
             if store.cameras.isEmpty {
                 Text(store.camerasAreMissing
                     ? UnreadableCameraListView.message
-                    : "Add a camera in the Devices tab. The list syncs to your other Apple devices via iCloud.")
+                    : "Add a camera to your list first. It syncs to your other Apple devices via iCloud.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -38,15 +38,12 @@ public struct SettingsCamerasBucket: View {
 /// Combines the previously-scattered notification controls into one
 /// bucket. Order is intentional: master toggle first, then event-type
 /// filters, then per-camera + per-tag, then system surfaces (permission
-/// row, log, diagnostics), and finally the relay rows whose platform
+/// row, diagnostics), and finally the relay rows whose platform
 /// availability differs.
 public struct SettingsNotificationsBucket: View {
     @State private var notifier = EventNotifier.shared
-    @Binding private var showingLog: Bool
 
-    public init(showingLog: Binding<Bool>) {
-        self._showingLog = showingLog
-    }
+    public init() {}
 
     public var body: some View {
         Group {
@@ -73,39 +70,6 @@ public struct SettingsNotificationsBucket: View {
             #elseif os(macOS)
             MotionRelayPublisherSection()
             #endif
-
-            Section {
-                #if os(iOS)
-                NavigationLink {
-                    ActivityView()
-                } label: {
-                    Label("Activity", systemImage: "list.bullet.rectangle.portrait")
-                }
-                #else
-                Button {
-                    showingLog = true
-                } label: {
-                    Label("Activity…", systemImage: "list.bullet.rectangle.portrait")
-                }
-                // Here and not in the Mac app, because only this module can say `isInSheet`.
-                .sheet(isPresented: $showingLog) {
-                    NavigationStack {
-                        ActivityView()
-                            .toolbar {
-                                ToolbarItem(placement: .cancellationAction) {
-                                    Button("Done") { showingLog = false }
-                                }
-                            }
-                    }
-                    // Room for the camera that an alert opens, as in `CameraGridView`.
-                    .frame(minWidth: 920, minHeight: 600, idealHeight: 760)
-                    .environment(\.isInSheet, true)
-                }
-                #endif
-                Text("The last 1,000 alerts on this device, delivered or silenced.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
         }
         .task { await notifier.refreshPermissionStatus() }
     }

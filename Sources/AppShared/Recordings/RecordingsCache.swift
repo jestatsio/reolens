@@ -1,7 +1,7 @@
 import Foundation
 
 /// 0.5.1 — In-memory cache of cross-hub recording fetches, keyed by
-/// (set of session IDs, day). Bookmark inclusion is independent of
+/// (set of session IDs, their cameras, day). Bookmark inclusion is independent of
 /// recordings (always read live from `RecordingBookmarkStore`) so the
 /// cache stores only the `[ScopedRecording]` side.
 ///
@@ -27,6 +27,8 @@ public actor RecordingsCache {
 
     private struct Key: Hashable {
         let sessionIDs: Set<UUID>
+        /// A hub or camera that connects later adds its own.
+        let cameras: Set<String>
         let dayStart: Date
     }
 
@@ -37,23 +39,23 @@ public actor RecordingsCache {
     /// Read a cache entry. Returns nil only when no entry exists at
     /// all; a stale entry is still returned with `isStale = true` so
     /// callers can paint it immediately and refresh in the background.
-    public func get(sessionIDs: Set<UUID>, day: Date) -> Entry? {
-        let key = Key(sessionIDs: sessionIDs, dayStart: Calendar.current.startOfDay(for: day))
+    public func get(sessionIDs: Set<UUID>, cameras: Set<String> = [], day: Date) -> Entry? {
+        let key = Key(sessionIDs: sessionIDs, cameras: cameras, dayStart: Calendar.current.startOfDay(for: day))
         guard let cached = entries[key] else { return nil }
         let ttl = Self.ttl(for: key.dayStart)
         let isStale = Date().timeIntervalSince(cached.at) > ttl
         return Entry(rows: cached.rows, cachedAt: cached.at, isStale: isStale)
     }
 
-    public func set(sessionIDs: Set<UUID>, day: Date, rows: [ScopedRecording]) {
-        let key = Key(sessionIDs: sessionIDs, dayStart: Calendar.current.startOfDay(for: day))
+    public func set(sessionIDs: Set<UUID>, cameras: Set<String> = [], day: Date, rows: [ScopedRecording]) {
+        let key = Key(sessionIDs: sessionIDs, cameras: cameras, dayStart: Calendar.current.startOfDay(for: day))
         entries[key] = (rows: rows, at: Date())
     }
 
     /// Drop a specific (sessions, day) entry. Used when the user
     /// invokes a refresh action so the next load is forced to refetch.
-    public func invalidate(sessionIDs: Set<UUID>, day: Date) {
-        let key = Key(sessionIDs: sessionIDs, dayStart: Calendar.current.startOfDay(for: day))
+    public func invalidate(sessionIDs: Set<UUID>, cameras: Set<String> = [], day: Date) {
+        let key = Key(sessionIDs: sessionIDs, cameras: cameras, dayStart: Calendar.current.startOfDay(for: day))
         entries[key] = nil
     }
 

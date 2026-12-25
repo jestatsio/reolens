@@ -17,7 +17,6 @@ import AppKit
 /// - **Advanced** — `SettingsAdvancedBucket`
 /// - **About** — `SettingsAboutBucket`
 struct SettingsView: View {
-    @State private var showingLog: Bool = false
     @State private var showingDiagnostics: Bool = false
     @AppStorage(MenuBarController.menuBarModeKey) private var menuBarMode: Bool = false
     @AppStorage(MenuBarController.launchAtLoginKey) private var launchAtLogin: Bool = false
@@ -69,7 +68,7 @@ struct SettingsView: View {
 
     private var notificationsTab: some View {
         Form {
-            SettingsNotificationsBucket(showingLog: $showingLog)
+            SettingsNotificationsBucket()
         }
         .formStyle(.grouped)
     }
