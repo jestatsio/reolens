@@ -185,16 +185,16 @@ public final class RecordingPlaybackEngine {
     /// stays in sync with the actual playback layer. Removed in
     /// `teardown` to avoid leaks.
     private func observe(item: AVPlayerItem, player: AVPlayer, resumingFrom: TimeInterval?) {
+        // Tells the jump which picture is there. Added later, it would hold up a stored file.
+        let output = AVPlayerItemVideoOutput(outputSettings: nil)
+        if let resumingFrom, resumingFrom > 0.5 { item.add(output) }
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard let self else { return }
             Task { @MainActor in
                 switch item.status {
                 case .readyToPlay:
                     if let t = resumingFrom, t > 0.5 {
-                        // Up to one key frame early, never late.
-                        await player.seek(to: CMTime(seconds: t, preferredTimescale: 600),
-                                          toleranceBefore: .positiveInfinity,
-                                          toleranceAfter: .zero)
+                        await self.jump(to: CMTime(seconds: t, preferredTimescale: 600), in: item, of: player, output: output)
                     }
                     // During the jump, another variant may have started to load.
                     if self.player === player, case .loading = self.status { self.status = .ready }
@@ -214,6 +214,35 @@ public final class RecordingPlaybackEngine {
             Task { @MainActor [weak self] in
                 self?.duration = secs
             }
+        }
+    }
+
+    /// Returns once the picture there can be seen. On a slow camera, AVPlayer ends a jump
+    /// after about 9 seconds as if it had worked. It then keeps the old picture, even
+    /// when the new one is loaded, until it jumps somewhere else.
+    private func jump(to time: CMTime, in item: AVPlayerItem, of player: AVPlayer, output: AVPlayerItemVideoOutput) async {
+        defer { item.remove(output) }
+        // Up to one key frame early, never late. `false` means that a newer jump took over.
+        guard await player.seek(to: time, toleranceBefore: .positiveInfinity, toleranceAfter: .zero),
+              item.tracks.contains(where: { $0.assetTrack?.mediaType == .video }) else { return }
+        var checks = 0, nudges = 0
+        while self.player === player, status == .loading {
+            let now = item.currentTime()
+            var shown = CMTime.invalid
+            if output.copyPixelBuffer(forItemTime: now, itemTimeForDisplay: &shown) != nil, abs((now - shown).seconds) < 1 { return }
+            // The range can start or end a little beside the current time.
+            let isLoaded = item.loadedTimeRanges.contains { abs((CMTimeClampToRange(now, range: $0.timeRangeValue) - now).seconds) < 0.5 }
+            checks = isLoaded ? checks + 1 : 0
+            if checks == 40 {
+                // A loaded part without any picture shouldn't keep the rest from playing.
+                if nudges == 10 { return }
+                checks = 0
+                nudges += 1
+                guard await player.seek(to: now + CMTime(seconds: 0.1, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero),
+                      self.player === player, status == .loading,
+                      await player.seek(to: now, toleranceBefore: .positiveInfinity, toleranceAfter: .zero) else { return }
+            }
+            try? await Task.sleep(for: .milliseconds(5))
         }
     }
 
