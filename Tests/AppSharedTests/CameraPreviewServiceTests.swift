@@ -64,4 +64,24 @@ final class CameraPreviewServiceTests {
         #expect(svc.cachedData(cameraID: survivorID, channel: 0) != nil)
         await svc.purge(cameraID: survivorID)
     }
+
+    @Test("purge(keeping:) removes the pictures of cameras that left the list, and nothing else")
+    func purgeKeeping() async throws {
+        let svc = CameraPreviewService(directory: folder)
+        let gone = UUID(), kept = UUID()
+        for channel in [0, 12] {
+            await svc.storeFromLive(data: Data([1]), cameraID: gone, channel: channel)
+            await svc.storeFromLive(data: Data([2]), cameraID: kept, channel: channel)
+        }
+        let other = folder.appending(path: "notes.jpg")
+        try Data([3]).write(to: other)
+
+        await svc.purge(keeping: [kept])
+
+        for channel in [0, 12] {
+            #expect(svc.cachedData(cameraID: gone, channel: channel) == nil)
+            #expect(svc.cachedData(cameraID: kept, channel: channel) == Data([2]))
+        }
+        #expect(FileManager.default.fileExists(atPath: other.path))
+    }
 }
