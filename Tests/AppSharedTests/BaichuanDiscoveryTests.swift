@@ -13,15 +13,12 @@ struct BaichuanDiscoveryTests {
     private func device(
         host: String = "192.168.1.50",
         port: Int = 80,
-        confirmed: Bool,
         transport: ControlTransport
     ) -> DiscoveredDevice {
         DiscoveredDevice(
             host: host,
             port: port,
-            displayName: host,
             kindHint: "Reolink",
-            confirmedReolink: confirmed,
             controlTransport: transport
         )
     }
@@ -56,7 +53,7 @@ struct BaichuanDiscoveryTests {
 
     @Test("a confirmed CGI endpoint wins over a confirmed Baichuan port")
     func confirmedWebBeatsBaichuan() {
-        let web = device(port: 443, confirmed: true, transport: .https)
+        let web = device(port: 443, transport: .https)
         let result = CameraDiscovery.resolveDiscovery(
             host: "192.168.1.50", webHits: [web], baichuanConfirmed: true
         )
@@ -71,27 +68,7 @@ struct BaichuanDiscoveryTests {
         )
         #expect(result?.controlTransport == .baichuan)
         #expect(result?.port == 9000)
-        #expect(result?.confirmedReolink == true)
         #expect(result?.host == "192.168.1.77")
-    }
-
-    @Test("a confirmed Baichuan port beats an unconfirmed bare-200 web hit")
-    func baichuanBeatsBareWeb() {
-        let bareWeb = device(port: 80, confirmed: false, transport: .http)
-        let result = CameraDiscovery.resolveDiscovery(
-            host: "192.168.1.50", webHits: [bareWeb], baichuanConfirmed: true
-        )
-        #expect(result?.controlTransport == .baichuan)
-    }
-
-    @Test("with no Baichuan, a bare-200 web hit is still returned (legacy behavior)")
-    func bareWebFallbackPreserved() {
-        let bareWeb = device(port: 80, confirmed: false, transport: .http)
-        let result = CameraDiscovery.resolveDiscovery(
-            host: "192.168.1.50", webHits: [bareWeb], baichuanConfirmed: false
-        )
-        #expect(result?.controlTransport == .http)
-        #expect(result?.confirmedReolink == false)
     }
 
     @Test("nothing answered on any port yields no device")

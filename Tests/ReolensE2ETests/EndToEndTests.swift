@@ -284,6 +284,8 @@ actor MockReolinkServer {
 /// run; tests that share a server must `await server.reset()` first.
 final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var server: MockReolinkServer?
+    /// For tests with several cameras. Any other host gets `server`.
+    nonisolated(unsafe) static var serversByHost: [String: MockReolinkServer] = [:]
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.path.contains("cgi-bin/api.cgi") == true
@@ -294,7 +296,7 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func startLoading() {
-        guard let server = MockURLProtocol.server else {
+        guard let server = request.url?.host().flatMap({ MockURLProtocol.serversByHost[$0] }) ?? MockURLProtocol.server else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }

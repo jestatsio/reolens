@@ -40,7 +40,7 @@ public enum ConnectFailureMessage {
             if reason.rspCode == CGIErrorCode.accountNotActivated.rawValue { return .cameraError(reason.rspCode) }
             return reason.refusesLogin || reason.isLoginFailed ? .authRejected : .cameraError(reason.rspCode)
         case .http(let status, _)? where status != 401 && status != 403: return .httpError(status)
-        case .malformedResponse?, .emptyResponse?: return .unreadable
+        case .malformedResponse?, .emptyResponse?, .loginFailed(nil)?: return .unreadable
         default: break
         }
         // Canonical classifiers (also drive the connect retry decision).

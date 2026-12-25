@@ -17,12 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   firmware, motion and detections of a camera opened from the grid.
 - **More on the Mac:** you can hide the camera controls, and a slow connection
   shows "Still connecting…" with Try Again.
+- **Reolens finds your cameras by name.** Each camera shows up as soon as it
+  is found, with the name you gave it in the Reolink app. Choose several at
+  once, and Reolens signs in to all of them with one password.
 
 - **Change a camera's address.** When a camera or hub can't be reached, "Change
   Address…" moves it to its new address. It keeps its name, password and settings.
 
 ### Changed
 
+- **Adding a camera checks the password first.** A wrong one is reported right
+  there, and the camera isn't saved. A camera that is switched off can still
+  be added.
 - **Reolens needs macOS 27, iOS 27 or iPadOS 27.** Devices on version 26
   stay on 0.10. The Mac app needs Apple silicon.
 - **The daily summary states the counts.** It no longer uses Apple's
@@ -67,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   account after a few wrong ones. Reolens now stops and says what to do.
 - **A camera that doesn't answer shows an error** instead of loading forever,
   also on Apple TV.
+- **Live video comes back after a short break.** A tile in the camera grid
+  used to give up as soon as the camera or hub dropped the connection.
 - **Cameras no longer disappear when two of your devices save the camera list
   at the same time.** Reolens now joins both lists. A camera you removed just
   before may come back once.

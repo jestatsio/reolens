@@ -87,6 +87,24 @@ struct RecordingsLoaderTests {
         #expect(sub!.startedAt >= main!.finishedAt - 0.001)
     }
 
+    @Test("says that the Low clips are still searched for, until they are found or can't be", arguments: [true, false])
+    func lowClipsLoading(found: Bool) async throws {
+        let source = FakeRecordingsDataSource(), gate = AsyncSignal()
+        source.queueMainResult(.success([file(name: "m1", startOffset: 0)], rawPretty: "", statuses: []))
+        source.queueSubResult(found ? .success([file(name: "s1", startOffset: 0)], rawPretty: "", statuses: []) : .failure("busy"))
+        source.subSearchGate = gate
+        let loader = makeLoader(source: source)
+        #expect(!loader.subFilesLoading)
+
+        await loader.reload()
+        #expect(loader.phase == .ready)
+        #expect(loader.subFilesLoading)
+
+        gate.release()
+        while loader.subFilesLoading { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(loader.subFiles.count == (found ? 1 : 0))
+    }
+
     // MARK: - Generation guard
 
     @Test("Rapid second reload causes the first reload to drop its writes")
@@ -543,6 +561,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
 
     var mainSearchDelay: Duration = .zero
     var mainSearchGate: AsyncSignal?
+    var subSearchGate: AsyncSignal?
 
     var alarmVideosForFindCall: [BaichuanAlarmVideoFile] = []
     var findAlarmVideosError: (any Error)?
@@ -606,6 +625,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
             let outcome = subResults.isEmpty
                 ? RecordingsSearchOutcome.failure("no sub outcome queued")
                 : subResults.removeFirst()
+            await subSearchGate?.wait()
             let finished = ProcessInfo.processInfo.systemUptime
             if recordSearchTimings {
                 searchCalls.append(SearchCall(streamType: "sub", startedAt: started, finishedAt: finished))

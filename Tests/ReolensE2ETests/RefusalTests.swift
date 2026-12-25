@@ -558,6 +558,25 @@ extension EndToEndTests {
             await session.disconnect()
         }
 
+        @Test("the address for a clip's picture never costs a login, and there is none without the web API")
+        func clipPictureAddress() async throws {
+            let day = #"{"year":2026,"mon":12,"day":24,"hour":8,"min":0,"sec":0}"#
+            let clip = try JSONDecoder().decode(SearchFile.self, from: Data(#"{"name":"a.mp4","StartTime":\#(day),"EndTime":\#(day)}"#.utf8))
+            let login = Token(name: "open", issuedAt: Date(), leaseTime: 3600)
+
+            let session = makeSession()
+            #expect(await session.clipPictureURL(of: clip) == nil)
+            await session.client.setToken(login)
+            #expect(await session.clipPictureURL(of: clip) == session.streamURLs.recordingDownload(source: "a.mp4", token: "open"))
+
+            let overBaichuan = makeSession(transport: .baichuan)
+            await overBaichuan.connect()
+            await overBaichuan.client.setToken(login)
+            #expect(await overBaichuan.clipPictureURL(of: clip) == nil)
+            await expectRequests([])
+            await overBaichuan.disconnect()
+        }
+
         // MARK: - A refused password, over Baichuan
 
         @Test("Baichuan: a refused password ends the connect, with no login over the web API, and comes back")
@@ -789,14 +808,16 @@ private final class OneCamera: HubCameraHosting {
 }
 
 /// A camera's Baichuan side: accepts the first logins, then refuses the password.
-private actor BaichuanLogins {
+actor BaichuanLogins {
     private var accepted: Int
     private var answers: Bool
+    private let refusal: UInt16
     private(set) var count = 0
     private(set) var subscriptions = 0
     private var streams: [AsyncStream<BcMessage>.Continuation] = []
 
-    init(accepted: Int, answers: Bool = true) {
+    init(accepted: Int, answers: Bool = true, refusal: UInt16 = 401) {
+        self.refusal = refusal
         self.accepted = accepted
         self.answers = answers
     }
@@ -820,7 +841,7 @@ private actor BaichuanLogins {
         count += 1
         let isAccepted = count <= accepted
         while !answers { await Task.yield() }
-        return isAccepted ? 200 : 401
+        return isAccepted ? 200 : refusal
     }
 
     private struct Connection: BcMessageTransport {
