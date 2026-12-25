@@ -3,21 +3,15 @@ import Foundation
 import ReolinkAPI
 @testable import AppShared
 
-/// A `UserDefaults` suite removed when its test ends. Its name is a path in the
-/// temporary folder: a plain name leaves a file in `~/Library/Preferences`,
-/// even after the suite is removed.
+/// Settings that are gone when the test ends.
 final class ThrowawayDefaults {
-    private let name: String
-    let defaults: UserDefaults
+    let defaults: UserDefaults = MemoryDefaults()
 
-    init(_ prefix: String) {
-        name = Self.path(prefix)
-        defaults = UserDefaults(suiteName: name)!
-    }
+    init(_ prefix: String) {}
 
-    deinit { Self.remove(name) }
-
-    /// A suite name for a test that makes its own `UserDefaults`.
+    /// A suite name for a test that needs the real `UserDefaults`. A path in the
+    /// temporary folder, because a plain name leaves a file in
+    /// `~/Library/Preferences`, even after the suite is removed.
     static func path(_ prefix: String) -> String {
         FileManager.default.temporaryDirectory.appending(path: "\(prefix)-\(UUID().uuidString)").path
     }
@@ -162,6 +156,90 @@ struct CameraStoreNavigationTests {
         #expect(store.cameras.last?.displayName == "Garden")
         #expect(session.entry.displayName == "Garden")
         #expect(store.selection == .device(yard.id))
+    }
+
+    private var moved: CameraEntry {
+        var camera = yard
+        (camera.host, camera.port, camera.useHTTPS) = ("10.0.0.9", 443, true)
+        return camera
+    }
+
+    @Test("a new address keeps everything else, and the next session uses it")
+    func changeAddress() throws {
+        let store = makeStore()
+        store.recordTLSFingerprint("pin", for: yard.id)
+        store.recordControlTransport(.baichuan, for: yard.id)
+        store.setRotation(90, for: yard.id, channel: 0, stream: .main)
+        let porchSession = openSession(porch, in: store)
+        _ = openSession(yard, in: store)
+        guard case .valid(let new) = CameraEntryDraft(displayName: "", host: " 10.0.0.9 ", port: "443", username: "admin", useHTTPS: true)
+            .validate(existing: [porch]) else { throw CocoaError(.coderInvalidValue) }
+
+        #expect(store.changeAddress(of: yard.id, to: new))
+        var expected = moved
+        expected.tlsFingerprint = "pin"
+        expected.channelStreamRotations = ["0:main": 90]
+        #expect(store.cameras == [porch, expected])
+        #expect(try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).load() == [porch, expected])
+        #expect(store.sessions[yard.id] == nil)
+        #expect(store.sessions[porch.id] === porchSession)
+    }
+
+    @Test("a new address from another device ends the session with the old one")
+    func syncedAddress() throws {
+        let store = makeStore()
+        let porchSession = openSession(porch, in: store)
+        _ = openSession(yard, in: store)
+        try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).update { _ in [porch, moved] }
+        store.reloadFromStorageIfChanged()
+        #expect(store.sessions[yard.id] == nil)
+        #expect(store.sessions[porch.id] === porchSession)
+    }
+
+    @Test("a change here keeps a new address from another device, and the other way round")
+    func addressAndNameChangedAtOnce() throws {
+        let list = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
+        var movedAndRenamed = moved
+        movedAndRenamed.displayName = "Garden"
+
+        var store = makeStore()
+        store.recordControlTransport(.http, for: yard.id)
+        try list.update { _ in [porch, moved] }
+        store.rename(yard.id, to: "Garden")
+        #expect(store.cameras == [porch, movedAndRenamed])
+        #expect(try list.load() == [porch, movedAndRenamed])
+
+        store = makeStore()
+        var renamed = yard
+        renamed.displayName = "Garden"
+        try list.update { _ in [porch, renamed] }
+        store.changeAddress(of: yard.id, to: moved)
+        #expect(store.cameras.last?.host == moved.host)
+    }
+
+    @Test("only HTTPS switched on ends the session, too")
+    func httpsAlone() {
+        let store = makeStore()
+        _ = openSession(yard, in: store)
+        var secure = yard
+        secure.useHTTPS = true
+        store.changeAddress(of: yard.id, to: secure)
+        #expect(store.sessions[yard.id] == nil)
+    }
+
+    @Test("Save waits for another address, and one of another camera is refused")
+    func addressForm() {
+        var draft = CameraEntryDraft(yard)
+        #expect(draft.isAddress(of: yard))
+        draft.host = " 10.0.0.2 "
+        #expect(draft.isAddress(of: yard))
+        draft.host = porch.host
+        #expect(!draft.isAddress(of: yard))
+        guard case .invalid(let errors) = draft.validate(existing: [porch]) else {
+            Issue.record("Two cameras at one address")
+            return
+        }
+        #expect(errors[.host] != nil)
     }
 
     @Test("a camera can move to either end of the list")

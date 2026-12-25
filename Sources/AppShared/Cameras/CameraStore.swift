@@ -569,6 +569,16 @@ public final class CameraStore {
         save()
     }
 
+    /// For a camera that got a new address from the router. It keeps its ID, and so its
+    /// password, name and settings. A certificate it had has to be the same as before,
+    /// so over HTTPS another device at the new address isn't trusted without asking.
+    @discardableResult
+    public func changeAddress(of id: CameraEntry.ID, to new: CameraEntry) -> Bool {
+        guard let i = cameras.firstIndex(where: { $0.id == id }) else { return false }
+        cameras[i].move(to: new)
+        return save()
+    }
+
     public func remove(_ id: CameraEntry.ID) {
         cameras.removeAll { $0.id == id }
         guard save() else { return }
@@ -1006,7 +1016,13 @@ public final class CameraStore {
         saved = entries
         committed = entries
         for entry in entries {
-            sessions[entry.id]?.entry.displayName = entry.displayName
+            guard let session = sessions[entry.id] else { continue }
+            // Here or on another device, its address was changed. The screen makes a new session.
+            if !session.entry.isReached(like: entry) {
+                sessions[entry.id] = nil
+                Task { await session.disconnect() }
+            }
+            session.entry.displayName = entry.displayName
         }
         removeStrayPictures()
     }
@@ -1038,17 +1054,23 @@ public final class CameraStore {
     }
 
     /// `stored` with what changed here since we last read it. If both sides
-    /// changed a camera, ours wins; one that either side removed stays removed.
+    /// changed a camera, ours wins, except that a new address stays when only they
+    /// have one. A camera that either side removed stays removed.
     /// A camera that both sides added isn't there twice: theirs stays.
     private func merged(into stored: [CameraEntry]) -> [CameraEntry] {
         let base = isLateList(stored) ? [] : saved ?? []
         let added = cameras.filter { ours in !(stored + base).contains { $0.id == ours.id } }
         let list = stored.compactMap { theirs -> CameraEntry? in
             let old = base.first { $0.id == theirs.id }
-            guard let ours = cameras.first(where: { $0.id == theirs.id }) else {
+            guard var ours = cameras.first(where: { $0.id == theirs.id }) else {
                 return old == nil ? theirs.trusting(added.first { $0.isAt(theirs) }) : nil
             }
             guard ours != old else { return theirs }
+            if let old, ours.isReached(like: old), !theirs.isReached(like: old) {
+                ours.move(to: theirs)
+                // The certificate there, not the one at the old address.
+                ours.tlsFingerprint = theirs.tlsFingerprint ?? ours.tlsFingerprint
+            }
             // Ours has none because the person cleared it, or because we never saw theirs.
             return old?.tlsFingerprint == nil ? ours.trusting(theirs) : ours
         }
