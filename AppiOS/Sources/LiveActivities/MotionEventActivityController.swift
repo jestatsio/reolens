@@ -103,7 +103,7 @@ public final class MotionEventActivityController {
             )
             activities[cameraID] = activity
             observePushTokens(for: activity, cameraID: cameraID)
-            log.info("Started Live Activity for hub \(cameraName, privacy: .public)")
+            log.info("Started Live Activity for hub \(cameraName, privacy: .private)")
         } catch {
             log.warning("Activity.request failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -161,7 +161,7 @@ public final class MotionEventActivityController {
         let merged = Array(Set(activity.content.state.aiTags + newTags))
         let coalesced = activity.content.state.coalescedCount + 1
         await update(cameraID: cameraID, aiTags: merged, coalescedCount: coalesced)
-        log.info("Merged fire from \(cameraName, privacy: .public) into hub activity (coalesced=\(coalesced))")
+        log.info("Merged fire from \(cameraName, privacy: .private) into hub activity (coalesced=\(coalesced))")
     }
 
     /// Subscribe to `pushTokenUpdates` for this activity and forward
