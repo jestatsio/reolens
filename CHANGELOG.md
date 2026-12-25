@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Activity shows a picture of each alert,** from its recording. A battery
   camera's alert has one only if you have already seen that recording's picture.
 - **A soft backdrop behind live video** that runs under the sidebar and toolbar.
+- **The Mac window's bar names what is open,** such as the camera, also while the
+  sidebar is hidden.
 - **Settings are in seven groups,** the same on every device: Cameras, Alerts,
   Always-on Mac, Viewing, iCloud & Passwords, Advanced and About.
 - **Always-on Mac is one switch.** It replaces "Reolens Hub", "Launch at
