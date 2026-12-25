@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A broken or false answer from a camera no longer ends the app.** Another
   device on the same network could send one in the camera's place.
 - **Reolens asks when a camera's certificate changes while it is connected.**
-  Until now it asked only if it knew the certificate when it connected.
+  Until now it asked only if it knew the certificate when it connected. A Mac
+  that is always on waits with that camera until you answer.
 
 ## [0.10.5] — 2026-12-24
 

@@ -126,7 +126,7 @@ public actor RTSPClient {
     private var contentBase: String?
     /// Session timeout reported by the server in the SETUP response. Used to
     /// drive the keepalive cadence. RFC 2326 default is 60s; Reolink uses 30s.
-    private var sessionTimeoutSeconds: TimeInterval = 60
+    private(set) var sessionTimeoutSeconds: TimeInterval = 60
     private var keepaliveTask: Task<Void, Never>?
 
     /// Reolink and most RTSP servers expect the client to send periodic RTCP

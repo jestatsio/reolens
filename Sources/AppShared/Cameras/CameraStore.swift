@@ -868,8 +868,10 @@ public final class CameraStore {
             password: password,
             useHTTPS: entry.useHTTPS
         )
-        let tlsPolicy = makeTLSPolicy(for: id, expecting: entry.tlsFingerprint)
+        let owner = PolicyOwner()
+        let tlsPolicy = makeTLSPolicy(for: id, expecting: entry.tlsFingerprint, owner: owner)
         let session = CameraSession(entry: entry, credentials: creds, tlsPolicy: tlsPolicy)
+        owner.session = session
         // Inject the store's persistent dual-lens override map so the
         // session can answer `isDualLens(channel:)` correctly when the
         // hub doesn't tell us via `typeInfo`.
@@ -900,7 +902,7 @@ public final class CameraStore {
     /// can present the user's "Trust new cert" / "Cancel" choice.
     /// HTTP-only entries fall through to `alwaysAccept` since the
     /// delegate is never consulted on plain HTTP.
-    private func makeTLSPolicy(for id: CameraEntry.ID, expecting fingerprint: String?) -> TLSPinningPolicy {
+    private func makeTLSPolicy(for id: CameraEntry.ID, expecting fingerprint: String?, owner: PolicyOwner) -> TLSPinningPolicy {
         // Weak self avoids retain cycles; the policy is held by the
         // CGIClient's URLSession delegate for the session lifetime.
         TLSPinningPolicy(
@@ -912,14 +914,37 @@ public final class CameraStore {
             },
             onMismatch: { [weak self] expected, observed in
                 Task { @MainActor [weak self] in
-                    self?.pendingTrustChange = TrustChangeRequest(
-                        deviceID: id,
-                        expected: expected,
-                        observed: observed
+                    self?.certificateChanged(
+                        TrustChangeRequest(deviceID: id, expected: expected, observed: observed), in: owner.session
                     )
                 }
             }
         )
+    }
+
+    /// The session that uses a policy. The policy is made first.
+    @MainActor
+    private final class PolicyOwner {
+        weak var session: CameraSession?
+    }
+
+    /// Asks whether to trust the new certificate, unless the person already
+    /// said yes here or on another device.
+    func certificateChanged(_ change: TrustChangeRequest, in session: CameraSession?) {
+        guard let camera = cameras.first(where: { $0.id == change.deviceID }) else { return }
+        guard camera.tlsFingerprint == change.observed else {
+            pendingTrustChange = change
+            return
+        }
+        // A session that ended reports it, too, as it signs out.
+        if let session, sessions[camera.id] === session { restartSession(for: camera.id) }
+    }
+
+    private func restartSession(for id: CameraEntry.ID) {
+        if let existing = sessions.removeValue(forKey: id) {
+            Task { await existing.disconnect() }
+        }
+        _ = session(for: id)
     }
 
     /// Persist the just-observed leaf-cert fingerprint to the entry.
@@ -958,18 +983,13 @@ public final class CameraStore {
         saveQuietly()
     }
 
-    /// Clear the stored fingerprint so the next successful connect
-    /// re-records (used by the trust-change sheet's "Trust new cert"
-    /// confirmation). Also tears down the cached session so the new
-    /// pinning policy takes effect on next access.
-    public func clearTLSFingerprint(for id: CameraEntry.ID) {
+    /// "Trust new certificate": from now on, only the one the person was shown.
+    /// Also starts a new session, because the old one expects the old one.
+    func trust(_ fingerprint: String, for id: CameraEntry.ID) {
         guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }
-        cameras[i].tlsFingerprint = nil
+        cameras[i].tlsFingerprint = fingerprint
         guard save() else { return }
-        if let existing = sessions.removeValue(forKey: id) {
-            Task { await existing.disconnect() }
-        }
-        _ = session(for: id)
+        restartSession(for: id)
     }
 
     /// Latest TLS trust-change event for the foreground UI to surface

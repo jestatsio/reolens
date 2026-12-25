@@ -104,6 +104,7 @@ struct LiveVideoPlayerTests {
         let client = camera.client()
         _ = try await client.connect()
         try await client.setupVideo()
+        #expect(await (3...3600).contains(client.sessionTimeoutSeconds))
         _ = try await client.play()
         await client.close()
     }

@@ -165,11 +165,39 @@ struct CameraListSafetyTests {
         storage.refusesWrites = true
         store.rename(porch.id, to: "Front")
         #expect(session.entry.displayName == "Porch")
-        store.clearTLSFingerprint(for: porch.id)
+        store.trust("new", for: porch.id)
         #expect(store.sessions[porch.id] === session)
         #expect(store.cameras.first?.tlsFingerprint == "pin")
         store.remove(porch.id)
         #expect(store.sessions[porch.id] === session)
+    }
+
+    @Test("A new certificate is asked about once, and never after the person trusted it")
+    func newCertificate() throws {
+        try storage.replace(with: [porch])
+        passwords.stored = [porch.id.uuidString: "secret"]
+        let store = launch()
+        store.recordTLSFingerprint("old", for: porch.id)
+        store.recordTLSFingerprint("new", for: porch.id)
+        #expect(store.cameras.first?.tlsFingerprint == "old")
+        let first = try #require(store.session(for: porch.id))
+        let change = TrustChangeRequest(deviceID: porch.id, expected: "old", observed: "new")
+        store.certificateChanged(change, in: first)
+        #expect(store.pendingTrustChange == change)
+
+        store.trust("new", for: porch.id)
+        store.pendingTrustChange = nil
+        let second = try #require(store.sessions[porch.id])
+        #expect(second !== first)
+        // The old session signs out and sees the new certificate again.
+        store.certificateChanged(change, in: first)
+        #expect(store.pendingTrustChange == nil)
+        #expect(store.sessions[porch.id] === second)
+
+        // Another device trusted it, and this session still expects the old one.
+        store.certificateChanged(change, in: second)
+        #expect(store.pendingTrustChange == nil)
+        #expect(store.sessions[porch.id] !== second)
     }
 
     @Test("A list that stays unreadable is recorded once, not on every try")
