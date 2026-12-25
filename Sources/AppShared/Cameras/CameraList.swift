@@ -369,9 +369,9 @@ private struct HubHeading: View {
     let session: CameraSession?
 
     var body: some View {
-        HStack(spacing: 8) {
+        CameraRowLayout {
             Text(entry.displayName)
-            Spacer(minLength: 4)
+        } icons: {
             LastAlertBadge(deviceID: entry.id)
             let state = DeviceState(session: session)
             if state != .connected { state.icon }
@@ -453,7 +453,8 @@ private struct DeviceRow: View {
 }
 
 /// A name with its icons beside it, or below it at the largest text sizes, where
-/// they would leave no room for the name.
+/// they would leave no room for the name. There it also has no symbol in front,
+/// or a narrow sidebar breaks the name inside a word.
 private struct CameraRowLayout<Name: View, Icons: View>: View {
     @ViewBuilder let name: Name
     @ViewBuilder let icons: Icons
@@ -462,7 +463,7 @@ private struct CameraRowLayout<Name: View, Icons: View>: View {
     var body: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
-                name
+                name.labelStyle(.titleOnly)
                 HStack(spacing: 8) { icons }
             }
         } else {
