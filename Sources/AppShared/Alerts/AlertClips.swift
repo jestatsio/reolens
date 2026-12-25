@@ -41,13 +41,13 @@ final class AlertClips {
     }
 
     /// The clip is there, and listed, only some time after the alert.
-    static let delay: TimeInterval = 90
+    nonisolated static let delay: TimeInterval = 90
     /// Farther away than this, a clip shows something else. Opening an alert allows more,
     /// because there the time is plain to see.
-    static let longestGap: TimeInterval = 30
+    nonisolated static let longestGap: TimeInterval = 30
     /// A camera that records all the time has files of an hour, and the picture of such a
     /// file is from its beginning.
-    static let longestClip: TimeInterval = 600
+    nonisolated static let longestClip: TimeInterval = 600
     /// After a camera didn't answer.
     private static let pause: TimeInterval = 60
 
