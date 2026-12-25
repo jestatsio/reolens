@@ -82,6 +82,24 @@ struct DemoHomeTests {
         #expect(all.map(\.file.triggers) == [[.vehicle]])
         #expect(await session.lowClip(for: clip, channel: 0) == nil)
     }
+    @Test("Follow the Action shows a walk past three cameras")
+    func walk() async throws {
+        let (_, session, _, _) = try await makeHome()
+        let sources = session.liveChannels.map { channel in
+            FollowDay.Source(
+                camera: .init(deviceID: DemoHome.cameraID, channel: channel.channel, label: channel.name ?? ""), uid: nil, session: session)
+        }
+        var rows: [FollowRow] = []
+        let day = Calendar.current.dateInterval(of: .day, for: Self.noon)!
+        await FollowDay.load(sources, day: day, until: Self.noon, quality: .low, alerts: [:]) { rows.append($0) }
+        let spans = FollowOrder.sorted(rows.map(\.spans))
+        #expect(spans.map(\.camera.label) == ["Front Door", "Driveway", "Front Door", "Backyard"])
+        #expect(spans.map { Self.noon.timeIntervalSince($0.start) } == [18_600, 270, 240, 210])
+        #expect(spans.map(\.detections) == [[.person], [.vehicle], [.person], [.pet]])
+        // The garage saw nothing.
+        #expect(rows.last?.files.isEmpty == true)
+        #expect(rows.last?.state == .ready)
+    }
     @Test("Anything else asked of its camera is answered inside the app")
     func refuses() async throws {
         let (_, session, _, _) = try await makeHome()

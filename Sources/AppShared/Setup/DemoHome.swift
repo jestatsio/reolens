@@ -63,20 +63,21 @@ public struct SampleCamera: Sendable {
 
     /// Both the recordings and the alerts, so that each alert has its clip.
     static func clips(before now: Date) -> [Clip] {
-        let day = 24 * 60
-        let events: [(channel: Int, minutesAgo: Int, kind: DetectionType)] = [
-            (0, 4, .person),
-            (1, 38, .vehicle),
-            (2, 130, .pet),
+        let minute = 60, day = 24 * 60 * minute
+        let events: [(channel: Int, secondsAgo: Int, kind: DetectionType)] = [
+            // A walk past three cameras, for Follow the Action. Nobody comes to the garage.
+            (1, 270, .vehicle),
+            (0, 240, .person),
+            (2, 210, .pet),
             // Not a package: the visitor takes it away again.
-            (0, 310, .person),
-            (1, day + 55, .vehicle),
-            (0, day + 190, .person),
+            (0, 310 * minute, .person),
+            (1, day + 55 * minute, .vehicle),
+            (0, day + 190 * minute, .person),
         ]
         return events.map { event in
             Clip(
                 channel: channels[event.channel],
-                start: now.addingTimeInterval(TimeInterval(-60 * event.minutesAgo)),
+                start: now.addingTimeInterval(TimeInterval(-event.secondsAgo)),
                 kind: event.kind)
         }
     }
