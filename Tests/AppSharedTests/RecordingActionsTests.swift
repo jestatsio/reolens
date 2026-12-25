@@ -111,7 +111,9 @@ struct RecordingActionsTests {
     }
 
     /// Answers for the clip "slow" only once `answer` is released.
-    private func slowCamera(_ answer: AsyncSignal, asked: AsyncSignal, fails: Bool = false) -> RecordingActions {
+    private func slowCamera(
+        _ answer: AsyncSignal, asked: AsyncSignal, fails: Bool = false, opensWindows: Bool = false
+    ) -> RecordingActions {
         RecordingActions(address: { file, _ in
             if file.name == "slow" {
                 asked.release()
@@ -119,13 +121,13 @@ struct RecordingActionsTests {
                 if fails { throw URLError(.timedOut) }
             }
             return URL(filePath: "/\(file.name)")
-        })
+        }, opensWindows: opensWindows)
     }
 
     /// Long enough for a clip whose address has come to show up.
     private func settle() async { for _ in 0..<50 { await Task.yield() } }
 
-    @Test("the last clip that was chosen wins, and the one before says nothing", arguments: [true, false])
+    @Test("on iPhone and iPad the last clip that was chosen wins, and the one before says nothing", arguments: [true, false])
     func lastClipWins(fails: Bool) async {
         let answer = AsyncSignal(), asked = AsyncSignal(), camera = camera(session())
         let actions = slowCamera(answer, asked: asked, fails: fails)
@@ -140,17 +142,40 @@ struct RecordingActionsTests {
         #expect(actions.message == nil)
     }
 
-    @Test("nothing opens or complains once the screen has gone", arguments: [true, false])
-    func goneScreen(fails: Bool) async {
+    @Test("nothing opens or complains once the screen has gone", arguments: [true, false], [true, false])
+    func goneScreen(fails: Bool, opensWindows: Bool) async {
         let answer = AsyncSignal(), asked = AsyncSignal()
-        let actions = slowCamera(answer, asked: asked, fails: fails)
+        let actions = slowCamera(answer, asked: asked, fails: fails, opensWindows: opensWindows)
         actions.play(clip(file("slow")), in: .high, camera: camera(session()))
         await asked.wait()
+        if opensWindows {
+            actions.play(clip(file("fast")), in: .high, camera: camera(session()))
+            await waitUntil { actions.nowPlaying != nil }
+            actions.nowPlaying = nil
+        }
         actions.cancelPlaying()
         answer.release()
         await settle()
         #expect(actions.nowPlaying == nil)
         #expect(actions.message == nil)
+    }
+
+    @Test("with windows a clip that waits for the camera still opens after a newer one")
+    func sideBySide() async {
+        let answer = AsyncSignal(), asked = AsyncSignal(), camera = camera(session())
+        let actions = slowCamera(answer, asked: asked, opensWindows: true)
+        let slow = clip(file("slow")), fast = clip(file("fast"))
+        actions.play(slow, in: .high, camera: camera)
+        await asked.wait()
+        actions.play(fast, in: .high, camera: camera)
+        await waitUntil { actions.nowPlaying != nil }
+        answer.release()
+        await settle()
+        // It doesn't take the place of one that has no window yet.
+        #expect(actions.nowPlaying?.id == fast.id)
+        actions.nowPlaying = nil
+        await waitUntil { actions.nowPlaying != nil }
+        #expect(actions.nowPlaying?.id == slow.id)
     }
 
     @Test("only a quality from the menu counts as chosen")

@@ -75,8 +75,20 @@ final class ClipPlayback {
         return engine.recording
     }
 
+    var state: ClipState {
+        guard let engine else { return .loading }
+        switch engine.status {
+        case .idle, .loading: return .loading
+        case .ready: return engine.player == nil ? .loading : .playing
+        // Something is on its way again.
+        case .failed(let message): return pending == nil ? .failed(message) : .loading
+        }
+    }
+
     var progress: ClipProgress {
         guard let engine else { return ClipProgress() }
+        // What the failed try had loaded says nothing about the next one.
+        if pending != nil, case .failed = engine.status { return ClipProgress() }
         return ClipProgress(
             received: engine.bytesReceived, total: engine.totalBytes, startedAt: startedAt, isComplete: engine.isFullyCached
         )

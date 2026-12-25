@@ -47,8 +47,10 @@ final class RecordingActions {
     fileprivate var removing: [RecordingBookmark] = []
     fileprivate var savePanelClip: ExportedClipDocument?
     fileprivate var showsSavePanel = false
-    /// The last clip that was chosen, while it waits for the camera.
-    @ObservationIgnored private var playTask: Task<Void, Never>?
+    /// Whether several clips can be open, each in a window of its own.
+    @ObservationIgnored private let opensWindows: Bool
+    /// The clips that wait for the camera, by the item's ID.
+    @ObservationIgnored private var playTasks: [RecordingItem.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
     /// Whose bookmarks are loaded.
@@ -63,16 +65,26 @@ final class RecordingActions {
         removeBookmark: @escaping @MainActor (RecordingBookmark) async -> Bool = {
             await BookmarkAutoDownloader.shared.removeBookmark($0)
         },
-        address: @escaping @MainActor (SearchFile, CameraSession) async throws -> URL = { try await $1.recordingURL(of: $0) }
+        address: @escaping @MainActor (SearchFile, CameraSession) async throws -> URL = { try await $1.recordingURL(of: $0) },
+        opensWindows: Bool = RecordingActions.isOnMac
     ) {
         self.removeBookmark = removeBookmark
         self.address = address
+        self.opensWindows = opensWindows
         // Always posted on the main actor.
         changes = NotificationCenter.default.publisher(for: Self.bookmarksChanged).sink { [weak self] note in
             guard let self, note.object as? RecordingActions !== self,
                   let camera = note.userInfo?["camera"] as? UUID, self.cameras.contains(camera) else { return }
             Task { await self.loadBookmarks(of: self.cameras) }
         }
+    }
+
+    nonisolated static var isOnMac: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
     }
 
     /// Bookmarks were added or removed. The object is the `RecordingActions` that did it: a
@@ -133,27 +145,30 @@ final class RecordingActions {
 
     // MARK: - Playing
 
-    /// The last clip that was chosen wins, however long the camera takes for the others.
+    /// With one place for a clip, the last that was chosen wins, however long the camera takes
+    /// for the others. With windows every clip opens, and only a new choice for the same one wins.
     /// - Parameters:
     ///   - prefersCopy: False when the person asked for the camera's Low clip.
     ///   - isChosen: Whether the person asked for this quality.
     func play(
         _ item: RecordingItem, in quality: RecordingQuality, camera: Camera, prefersCopy: Bool = true, isChosen: Bool = false
     ) {
-        playTask?.cancel()
-        playTask = Task {
+        if opensWindows { playTasks[item.id]?.cancel() } else { cancelPlaying() }
+        playTasks[item.id] = Task {
+            // A canceled one has been taken out or replaced already.
+            defer { if !Task.isCancelled { playTasks[item.id] = nil } }
             do {
                 let origin = source(of: item, camera: camera, prefersCopy: prefersCopy)
                 if var recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
-                    try Task.checkCancellation()
                     recording.isQualityChosen = isChosen && recording.initialQuality == quality
-                    nowPlaying = recording
+                    try await show(recording)
                 }
             } catch {
                 // Checked on the task, because a request reports a cancellation as its own error.
                 if Task.isCancelled { return }
                 if let copy = localClip(of: item, in: camera.files) {
-                    nowPlaying = Self.localCopy(of: copy, item, camera)
+                    // safe: it throws only when it was canceled.
+                    try? await show(Self.localCopy(of: copy, item, camera))
                 } else {
                     say(ConnectFailureMessage.text(for: error))
                     await camera.loginFailed?()
@@ -162,8 +177,18 @@ final class RecordingActions {
         }
     }
 
+    private func show(_ recording: PlayableRecording) async throws {
+        // Until the clip before has its window, or that one would never open.
+        while opensWindows, nowPlaying != nil { try await Task.sleep(for: .milliseconds(10)) }
+        try Task.checkCancellation()
+        nowPlaying = recording
+    }
+
     /// When the screen goes, or the clip over it.
-    func cancelPlaying() { playTask?.cancel() }
+    func cancelPlaying() {
+        for task in playTasks.values { task.cancel() }
+        playTasks = [:]
+    }
 
     fileprivate func clipClosed() {
         nowPlaying = nil

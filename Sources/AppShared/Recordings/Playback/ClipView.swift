@@ -77,7 +77,7 @@ struct ClipView: View {
     private var screen: some View {
         let when = ClipInfo.when(recording.startDate)
         return ClipScreen(
-            title: recording.cameraName, subtitle: when, state: state, progress: { playback.progress },
+            title: recording.cameraName, subtitle: when, state: playback.state, progress: { playback.progress },
             lastPicture: lastPicture, resolution: resolution, quality: quality, qualities: qualities,
             pending: playback.pending, choose: { choose($0) }, retry: retry, bookmark: bookmark,
             shared: shareable, export: { save(to: $0) },
@@ -93,15 +93,6 @@ struct ClipView: View {
     private var playing: PlayableRecording { playback.engine?.recording ?? recording }
 
     private var quality: RecordingQuality { playback.engine?.currentQuality ?? recording.initialQuality }
-
-    private var state: ClipState {
-        guard let engine = playback.engine else { return .loading }
-        switch engine.status {
-        case .idle, .loading: return .loading
-        case .ready: return engine.player == nil ? .loading : .playing
-        case .failed(let message): return .failed(message)
-        }
-    }
 
     /// The Low clip of one that plays from this device has to be asked for.
     private var qualities: [RecordingQuality] {
@@ -146,7 +137,7 @@ struct ClipView: View {
     /// The list's, or else the video's own once it is there.
     private var resolution: CGSize? {
         if let listed = ClipInfo.resolution(of: playing.variant(for: quality)?.file) { return listed }
-        guard state == .playing, let size = playback.engine?.player?.currentItem?.presentationSize,
+        guard playback.state == .playing, let size = playback.engine?.player?.currentItem?.presentationSize,
               size.width > 0, size.height > 0 else { return nil }
         return size
     }

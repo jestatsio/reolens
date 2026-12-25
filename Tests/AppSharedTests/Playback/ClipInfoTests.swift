@@ -329,6 +329,23 @@ struct ClipPlaybackTests {
         }
     }
 
+    @Test("Try Again shows that it loads while the camera is asked, and the error again if that fails")
+    func retryShowsLoading() async throws {
+        // Not a video, so it fails by itself.
+        let playback = playback(Calls()), (clip, url) = try copy(file: file("high"))
+        playback.open(clip)
+        await waitUntil { if case .failed = playback.state { true } else { false } }
+        let failure = playback.state
+        try FileManager.default.removeItem(at: url)
+        let problem = await playback.retry { _ in
+            #expect(playback.state == .loading)
+            throw ClipProblem.notConnected
+        }
+        #expect(problem != nil)
+        #expect(playback.state == failure)
+        playback.close()
+    }
+
     @Test("a copy that is gone, and that no clip on the camera is known for, says so")
     func unknownRemovedCopy() async throws {
         let playback = playback(Calls()), (clip, url) = try copy(file: nil)
