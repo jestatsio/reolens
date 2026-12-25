@@ -541,7 +541,7 @@ public final class CameraSession {
         log.notice("HTTP and HTTPS refused; attempting Baichuan control over port 9000")
         connectionStage = .establishingPushChannel
         let creds = BaichuanCredentials(
-            host: credentials.host,
+            host: credentials.hostName,
             username: credentials.username,
             password: credentials.password
         )
@@ -642,7 +642,7 @@ public final class CameraSession {
             // session's credentials keeps the two control planes in
             // sync.
             let creds = BaichuanCredentials(
-                host: self.credentials.host,
+                host: self.credentials.hostName,
                 username: self.credentials.username,
                 password: self.credentials.password
             )

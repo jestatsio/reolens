@@ -45,9 +45,9 @@ public struct StreamURLs: Sendable {
         let user = credentials.username.addingPercentEncoding(withAllowedCharacters: .reolinkURLUser) ?? credentials.username
         let pass = credentials.password.addingPercentEncoding(withAllowedCharacters: .reolinkURLPassword) ?? credentials.password
         let s = stream == .ext ? "ext" : stream.rawValue
-        let host = credentials.host
+        let host = credentials.address.name
         let urlString = "rtsp://\(user):\(pass)@\(host):\(rtspPort)/\(prefix)_\(cc)_\(s)"
-        return URL(string: urlString)!
+        return URL(string: urlString) ?? CameraCredentials.nowhere
     }
 
     /// JPEG snapshot URL using the `cmd=Snap` GET.

@@ -61,4 +61,28 @@ struct StreamURLTests {
         let httpsCreds = CameraCredentials(host: "192.168.1.100", port: 443, username: "u", password: "p", useHTTPS: true)
         #expect(httpsCreds.baseURL.absoluteString == "https://192.168.1.100")
     }
+
+    @Test("An address saved by an older version, with a port in it, still works", arguments: [
+        ("192.168.1.9:8080", 80, "http://192.168.1.9:8080", "@192.168.1.9:554/", "192.168.1.9"),
+        ("192.168.1.9:8080", 8000, "http://192.168.1.9:8000", "@192.168.1.9:554/", "192.168.1.9"),
+        ("192.168.1.9/", 80, "http://192.168.1.9", "@192.168.1.9:554/", "192.168.1.9"),
+        ("fe80::1", 8000, "http://[fe80::1]:8000", "@[fe80::1]:554/", "fe80::1"),
+        ("[fe80::1]", 80, "http://[fe80::1]", "@[fe80::1]:554/", "fe80::1"),
+        ("[fe80::1]:8080", 80, "http://[fe80::1]:8080", "@[fe80::1]:554/", "fe80::1"),
+    ])
+    func address_with_a_port(host: String, port: Int, base: String, stream: String, name: String) {
+        let creds = CameraCredentials(host: host, port: port, username: "admin", password: "secret")
+        #expect(creds.baseURL.absoluteString == base)
+        #expect(StreamURLs(credentials: creds).rtsp().absoluteString.contains(stream))
+        #expect(creds.hostName == name)
+    }
+
+    @Test("An address that no URL can hold doesn't end the app", arguments: ["", "[", "]", "[fe80", ":::", "a b", "%", "10.0.0.5:x"])
+    func impossible_address(host: String) {
+        for https in [false, true] {
+            let creds = CameraCredentials(host: host, port: 8000, username: "admin", password: "secret", useHTTPS: https)
+            let urls = StreamURLs(credentials: creds)
+            _ = (creds.cgiURL, urls.candidatesForLive(), urls.snapshot(token: "a"), urls.recordingDownload(source: "a", token: "a"))
+        }
+    }
 }

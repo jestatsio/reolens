@@ -83,6 +83,14 @@ public struct CameraEntryDraft: Sendable {
             errors[.host] = "The address can't contain spaces."
         } else if trimmedHost.contains("@") {
             errors[.host] = "Enter just the address — put the username and password in their own fields."
+        } else if trimmedHost.contains(where: { "/?#".contains($0) }) {
+            errors[.host] = "Enter just the address, with nothing after it."
+        } else if trimmedHost.contains(":"), !(trimmedHost.hasPrefix("[") && trimmedHost.hasSuffix("]")) {
+            errors[.host] = trimmedHost.count(where: { $0 == ":" }) == 1 || trimmedHost.contains("]")
+                ? "Enter just the address, and put the port in its own field."
+                : "Put square brackets around an IPv6 address."
+        } else if URL(string: "rtsp://a:b@\(trimmedHost):554/")?.host()?.isEmpty != false {
+            errors[.host] = "That isn't a valid address."
         }
 
         let trimmedPort = port.trimmingCharacters(in: .whitespacesAndNewlines)
