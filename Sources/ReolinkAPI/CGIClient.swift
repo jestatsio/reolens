@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import OSLog
+import Synchronization
 
 private let log = Logger(subsystem: "com.reolens.api", category: "cgi")
 
@@ -546,6 +547,30 @@ public struct TLSPinningPolicy: Sendable {
     /// explicit re-trust action).
     public let onMismatch: @Sendable (_ expected: String, _ observed: String) -> Void
 
+    /// The certificate this policy trusted first. All connections that share
+    /// the policy have to show the same one. nil for `alwaysAccept`.
+    private let first: First?
+
+    private final class First: Sendable {
+        let fingerprint: Mutex<String?>
+        init(_ expected: String?) { fingerprint = Mutex(expected) }
+    }
+
+    /// Whether to trust the certificate. Reports it either way.
+    func accepts(_ fingerprint: String) -> Bool {
+        let expected = first?.fingerprint.withLock { saved -> String in
+            let trusted = saved ?? fingerprint
+            saved = trusted
+            return trusted
+        }
+        if let expected, expected != fingerprint {
+            onMismatch(expected, fingerprint)
+            return false
+        }
+        if expectedFingerprint == nil { onObserved(fingerprint) }
+        return true
+    }
+
     public init(
         expectedFingerprint: String?,
         onObserved: @escaping @Sendable (String) -> Void,
@@ -554,16 +579,20 @@ public struct TLSPinningPolicy: Sendable {
         self.expectedFingerprint = expectedFingerprint
         self.onObserved = onObserved
         self.onMismatch = onMismatch
+        self.first = First(expectedFingerprint)
+    }
+
+    private init() {
+        expectedFingerprint = nil
+        onObserved = { _ in }
+        onMismatch = { _, _ in }
+        first = nil
     }
 
     /// Convenience policy that accepts any cert without recording or
     /// reporting — used for HTTP-only cameras and as a safe default
     /// for tests / fixtures.
-    public static let alwaysAccept = TLSPinningPolicy(
-        expectedFingerprint: nil,
-        onObserved: { _ in },
-        onMismatch: { _, _ in }
-    )
+    public static let alwaysAccept = TLSPinningPolicy()
 
     /// Compute the base64-encoded SHA-256 of a DER-encoded cert.
     public static func fingerprint(forCertificateDER der: Data) -> String {
@@ -604,22 +633,12 @@ final class PinningTLSDelegate: NSObject, URLSessionDelegate, @unchecked Sendabl
         let der = SecCertificateCopyData(leaf) as Data
         let fingerprint = TLSPinningPolicy.fingerprint(forCertificateDER: der)
 
-        if let expected = policy.expectedFingerprint {
-            if expected == fingerprint {
-                completionHandler(.useCredential, URLCredential(trust: trust))
-            } else {
-                // Hard block: hand the mismatch up to the policy
-                // (which surfaces a sheet) and cancel the challenge.
-                // The user's explicit "Trust new cert" action will
-                // clear the stored fingerprint and the next connect
-                // re-records.
-                policy.onMismatch(expected, fingerprint)
-                completionHandler(.cancelAuthenticationChallenge, nil)
-            }
-        } else {
-            // TOFU first-use: trust and record.
-            policy.onObserved(fingerprint)
+        if policy.accepts(fingerprint) {
             completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            // Hard block. The policy's owner shows a sheet, and "Trust new
+            // certificate" saves this one for the next connect.
+            completionHandler(.cancelAuthenticationChallenge, nil)
         }
     }
 }
