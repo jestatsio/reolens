@@ -68,8 +68,8 @@ jobs:
   #   - The ASC API key has Admin role.
   #   - A "3rd Party Mac Developer Installer" cert exists; export it as a
   #     .p12 into MAC_INSTALLER_CERT_P12_BASE64 / MAC_INSTALLER_CERT_PASSWORD.
-  # Secrets are set only for the steps that use them. Tools that a job
-  # downloads, such as xcodegen, never see them.
+  # Secrets are set only for the steps that use them, so they are not there
+  # while a job installs its tools.
   mac-testflight:
     name: macOS TestFlight upload
     runs-on: xcode-27
