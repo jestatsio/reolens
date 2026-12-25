@@ -207,18 +207,22 @@ public enum AllRecordingsLoader {
         let devices = Array(Dictionary(grouping: sources) { ObjectIdentifier($0.source) }.values)
         return await withTaskGroup(of: Set<Int>.self) { group in
             for device in devices {
-                group.addTask { @MainActor in
-                    var days: Set<Int> = []
-                    for camera in device where !Task.isCancelled {
-                        days.formUnion(await camera.source.days(withClipsIn: month, channel: camera.camera.channel))
-                    }
-                    return days
-                }
+                group.addTask { await days(withClipsIn: month, onDevice: device) }
             }
-            var days: Set<Int> = []
-            for await found in group { days.formUnion(found) }
-            return days
+            var all: Set<Int> = []
+            for await found in group { all.formUnion(found) }
+            return all
         }
+    }
+
+    /// Its cameras one after another.
+    @MainActor
+    private static func days(withClipsIn month: Date, onDevice cameras: [ChannelSource]) async -> Set<Int> {
+        var days: Set<Int> = []
+        for camera in cameras where !Task.isCancelled {
+            days.formUnion(await camera.source.days(withClipsIn: month, channel: camera.camera.channel))
+        }
+        return days
     }
 
     private static func fetch(
