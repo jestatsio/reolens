@@ -287,11 +287,14 @@ jobs:
         working-directory: AppiOS
         run: xcodegen generate
 
+      # Release, like the builds for the App Store: some mistakes only show when
+      # the linker gets optimized code. The UI tests below build for debugging.
       - name: Build iPhone and iPad app
         run: |
           xcodebuild \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensiOS \
+            -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build-ios \
             CODE_SIGNING_ALLOWED=NO \
@@ -304,6 +307,7 @@ jobs:
           xcodebuild \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensMac \
+            -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build-mac \
             CODE_SIGNING_ALLOWED=NO \
@@ -314,6 +318,7 @@ jobs:
           xcodebuild \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensTVOS \
+            -configuration Release \
             -destination 'generic/platform=tvOS' \
             -derivedDataPath build-tvos \
             CODE_SIGNING_ALLOWED=NO \
@@ -324,6 +329,7 @@ jobs:
           xcodebuild \
             -project AppiOS/ReolensiOS.xcodeproj \
             -scheme ReolensWatch \
+            -configuration Release \
             -destination 'generic/platform=watchOS' \
             -derivedDataPath build-watch \
             CODE_SIGNING_ALLOWED=NO \
@@ -357,7 +363,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          APP="build-ios/Build/Products/Debug-iphoneos/Reolens.app"
+          APP="build-ios/Build/Products/Release-iphoneos/Reolens.app"
           if [ ! -d "${APP}" ]; then
             echo "iOS build did not produce ${APP} — skipping icon validation."
             echo "(Informational: tag-driven release.yml owns the real iOS build.)"
