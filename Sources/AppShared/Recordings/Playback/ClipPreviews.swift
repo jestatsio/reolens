@@ -31,7 +31,7 @@ struct ClipDemo: View {
                 state: state, progress: { progress }, lastPicture: picture, resolution: Self.resolution,
                 quality: quality, qualities: [.low, .high], choose: { quality = $0 }, retry: {},
                 bookmark: ClipBookmark(isOn: isBookmarked) {},
-                shared: PlayableRecordingTransferable(recording: clip, quality: quality, trim: nil), export: { _ in },
+                shared: PlayableRecordingTransferable(recording: clip, quality: quality), export: { _ in },
                 rows: rows, strip: strip, showsInfo: $showsInfo
             ) {
                 Color.black.overlay { if let picture { FilledPicture(jpeg: picture) } }.clipped()

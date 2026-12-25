@@ -53,6 +53,7 @@ final class RecordingActions {
     @ObservationIgnored private let opensWindows: Bool
     /// The clips that wait for the camera, by the item's ID.
     @ObservationIgnored private var playTasks: [RecordingItem.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var openingTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
     /// Whose bookmarks are loaded.
@@ -62,16 +63,29 @@ final class RecordingActions {
     @ObservationIgnored private var changes: AnyCancellable?
     @ObservationIgnored private let removeBookmark: @MainActor (RecordingBookmark) async -> Bool
     @ObservationIgnored private let address: @MainActor (SearchFile, CameraSession) async throws -> URL
+    @ObservationIgnored private let findLow: @MainActor (SearchFile, Int, CameraSession) async -> SearchFile?
+    @ObservationIgnored private let lowTakesTooLong: @MainActor () async -> Void
+    @ObservationIgnored private let openingTakesLong: @MainActor () async -> Void
 
+    /// - Parameters:
+    ///   - findLow: Asks the camera for the Low clip of one High clip, on this channel.
+    ///   - lowTakesTooLong: Returns when High plays instead.
+    ///   - openingTakesLong: Returns when it is time to say that a clip is being opened.
     init(
         removeBookmark: @escaping @MainActor (RecordingBookmark) async -> Bool = {
             await BookmarkAutoDownloader.shared.removeBookmark($0)
         },
         address: @escaping @MainActor (SearchFile, CameraSession) async throws -> URL = { try await $1.recordingURL(of: $0) },
+        findLow: @escaping @MainActor (SearchFile, Int, CameraSession) async -> SearchFile? = { await $2.lowClip(for: $0, channel: $1) },
+        lowTakesTooLong: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(3)) },
+        openingTakesLong: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(500)) },
         opensWindows: Bool = RecordingActions.isOnMac
     ) {
         self.removeBookmark = removeBookmark
         self.address = address
+        self.findLow = findLow
+        self.lowTakesTooLong = lowTakesTooLong
+        self.openingTakesLong = openingTakesLong
         self.opensWindows = opensWindows
         // Always posted on the main actor.
         changes = NotificationCenter.default.publisher(for: Self.bookmarksChanged).sink { [weak self] note in
@@ -158,11 +172,17 @@ final class RecordingActions {
         if opensWindows { playTasks[item.id]?.cancel() } else { cancelPlaying() }
         playTasks[item.id] = Task {
             // A canceled one has been taken out or replaced already.
-            defer { if !Task.isCancelled { playTasks[item.id] = nil } }
+            defer {
+                if !Task.isCancelled {
+                    playTasks[item.id] = nil
+                    clearOpening()
+                }
+            }
             do {
                 let origin = source(of: item, camera: camera, prefersCopy: prefersCopy)
                 if var recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
                     recording.isQualityChosen = isChosen && recording.initialQuality == quality
+                    if Task.isCancelled { recording.lateLow?.cancel() }
                     try Task.checkCancellation()
                     show(recording)
                 }
@@ -177,10 +197,33 @@ final class RecordingActions {
                 }
             }
         }
+        sayOpening()
+    }
+
+    /// Only if it takes a while, and never in place of another message.
+    private func sayOpening() {
+        openingTask?.cancel()
+        openingTask = Task {
+            await openingTakesLong()
+            if !Task.isCancelled, !playTasks.isEmpty, message == nil { say(Self.opening, stays: true) }
+        }
+    }
+
+    /// Once no clip is being opened anymore.
+    private func clearOpening() {
+        guard playTasks.isEmpty else { return }
+        openingTask?.cancel()
+        if message == Self.opening { say(nil) }
     }
 
     private func show(_ recording: PlayableRecording) {
-        if opensWindows { forWindows.append(ClipForWindow(recording: recording)) } else { nowPlaying = recording }
+        if opensWindows {
+            forWindows.append(ClipForWindow(recording: recording))
+            return
+        }
+        // The same clip again changes nothing for the one that is open, so it keeps its own search.
+        (nowPlaying?.id == recording.id ? recording : nowPlaying)?.lateLow?.cancel()
+        nowPlaying = recording
     }
 
     func takeForWindows() -> [PlayableRecording] {
@@ -193,7 +236,9 @@ final class RecordingActions {
     func cancelPlaying() {
         for task in playTasks.values { task.cancel() }
         playTasks = [:]
+        for clip in forWindows { clip.recording.lateLow?.cancel() }
         forWindows = []
+        clearOpening()
     }
 
     fileprivate func clipClosed() {
@@ -249,20 +294,60 @@ final class RecordingActions {
         case .nothing(let reason):
             say(reason)
             return nil
-        case .camera(let file, let details):
+        case .camera(let file, var details):
             guard let session = camera.session else { return nil }
+            var late: Task<SearchFile?, Never>?, isHandedOver = false
+            defer { if !isHandedOver { late?.cancel() } }
             let copy = localClip(of: item, in: camera.files).map { BookmarkAutoDownloader.localFileURL(for: $0) }
-            let recording = try await self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
+            // Not known on another day, or while the day still loads. Without asking, High would
+            // play on a phone that is to save data.
+            if quality == .low, copy == nil, details.low == nil, camera.details[file.id] == nil {
+                (details.low, late) = await lowClip(of: file, channel: item.camera.channel, on: session)
+                try Task.checkCancellation()
+            }
+            var recording = try await self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
             try Task.checkCancellation()
             if case .bookmark(let bookmark) = item.content { download(bookmark, named: file.name, from: session) }
+            recording.lateLow = late
+            isHandedOver = true
             return recording
         case .named(let name, let bookmark):
-            guard let session = camera.session else { return nil }
-            let url = try await session.recordingURL(source: name, length: bookmark.duration)
-            try Task.checkCancellation()
-            download(bookmark, named: name, from: session)
-            return PlayableRecording(bookmark: bookmark, cameraName: item.camera.label, url: url, fileName: name)
+            // A bookmark covers its whole recording.
+            let file = SearchFile(
+                name: name, StartTime: ReolinkTime(date: bookmark.startDate), EndTime: ReolinkTime(date: bookmark.endDate)
+            )
+            return try await recording(of: item, from: .camera(file, ClipDetails()), quality: quality, camera: camera)
         }
+    }
+
+    private enum LowAnswer {
+        /// Nil when the camera has none, or doesn't say.
+        case found(SearchFile?)
+        case takesTooLong
+    }
+
+    /// - Returns: The Low clip, or the search for it when that takes too long: it goes on.
+    private func lowClip(
+        of file: SearchFile, channel: Int, on session: CameraSession
+    ) async -> (low: SearchFile?, late: Task<SearchFile?, Never>?) {
+        // Whoever is first.
+        let (answers, answer) = AsyncStream.makeStream(of: LowAnswer.self)
+        let search = Task { await findLow(file, channel, session) }
+        Task { answer.yield(.found(await search.value)) }
+        let limit = Task {
+            await lowTakesTooLong()
+            answer.yield(.takesTooLong)
+        }
+        defer { limit.cancel() }
+        for await first in answers {
+            switch first {
+            case .found(let low): return (low, nil)
+            case .takesTooLong: return (nil, search)
+            }
+        }
+        // Canceled.
+        search.cancel()
+        return (nil, nil)
     }
 
     /// Both qualities are signed up front, so the player can switch between them.
@@ -391,8 +476,8 @@ final class RecordingActions {
         saveTask = Task {
             defer {
                 saveTask = nil
-                // Nothing else clears the cut copies. Recent ones may still be in use.
-                ClipExportCoordinator.pruneStaging(olderThan: 30)
+                // Recent ones may still be shared or dragged. Those go later, or at the next launch.
+                ClipExportCoordinator.pruneStaging()
             }
             do {
                 let clip = try await cut(bookmark, file: file, camera: camera)
@@ -474,6 +559,7 @@ final class RecordingActions {
 
     // MARK: - Messages
 
+    private static let opening = "Opening…"
     private static let removeFailed = "Couldn't remove the bookmark."
     private static let goneFromCamera = "This recording is no longer on the camera."
     nonisolated static let notConnected = "Camera not connected — open it once, then try again."

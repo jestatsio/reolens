@@ -22,28 +22,34 @@ final class ClipPlayback {
     /// Only the newest observation counts.
     @ObservationIgnored private var observations = 0
     @ObservationIgnored private let setPlaying: @MainActor (PlayableRecording.ID, Bool) -> Void
+    @ObservationIgnored private let pauseHasLasted: @MainActor () async -> Void
 
+    /// - Parameter pauseHasLasted: As in `RecordingPlaybackEngine`.
     init(
-        setPlaying: @escaping @MainActor (PlayableRecording.ID, Bool) -> Void = { ClipPictures.shared.setPlaying($0, $1) }
+        setPlaying: @escaping @MainActor (PlayableRecording.ID, Bool) -> Void = { ClipPictures.shared.setPlaying($0, $1) },
+        pauseHasLasted: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
     ) {
         self.setPlaying = setPlaying
+        self.pauseHasLasted = pauseHasLasted
     }
 
     /// Does nothing when the clip is open already.
     func open(_ recording: PlayableRecording) {
         guard engine?.recording.id != recording.id else { return }
-        forgetRequests()
-        engine?.stop()
-        let engine = RecordingPlaybackEngine(recording: recording)
+        leave()
+        let engine = RecordingPlaybackEngine(recording: recording, pauseHasLasted: pauseHasLasted)
         self.engine = engine
         startedAt = Date()
         engine.start()
         count()
+        guard let search = recording.lateLow else { return }
+        Task { [weak engine] in
+            if let low = await search.value { engine?.add(low: low) }
+        }
     }
 
     func close() {
-        forgetRequests()
-        engine?.stop()
+        leave()
         engine = nil
         startedAt = nil
         count()
@@ -95,6 +101,13 @@ final class ClipPlayback {
     }
 
     // MARK: - Internals
+
+    /// The clip that is open closes.
+    private func leave() {
+        forgetRequests()
+        engine?.recording.lateLow?.cancel()
+        engine?.stop()
+    }
 
     private func forgetRequests() {
         requests += 1

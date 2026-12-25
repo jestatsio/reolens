@@ -8,7 +8,7 @@
 # coverage is well below that because AppShared accumulated
 # substantial SwiftUI-view code (DigestDetailView,
 # PrivacyZoneEditorView, ReolensGlass, ChannelSettingsView,
-# RecordingsScreenHeader, …) that isn't unit-testable in isolation.
+# RecordingGrid, …) that isn't unit-testable in isolation.
 #
 # Instead of setting an absolute 80% floor that nothing meets, the
 # script now records the **observed** baseline per target. A CI run

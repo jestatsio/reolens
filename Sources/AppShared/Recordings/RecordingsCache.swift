@@ -52,19 +52,6 @@ public actor RecordingsCache {
         entries[key] = (rows: rows, at: Date())
     }
 
-    /// Drop a specific (sessions, day) entry. Used when the user
-    /// invokes a refresh action so the next load is forced to refetch.
-    public func invalidate(sessionIDs: Set<UUID>, cameras: Set<String> = [], day: Date) {
-        let key = Key(sessionIDs: sessionIDs, cameras: cameras, dayStart: Calendar.current.startOfDay(for: day))
-        entries[key] = nil
-    }
-
-    /// Drop everything. Useful when the camera list changes (add /
-    /// remove) since the cache key is parameterized by session IDs.
-    public func invalidateAll() {
-        entries.removeAll()
-    }
-
     private static func ttl(for dayStart: Date) -> TimeInterval {
         let todayStart = Calendar.current.startOfDay(for: Date())
         if dayStart >= todayStart {

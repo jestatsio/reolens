@@ -93,6 +93,15 @@ public enum ConnectFailureMessage {
         error is ReolinkClientError || ([error] + (error as NSError).underlyingErrors).contains { $0 is URLError }
     }
 
+    /// Whether no answer came at all, so that the next request to this device would only wait
+    /// as long again. Not for a refusal, or a request that was canceled.
+    static func isUnreachable(_ error: any Error) -> Bool {
+        var cause = error
+        if case .transport(let inner)? = error as? ReolinkClientError { cause = inner }
+        guard let failure = cause as? URLError else { return false }
+        return failure.code != .cancelled
+    }
+
     static func text(for reason: Reason, bothWebPortsRefused: Bool = false) -> String {
         if bothWebPortsRefused {
             return "Reolens couldn't reach this camera's web API on HTTP or HTTPS — it may be turned off, or the camera has a new address. To turn it on, open the Reolink app: Network → Advanced → Port Settings, enable HTTP/HTTPS, turn off Privacy Mode, then reconnect. (Reolens also tries the camera's Baichuan port automatically.)"

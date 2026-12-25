@@ -195,6 +195,27 @@ struct ClipWindowsTests {
         #expect(windows.choice(for: first)?.number == 2)
     }
 
+    @Test("the window of a clip keeps its own search for the Low one, and a second search ends")
+    func lateLow() throws {
+        let windows = ClipWindows()
+        var clip = try recording("one")
+        func search() -> Task<SearchFile?, Never> {
+            Task {
+                try? await Task.sleep(for: .seconds(3600))
+                return nil
+            }
+        }
+        let first = search(), second = search()
+        defer { first.cancel() }
+        clip.lateLow = first
+        let window = try #require(id(of: windows.open(clip)))
+        clip.lateLow = second
+        _ = windows.open(clip)
+        #expect(second.isCancelled)
+        #expect(!first.isCancelled)
+        #expect(windows.recording(for: window)?.lateLow == first)
+    }
+
     @Test("a window from before the app was last opened has no clip")
     func unknown() {
         let windows = ClipWindows()
@@ -210,8 +231,23 @@ struct ClipPlaybackTests {
         var all: [String] = []
     }
 
-    private func playback(_ calls: Calls) -> ClipPlayback {
-        ClipPlayback { id, isPlaying in calls.all.append("\(id) \(isPlaying ? "on" : "off")") }
+    private func playback(_ calls: Calls, pauseHasLasted: @escaping @MainActor () async -> Void = {}) -> ClipPlayback {
+        ClipPlayback(
+            setPlaying: { id, isPlaying in calls.all.append("\(id) \(isPlaying ? "on" : "off")") },
+            pauseHasLasted: pauseHasLasted
+        )
+    }
+
+    /// Starts to play it from a camera that is there.
+    private func openLongClip(in playback: ClipPlayback) async throws -> LoopbackCamera {
+        let (camera, _) = try LoopbackCamera.serve(await MiddleOfARecordingTests.tenMinutes.value)
+        let url = try #require(await camera.start())
+        playback.open(PlayableRecording(
+            id: "one", displayName: "", cameraID: UUID(), cameraName: "", channel: 0, startDate: nil, endDate: nil,
+            highQuality: .init(url: url, file: nil), lowQuality: nil, initialQuality: .high
+        ))
+        await waitUntil { playback.engine?.status == .ready }
+        return camera
     }
 
     @Test("every clip counts once and ends once, also when the strip changes it")
@@ -244,23 +280,76 @@ struct ClipPlaybackTests {
 
     @Test("a pause ends the counting and playing on starts it, and closing a paused clip ends nothing twice")
     func pause() async throws {
-        let (camera, _) = try LoopbackCamera.serve(await MiddleOfARecordingTests.tenMinutes.value)
+        // Every pause counts at once here, also one that AVPlayer only reports in passing. So
+        // this waits for what counts in the end, and not for how often that has changed.
+        let calls = Calls(), playback = playback(calls), camera = try await openLongClip(in: playback)
         defer { camera.listener.cancel() }
-        let calls = Calls(), playback = playback(calls), url = try #require(await camera.start())
-        playback.open(PlayableRecording(
-            id: "one", displayName: "", cameraID: UUID(), cameraName: "", channel: 0, startDate: nil, endDate: nil,
-            highQuality: .init(url: url, file: nil), lowQuality: nil, initialQuality: .high
-        ))
-        await waitUntil { playback.engine?.status == .ready }
-        #expect(calls.all == ["one on"])
         playback.engine?.player?.pause()
-        await waitUntil { calls.all.count == 2 }
+        await waitUntil { calls.all.last == "one off" }
         playback.engine?.player?.play()
-        await waitUntil { calls.all.count == 3 }
+        await waitUntil { calls.all.last == "one on" }
         playback.engine?.player?.pause()
-        await waitUntil { calls.all.count == 4 }
+        await waitUntil { calls.all.last == "one off" && playback.engine?.loadsFromCamera == false }
+        let before = calls.all
         playback.close()
-        #expect(calls.all == ["one on", "one off", "one on", "one off"])
+        #expect(calls.all == before)
+        #expect(before.enumerated().allSatisfy { $1 == ($0.isMultiple(of: 2) ? "one on" : "one off") })
+    }
+
+    @Test("a pause that is over at once ends no counting, so no picture loads beside the clip")
+    func shortPause() async throws {
+        var begun = 0, ended = 0
+        let calls = Calls(), playback = playback(calls) {
+            begun += 1
+            // Until the clip plays on.
+            try? await Task.sleep(for: .seconds(3600))
+            ended += 1
+        }
+        let camera = try await openLongClip(in: playback)
+        defer { camera.listener.cancel() }
+        for pauses in 1...3 {
+            playback.engine?.player?.pause()
+            await waitUntil { begun >= pauses && begun > ended }
+            playback.engine?.player?.play()
+            await waitUntil { begun == ended }
+        }
+        #expect(calls.all == ["one on"])
+        playback.close()
+        #expect(calls.all == ["one on", "one off"])
+    }
+
+    @Test("a Low clip that is found while High plays can be chosen then, and nothing switches by itself")
+    func lateLow() async throws {
+        let answer = AsyncSignal(), low = try file("low"), playback = playback(Calls())
+        var clip = try recording("one", high: file("high"))
+        clip.lateLow = Task {
+            await answer.wait()
+            return low
+        }
+        playback.open(clip)
+        #expect(playback.engine?.recording.lowOnCamera == nil)
+        answer.release()
+        await waitUntil { playback.engine?.recording.lowOnCamera != nil }
+        #expect(playback.engine?.recording.lowOnCamera == low)
+        #expect(playback.engine?.currentQuality == .high)
+        #expect(playback.engine?.recording.availableQualities == [.high])
+        playback.close()
+    }
+
+    @Test("the search for the Low clip ends when the clip closes, or when another one opens", arguments: [true, false])
+    func lateLowEnds(closes: Bool) async throws {
+        let playback = playback(Calls())
+        var clip = try recording("one", high: file("high"))
+        let search = Task<SearchFile?, Never> {
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        }
+        clip.lateLow = search
+        playback.open(clip)
+        #expect(!search.isCancelled)
+        if closes { playback.close() } else { playback.open(try recording("two")) }
+        #expect(search.isCancelled)
+        playback.close()
     }
 
     /// Plays from this device, until the file is gone.

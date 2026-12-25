@@ -1,8 +1,6 @@
 import Foundation
 
-/// Where the user wants to send an explicitly-exported recording. The
-/// router (`RecordingExportRouter`) translates each case into the
-/// platform-native handoff:
+/// Where the user wants to send an explicitly-exported recording:
 ///
 ///   * `.file`  → `UIDocumentPickerViewController(forExporting:)` on
 ///     iOS / iPadOS; `NSSavePanel` on macOS. A single "user picks a

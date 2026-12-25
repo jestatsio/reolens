@@ -5,6 +5,7 @@ import SwiftUI
 struct RecordingsShelfView<Header: View>: View {
     private let state: RecordingsState
     private let day: Date
+    private let note: String?
     private let sections: [RecordingShelf.Section]
     private let showsCamera: Bool
     private let handlers: RecordingHandlers
@@ -14,13 +15,15 @@ struct RecordingsShelfView<Header: View>: View {
     /// Here, so that an arrow key doesn't sort the whole day again.
     @State private var selection: String?
 
+    /// - Parameter note: What else to say about a day without clips.
     init(
-        state: RecordingsState, day: Date, sections: [RecordingShelf.Section], showsCamera: Bool,
+        state: RecordingsState, day: Date, note: String? = nil, sections: [RecordingShelf.Section], showsCamera: Bool,
         handlers: RecordingHandlers, showAll: @escaping () -> Void, refresh: @escaping @MainActor () async -> Void,
         @ViewBuilder header: () -> Header
     ) {
         self.state = state
         self.day = day
+        self.note = note
         self.sections = sections
         self.showsCamera = showsCamera
         self.handlers = handlers
@@ -56,7 +59,10 @@ struct RecordingsShelfView<Header: View>: View {
         case .noClips:
             ContentUnavailableView(
                 "No Clips", systemImage: "moon.zzz",
-                description: Text("Nothing was recorded on \(day.formatted(.dateTime.month(.wide).day())).")
+                description: Text(
+                    ["Nothing was recorded on \(day.formatted(.dateTime.month(.wide).day())).", note]
+                        .compactMap(\.self).joined(separator: " ")
+                )
             )
         case .noMatch:
             NoClipsMatch(showAll: showAll)
@@ -68,6 +74,8 @@ struct RecordingsShelfView<Header: View>: View {
             } actions: {
                 Button("Try Again") { Task { await refresh() } }
             }
+        case .cannotSearch(let reason):
+            ContentUnavailableView("Can't Show Recordings", systemImage: "video.slash", description: Text(reason))
         }
     }
 }

@@ -103,6 +103,9 @@ public final class RecordingsLoader {
     /// publishing — a stale reload (rapid date flip) is dropped on the
     /// floor rather than overwriting the latest day's data.
     private var currentGeneration: Int = 0
+    /// The Low clips and the alarms of the day. They wait in the hub's line for searches,
+    /// where those of a day that nobody looks at anymore would hold up the next one.
+    @ObservationIgnored private var lookups: [Task<Void, Never>] = []
     /// Only the last of two that overlap may set `details`.
     private var detailsRevision = 0
 
@@ -111,10 +114,7 @@ public final class RecordingsLoader {
     /// Per-file detection cache keyed by `SearchFile.id`. Invalidated
     /// whenever the inputs that feed `effectiveDetections(for:)` change
     /// (file list, alarm-video list, event log, or live aiEventLog).
-    /// `fingerprint` makes the invalidation explicit instead of relying
-    /// on identity comparisons that would miss in-place list mutation.
     private var detectionCache: [String: [DetectionType]] = [:]
-    private var detectionCacheFingerprint: Int = 0
 
     // MARK: - Init
 
@@ -142,7 +142,7 @@ public final class RecordingsLoader {
     /// reload's published writes via the generation counter, then runs
     /// the canonical main → sub + parallel-enrichment sequence.
     public func reload() async {
-        currentGeneration &+= 1
+        cancel()
         let generation = currentGeneration
 
         phase = .loading
@@ -213,7 +213,7 @@ public final class RecordingsLoader {
                 if !self.eventsUnsupported {
                     self.eventLog = []
                 }
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
                 self.phase = .ready
             }
             // 0.6.0 — Cross-day ingest. Fire-and-forget; the index is
@@ -221,7 +221,7 @@ public final class RecordingsLoader {
             // `cameraID` wasn't supplied (call sites that haven't
             // opted in yet).
             ingestIntoIndex(sortedFiles, day: start)
-        case .failure(let message), .busy(let message):
+        case .failure(let message), .busy(let message), .unreachable(let message):
             publishError(message, generation: generation)
             return
         }
@@ -229,21 +229,25 @@ public final class RecordingsLoader {
         // Background enrichment — three parallel tasks. Each guards
         // its publication against the generation counter so a stale
         // reload never decorates the newer day's rows.
-        Task { @MainActor [weak self] in
+        let lowClips: Task<Void, Never> = Task { @MainActor [weak self] in
             await self?.loadSubStream(start: start, end: end, generation: generation)
         }
         Task { @MainActor [weak self] in
             await self?.loadEvents(start: start, end: end, generation: generation)
         }
-        Task { @MainActor [weak self] in
+        let alarms: Task<Void, Never> = Task { @MainActor [weak self] in
             await self?.loadAlarmVideos(start: start, end: end, generation: generation)
         }
+        lookups = [lowClips, alarms]
     }
 
     /// Cancel any in-flight reload by bumping the generation. Already-
     /// scheduled `Task`s will detect the mismatch and drop their writes.
+    /// The day's searches also leave the hub's line.
     public func cancel() {
         currentGeneration &+= 1
+        for lookup in lookups { lookup.cancel() }
+        lookups = []
     }
 
     /// Longer than most searches take.
@@ -290,13 +294,8 @@ public final class RecordingsLoader {
         return computed
     }
 
-    /// Returns every Baichuan alarm-video entry whose time range
-    /// overlaps `file`. Falls back to filename match when timestamps
-    /// are missing.
-    public func alarmVideosOverlapping(_ file: SearchFile) -> [BaichuanAlarmVideoFile] {
-        Self.alarmVideos(alarmVideoEntries, overlapping: file)
-    }
-
+    /// Every Baichuan alarm-video entry whose time range overlaps `file`.
+    /// Falls back to filename match when timestamps are missing.
     private nonisolated static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
         guard let fileStart = file.startDate, let fileEnd = file.endDate else {
             return entries.filter { $0.fileName == file.name }
@@ -357,13 +356,15 @@ public final class RecordingsLoader {
     }
 
     private func loadSubStream(start: Date, end: Date, generation: Int) async {
-        let outcome = await source.search(
-            channel: channel,
-            streamType: "sub",
-            start: start,
-            end: end,
-            captureRaw: false
-        )
+        let outcome = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
+            await source.search(
+                channel: channel,
+                streamType: "sub",
+                start: start,
+                end: end,
+                captureRaw: false
+            )
+        }
         guard generation == currentGeneration else { return }
         subFilesLoading = false
         switch outcome {
@@ -376,8 +377,8 @@ public final class RecordingsLoader {
                 }
             }
             log.info("Sub-stream Search returned \(subResults.count) files")
-        case .failure(let message), .busy(let message):
-            log.info("Sub-stream Search unavailable on channel \(self.channel): \(message, privacy: .public). Falling back to main-only.")
+        case .failure, .busy, .unreachable:
+            log.info("Sub-stream Search unavailable on channel \(self.channel). Falling back to main-only.")
             publish(generation: generation) {
                 self.subFiles = []
             }
@@ -413,7 +414,7 @@ public final class RecordingsLoader {
                 if events.isEmpty {
                     self.eventsUnsupported = true
                 }
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
             }
         case .unsupported:
             publish(generation: generation) {
@@ -440,12 +441,14 @@ public final class RecordingsLoader {
             guard generation == currentGeneration else { return }
             publish(generation: generation) {
                 self.alarmVideoEntries = entries
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
             }
             // 0.6.0 — Enrich the cross-day index with the AI tags we
             // just got back.
             mergeAlarmVideosIntoIndex(entries, day: start)
         } catch {
+            // Canceled, or another day is shown by now.
+            guard generation == currentGeneration else { return }
             log.info("findAlarmVideos for channel \(self.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         publish(generation: generation) { self.alarmVideoLoading = false }
@@ -493,10 +496,8 @@ public final class RecordingsLoader {
     }
 
     /// Invalidate the per-file detection cache. Called whenever any of
-    /// the inputs that feed `effectiveDetections(for:)` change. Cheap —
-    /// O(1) — because we just bump the generation and drop the dict.
-    private func bumpDetectionFingerprint() {
-        detectionCacheFingerprint &+= 1
+    /// the inputs that feed `effectiveDetections(for:)` change.
+    private func forgetDetections() {
         detectionCache.removeAll(keepingCapacity: true)
     }
 
@@ -578,6 +579,9 @@ public enum RecordingsSearchOutcome: Sendable {
     /// The hub still does another search, and refused this one. The text is
     /// for the user, as in `failure`.
     case busy(String)
+    /// The device didn't answer at all, so its other cameras won't either. The
+    /// text is for the user, as in `failure`.
+    case unreachable(String)
 }
 
 /// Result of a CGI `GetEvents` probe. Three-state because the

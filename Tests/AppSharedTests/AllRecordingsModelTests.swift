@@ -8,6 +8,7 @@ import Testing
 @Suite("A day of all cameras", .timeLimit(.minutes(1)))
 struct AllRecordingsModelTests {
     private typealias Scope = AllRecordingsModel.Scope
+    private typealias Answer = AllRecordingsLoader.Answer
 
     private let door = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Front Door")
     private let yard = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Backyard")
@@ -32,7 +33,7 @@ struct AllRecordingsModelTests {
     }
 
     private func scope(
-        _ cameras: [CameraChannelKey], clips: @escaping @MainActor (Date) -> AsyncStream<[ScopedRecording]>
+        _ cameras: [CameraChannelKey], clips: @escaping @MainActor (Date) -> AsyncStream<Answer>
     ) -> Scope {
         Scope(
             hubs: Set(cameras.map(\.deviceID)), cameras: cameras,
@@ -40,10 +41,14 @@ struct AllRecordingsModelTests {
         )
     }
 
-    private func answer(_ batches: [ScopedRecording]...) -> @MainActor (Date) -> AsyncStream<[ScopedRecording]> {
+    private func said(_ camera: CameraChannelKey, _ clips: ScopedRecording...) -> Answer { Answer(camera: camera, clips: clips) }
+
+    private func noAnswer(_ camera: CameraChannelKey) -> Answer { Answer(camera: camera, clips: nil) }
+
+    private func answer(_ answers: Answer...) -> @MainActor (Date) -> AsyncStream<Answer> {
         { _ in
             AsyncStream { continuation in
-                for batch in batches { continuation.yield(batch) }
+                for answer in answers { continuation.yield(answer) }
                 continuation.finish()
             }
         }
@@ -72,7 +77,7 @@ struct AllRecordingsModelTests {
     func connecting() async {
         let model = model()
         #expect(model.isLoading(with: [.connected]))
-        await model.reload(scope([door], clips: answer([])), day: day)
+        await model.reload(scope([door], clips: answer(said(door))), day: day)
         #expect(model.isLoading(with: [.connected, .connecting]))
         #expect(!model.isLoading(with: [.connected, .disconnected, .error("no answer")]))
     }
@@ -83,10 +88,10 @@ struct AllRecordingsModelTests {
         var running: AllRecordingsModel?
         let model = model { shownMeanwhile.append(running.map(names) ?? []) }
         running = model
-        await model.reload(scope([door], clips: answer([clip("a", door)])), day: day)
+        await model.reload(scope([door], clips: answer(said(door, clip("a", door)))), day: day)
         // The first load has nothing to wait for.
         #expect(shownMeanwhile.isEmpty)
-        await model.reload(scope([door, yard], clips: answer([clip("b", yard, hour: 9)], [clip("a", door)])), day: day)
+        await model.reload(scope([door, yard], clips: answer(said(yard, clip("b", yard, hour: 9)), said(door, clip("a", door)))), day: day)
         #expect(shownMeanwhile == [["a"]])
         #expect(names(model) == ["b", "a"])
     }
@@ -94,25 +99,177 @@ struct AllRecordingsModelTests {
     @Test("a camera's clips stay until it has answered again")
     func slowCamera() async throws {
         let model = model()
-        await model.reload(scope([door, yard], clips: answer([clip("a", door), clip("b", yard, hour: 9)])), day: day)
-        let (clips, slow) = AsyncStream.makeStream(of: [ScopedRecording].self)
+        await model.reload(
+            scope([door, yard], clips: answer(said(door, clip("a", door)), said(yard, clip("b", yard, hour: 9)))), day: day
+        )
+        let (clips, slow) = AsyncStream.makeStream(of: Answer.self)
         let loading = Task { await model.reload(scope([door, yard]) { _ in clips }, day: day, force: true) }
-        slow.yield([clip("a2", door)])
+        slow.yield(said(door, clip("a2", door)))
         while names(model) != ["b", "a2"] { try await Task.sleep(for: .milliseconds(1)) }
+        // This time it had nothing.
+        slow.yield(said(yard))
         slow.finish()
         await loading.value
-        // The other one had nothing this time.
         #expect(names(model) == ["a2"])
+        #expect(model.unanswered.isEmpty)
+    }
+
+    // MARK: - No answer
+
+    @Test("a camera that doesn't answer keeps its clips of that day, is known as missing, and its day isn't saved")
+    func noAnswer() async throws {
+        let model = model(), both = scope([door, yard], clips: answer(said(door, clip("a2", door)), noAnswer(yard)))
+        await model.reload(both, day: day)
+        #expect(names(model) == ["a2"])
+        #expect(model.unanswered == [yard])
+        #expect(model.isMissing(yard.deviceID))
+        #expect(!model.hasAnswered(yard))
+        #expect(!model.isMissing(door.deviceID))
+        #expect(await cache.get(sessionIDs: both.hubs, cameras: both.identities, day: day) == nil)
+
+        // It answers, and then no longer.
+        await model.reload(
+            scope([door, yard], clips: answer(said(door), said(yard, clip("b", yard)))), day: day, force: true
+        )
+        #expect(model.unanswered.isEmpty)
+        await model.reload(both, day: day, force: true)
+        #expect(Set(names(model)) == ["a2", "b"])
+        #expect(model.unanswered == [yard])
+
+        // Those of another day would be wrong.
+        await model.reload(scope([door, yard], clips: answer(noAnswer(door), noAnswer(yard))), day: dayBefore)
+        #expect(names(model).isEmpty)
+        #expect(model.unanswered == [door, yard])
+    }
+
+    @Test("a camera that didn't answer is missing at once, while another one still takes its time")
+    func missingMeanwhile() async throws {
+        let (answers, more) = AsyncStream.makeStream(of: Answer.self)
+        let model = model(), both = scope([door, yard]) { _ in answers }
+        let load = Task { await model.reload(both, day: day) }
+        more.yield(noAnswer(door))
+        await waitUntil { model.isMissing(door.deviceID) }
+        #expect(model.isLoading)
+        #expect(model.unanswered == [door])
+        more.yield(said(yard))
+        more.finish()
+        await load.value
+        #expect(model.unanswered == [door])
+    }
+
+    @Test("a device that is gone keeps its clips of that day, and doesn't keep the others' from being saved")
+    func silentDevice() async throws {
+        let model = model()
+        await model.reload(
+            scope([door, yard], clips: answer(said(door, clip("a", door)), said(yard, clip("b", yard, hour: 9)))), day: day
+        )
+        let alone = Scope(
+            hubs: [door.deviceID, yard.deviceID], cameras: [door], sources: [.init(source: hub, camera: door, channelUID: nil)],
+            clips: answer(said(door, clip("a2", door)))
+        )
+        #expect(alone.silent == [yard.deviceID])
+        await model.reload(alone, day: day)
+        #expect(names(model) == ["b", "a2"])
+        let saved = await cache.get(sessionIDs: alone.hubs, cameras: alone.identities, day: day)
+        #expect(saved?.rows.map(\.file.name) == ["a2"])
+
+        // Also when the day comes from there.
+        await model.reload(alone, day: day)
+        #expect(names(model) == ["b", "a2"])
+    }
+
+    @Test("the summary of today doesn't count clips while some are missing")
+    func digest() async {
+        let model = model(), today = Calendar.current.startOfDay(for: Date())
+        let scope = scope([door, yard], clips: answer(said(door), said(yard)))
+        await model.reload(scope, day: today)
+        #expect(model.digest != nil)
+        await model.reload(self.scope([door, yard], clips: answer(said(door), noAnswer(yard))), day: today, force: true)
+        #expect(model.digest == nil)
+    }
+
+    @Test("says which cameras are missing, and only those that the filter lets through")
+    func missing() {
+        let garage = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Garage")
+        func missing(
+            _ unanswered: Set<CameraChannelKey>, garage status: ConnectionStatus = .connected, _ filter: RecordingFilter = .init()
+        ) -> String? {
+            MissingClips(
+                devices: [
+                    .init(name: "Front Door", id: door.deviceID, status: .connected, cameras: [door]),
+                    .init(name: "Backyard", id: yard.deviceID, status: .error("no answer"), cameras: [yard]),
+                    // It hasn't connected yet.
+                    .init(name: "Garage", id: garage.deviceID, status: status, cameras: []),
+                ],
+                unanswered: unanswered, filter: filter
+            ).text
+        }
+        #expect(missing([]) == nil)
+        #expect(missing([door]) == "Couldn't load clips from Front Door.")
+        #expect(missing([], garage: .error("signed out")) == "Couldn't load clips from Garage.")
+        #expect(missing([], garage: .connecting) == nil)
+        #expect(missing([door, yard], garage: .disconnected) == "Couldn't load clips from 3 cameras.")
+        #expect(missing([door, yard], garage: .disconnected, .init(cameras: [yard])) == "Couldn't load clips from Backyard.")
+        #expect(missing([yard], garage: .disconnected, .init(cameras: [door])) == nil)
+        #expect(missing([yard], garage: .disconnected, .init(cameras: [garage])) == "Couldn't load clips from Garage.")
+    }
+
+    // MARK: - Refreshing
+
+    @Test("says which cameras can't be searched, and why nothing shows when there are no others")
+    func unsearchable() {
+        let garage = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Garage")
+        func device(_ camera: CameraChannelKey, isKnown: Bool = true) -> MissingClips.Device {
+            .init(name: camera.label, id: camera.deviceID, status: .connected, cameras: isKnown ? [camera] : [])
+        }
+        func cameras(
+            _ devices: [MissingClips.Device], others: [MissingClips.Device] = [], _ filter: RecordingFilter = .init()
+        ) -> UnsearchableCameras { UnsearchableCameras(devices: devices, others: others, filter: filter) }
+
+        let one = "Reolens can't look up recordings on Front Door, because its web access is off or missing."
+        #expect(cameras([device(door)]).reason == one)
+        // It hasn't connected yet.
+        #expect(cameras([device(door, isKnown: false)]).reason == one)
+        #expect(cameras([device(door), device(yard)]).reason
+            == "Reolens can't look up recordings on these cameras, because their web access is off or missing.")
+
+        let mixed = cameras([device(door)], others: [device(garage)])
+        #expect(mixed.reason == nil)
+        #expect(mixed.note == "Front Door can't be searched.")
+        #expect(cameras([device(door), device(yard)], others: [device(garage)]).note == "2 cameras can't be searched.")
+        // The filter chose only that one, or only the other.
+        #expect(cameras([device(door)], others: [device(garage)], .init(cameras: [door])).reason == one)
+        let hidden = cameras([device(door)], others: [device(garage)], .init(cameras: [garage]))
+        #expect(hidden.reason == nil)
+        #expect(hidden.note == nil)
+        #expect(cameras([], others: [device(garage)]).reason == nil)
+        #expect(cameras([]).reason == nil)
+    }
+
+    @Test("a refresh doesn't load once the screen has gone, and does when it is back")
+    func refreshAfterLeaving() async {
+        var asked = 0
+        let clips = answer(said(door))
+        let scope = scope([door]) { day in
+            asked += 1
+            return clips(day)
+        }
+        let model = model(), day = day
+        await model.refresh({ scope }, day: { day }, after: { model.disappeared() })
+        #expect(asked == 0)
+        model.appeared()
+        await model.refresh({ scope }, day: { day }, after: {})
+        #expect(asked == 1)
     }
 
     // MARK: - Cache
 
     @Test("a canceled load doesn't save a part of the clips")
     func canceled() async throws {
-        let model = model(), (clips, slow) = AsyncStream.makeStream(of: [ScopedRecording].self)
+        let model = model(), (clips, slow) = AsyncStream.makeStream(of: Answer.self)
         let scope = scope([door, yard]) { _ in clips }
         let loading = Task { await model.reload(scope, day: day) }
-        slow.yield([clip("a", door)])
+        slow.yield(said(door, clip("a", door)))
         while model.rows.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
         loading.cancel()
         await loading.value
@@ -157,16 +314,26 @@ struct AllRecordingsModelTests {
             alarmType: "people"
         )]
         let model = model()
-        await model.reload(scope([door], clips: answer([clip("a", door)])), day: day)
+        await model.reload(scope([door], clips: answer(said(door, clip("a", door)))), day: day)
         try await waitForDetails(model)
         #expect(model.details[door]?["a"]?.detections == [.person])
         #expect(await index.query(.init(tagFilter: [.person])).map(\.fileName) == ["a"])
     }
 
+    @Test("what a camera has deleted can't be found anymore, and what one that didn't answer had still can")
+    func outOfTheIndex() async {
+        func found() async -> Set<String> { Set(await index.query(.init()).map(\.fileName)) }
+        let model = model()
+        await model.reload(scope([door, yard], clips: answer(said(door, clip("a", door)), said(yard, clip("b", yard)))), day: day)
+        #expect(await found() == ["a", "b"])
+        await model.reload(scope([door, yard], clips: answer(said(door), noAnswer(yard))), day: day, force: true)
+        #expect(await found() == ["b"])
+    }
+
     @Test("refreshing asks for everything again")
     func refresh() async throws {
         var asked = 0
-        let clips = answer([clip("a", door)])
+        let clips = answer(said(door, clip("a", door)))
         let scope = scope([door]) { day in
             asked += 1
             return clips(day)
@@ -185,10 +352,10 @@ struct AllRecordingsModelTests {
         let gate = AsyncSignal()
         hub.subSearchGate = gate
         let model = model()
-        await model.reload(scope([door], clips: answer([clip("old", door, on: dayBefore)])), day: dayBefore)
+        await model.reload(scope([door], clips: answer(said(door, clip("old", door, on: dayBefore)))), day: dayBefore)
         while hub.subSearchesStarted == 0 { try await Task.sleep(for: .milliseconds(1)) }
 
-        await model.reload(scope([yard], clips: answer([])), day: day)
+        await model.reload(scope([yard], clips: answer(said(yard))), day: day)
         gate.release()
         await hub.waitForSubSearch()
         for _ in 0..<20 { await Task.yield() }
@@ -202,9 +369,9 @@ struct AllRecordingsModelTests {
         let gate = AsyncSignal()
         hub.subSearchGate = gate
         let model = model()
-        await model.reload(scope([door], clips: answer([clip("a", door)])), day: day)
+        await model.reload(scope([door], clips: answer(said(door, clip("a", door)))), day: day)
         while hub.subSearchesStarted == 0 { try await Task.sleep(for: .milliseconds(1)) }
-        model.stop()
+        model.disappeared()
         gate.release()
         await hub.waitForSubSearch()
         for _ in 0..<20 { await Task.yield() }
@@ -242,26 +409,75 @@ struct RecordingSearchTests {
         return file
     }
 
-    @Test("only a search that found something is remembered")
-    func remembered() async {
+    private func search(waitForTyping: @escaping @MainActor () async -> Void = {}) -> RecordingSearch {
+        RecordingSearch(index: index, history: history, waitForTyping: waitForTyping)
+    }
+
+    @Test("a search shows what it found, and an empty one nothing")
+    func finds() async {
         _ = await ingest("a", .person)
-        let search = RecordingSearch(index: index, history: history)
+        let search = search()
         #expect(search.isSearching("vehicles"))
         await search.run("vehicles", cameras: [])
         #expect(!search.isSearching(" vehicles "))
         #expect(search.hits.isEmpty)
-        #expect(history.entries.isEmpty)
         await search.run(" people ", cameras: [])
         #expect(search.hits.count == 1)
-        #expect(history.entries == ["people"])
         await search.run("", cameras: [])
         #expect(search.hits.isEmpty)
+    }
+
+    @Test("while the person types, nothing is searched, and an emptied field doesn't wait")
+    func typing() async {
+        _ = await ingest("a", .person)
+        let pause = AsyncSignal()
+        var pauses = 0
+        let search = search {
+            pauses += 1
+            // Only the first letters are followed by more.
+            if pauses == 1 { await pause.wait() }
+        }
+        let first = Task { await search.run("peop", cameras: []) }
+        await waitUntil { pauses == 1 }
+        first.cancel()
+        pause.release()
+        await first.value
+        #expect(search.isSearching("peop"))
+
+        await search.run("people", cameras: [])
+        #expect(search.hits.count == 1)
+        await search.run("", cameras: [])
+        #expect(pauses == 2)
+        #expect(search.hits.isEmpty)
+    }
+
+    @Test("only a search that was submitted or chosen, and that found something, is remembered")
+    func remembered() async {
+        _ = await ingest("a", .person)
+        let search = search()
+        await search.run("people", cameras: [])
+        #expect(history.entries.isEmpty)
+        search.remember(" people ")
+        #expect(history.entries == ["people"])
+
+        // Before its answer is there.
+        search.remember("people today")
+        await search.run("vehicles", cameras: [])
+        #expect(history.entries == ["people"])
+        search.remember("person")
+        #expect(history.entries == ["people"])
+        await search.run("person", cameras: [])
+        #expect(history.entries == ["person", "people"])
+
+        search.remember("vehicles")
+        await search.run("vehicles", cameras: [])
+        #expect(history.entries == ["person", "people"])
     }
 
     @Test("a hit is a clip with its kinds and the camera's name of today")
     func items() async throws {
         let file = await ingest("a", .person)
-        let search = RecordingSearch(index: index, history: history)
+        let search = search()
         await search.run("people", cameras: [])
         let bookmark = try #require(RecordingBookmark(file: file, cameraID: door.deviceID, channel: 0, detections: []))
 

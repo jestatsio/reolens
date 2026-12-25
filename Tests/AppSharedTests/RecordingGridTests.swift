@@ -169,11 +169,12 @@ struct RecordingGridTests {
 
     private func state(
         _ shown: Int, hasClips: Bool = false, _ filter: RecordingFilter = RecordingFilter(), isLoading: Bool = false,
-        isLoadingDetails: Bool = false, hasLoadedBookmarks: Bool = true, error: String? = nil
+        isLoadingDetails: Bool = false, hasLoadedBookmarks: Bool = true, missing: String? = nil, error: String? = nil,
+        cannotSearch: String? = nil
     ) -> RecordingsState {
         RecordingsState(
             shown: shown, hasClips: hasClips, filter: filter, isLoading: isLoading, isLoadingDetails: isLoadingDetails,
-            hasLoadedBookmarks: hasLoadedBookmarks, error: error
+            hasLoadedBookmarks: hasLoadedBookmarks, missing: missing, error: error, cannotSearch: cannotSearch
         )
     }
 
@@ -203,9 +204,31 @@ struct RecordingGridTests {
         #expect(state(0, filter, hasLoadedBookmarks: false) == .loading)
     }
 
+    @Test("a camera that didn't answer isn't an empty day, but the clips of the others still show")
+    func missingCamera() {
+        let text = "Couldn't load clips from Front Door."
+        #expect(state(0, missing: text) == .failed(text))
+        #expect(state(0, isLoading: true, missing: text) == .loading)
+        #expect(state(3, hasClips: true, missing: text) == .clips)
+        // The filter can be on that camera only.
+        #expect(state(0, hasClips: true, RecordingFilter(cameras: [Self.door]), missing: text) == .failed(text))
+        #expect(state(0, hasClips: true, RecordingFilter(kinds: [.person]), isLoadingDetails: true, missing: text) == .loading)
+        #expect(state(0, RecordingFilter(bookmarksOnly: true), missing: text) == .noMatch)
+    }
+
     @Test("an error takes the place of the clips")
     func failed() {
         #expect(state(3, hasClips: true, error: "no answer") == .failed("no answer"))
+    }
+
+    @Test("cameras that can't be searched aren't loading and haven't failed, and their bookmarks still show")
+    func cannotSearch() {
+        let text = "Reolens can't look up recordings on Front Door, because its web access is off or missing."
+        #expect(state(0, cannotSearch: text) == .cannotSearch(text))
+        #expect(state(0, isLoading: true, missing: "missing", error: "no answer", cannotSearch: text) == .cannotSearch(text))
+        #expect(state(2, RecordingFilter(bookmarksOnly: true), cannotSearch: text) == .clips)
+        #expect(state(0, RecordingFilter(bookmarksOnly: true), cannotSearch: text) == .noMatch)
+        #expect(RecordingsState.cannotSearch(text).subtitle(shown: 0, isLoading: true).isEmpty)
     }
 
     // MARK: - Alerts

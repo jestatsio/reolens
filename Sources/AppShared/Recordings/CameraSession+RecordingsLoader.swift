@@ -34,18 +34,47 @@ extension CameraSession: RecordingsDataSource {
         end: Date,
         captureRaw: Bool
     ) async -> RecordingsSearchOutcome {
-        // `runSearch` returns a `Result`-like enum (never throws), so
-        // we route through the non-throwing pause overload via the
-        // session's helper.
-        await withBackgroundPollingPausedNoThrow {
-            await self.runSearch(
-                channel: channel,
-                streamType: streamType,
-                start: start,
-                end: end,
-                captureRaw: captureRaw
+        await search(channel: channel, streamType: streamType, start: start, end: end, captureRaw: captureRaw, first: false)
+    }
+
+    /// - Parameter first: Ahead of the searches that wait, for a clip that the person has opened.
+    private func search(
+        channel: Int, streamType: String, start: Date, end: Date, captureRaw: Bool, first: Bool
+    ) async -> RecordingsSearchOutcome {
+        do {
+            // Polling goes on while it waits in line.
+            return try await searchLine.run(first: first) {
+                await self.withBackgroundPollingPausedNoThrow {
+                    await self.runSearch(
+                        channel: channel,
+                        streamType: streamType,
+                        start: start,
+                        end: end,
+                        captureRaw: captureRaw
+                    )
+                }
+            }
+        } catch {
+            // Canceled while it waited, so nobody reads this.
+            return .failure(ConnectFailureMessage.text(for: error))
+        }
+    }
+
+    /// The Low clip of one High clip, or nil if there is none or the camera doesn't say. For
+    /// a clip that the person has opened, so it goes ahead of the searches for a whole day.
+    func lowClip(
+        for file: SearchFile, channel: Int, waitWhileBusy: @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
+    ) async -> SearchFile? {
+        guard let start = file.startDate, let end = file.endDate else { return nil }
+        let answer = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
+            // A camera cuts its Low clips a few seconds off.
+            await self.search(
+                channel: channel, streamType: "sub", start: start.addingTimeInterval(-10), end: end.addingTimeInterval(10),
+                captureRaw: false, first: true
             )
         }
+        guard case .success(let found, _, _) = answer else { return nil }
+        return RecordingsLoader.subFileMatch(for: file, in: found)
     }
 
     private func runSearch(
@@ -73,6 +102,7 @@ extension CameraSession: RecordingsDataSource {
                 return .failure("Camera returned no Search envelope. Try again — if it persists, reconnect the camera.")
             }
             if let cgiError = envelope.error {
+                log.info("Search refused channel=\(channel) stream=\(streamType, privacy: .public) rspCode=\(cgiError.rspCode)")
                 if cgiError.rspCode == CGIErrorCode.receiveFailed.rawValue { return .busy("Camera is busy — retry in a moment.") }
                 let detail: String = {
                     if cgiError.asksForLogin { return "Session expired. Reolens will retry on the next refresh." }
@@ -91,9 +121,12 @@ extension CameraSession: RecordingsDataSource {
             log.info("Search completed channel=\(channel) stream=\(streamType, privacy: .public) files=\(result.count) statuses=\(statuses.count) elapsed=\(Date().timeIntervalSince(startedAt), privacy: .public)s")
             return .success(result, rawPretty: pretty, statuses: statuses)
         } catch let decodingError as DecodingError {
+            log.info("Search unreadable channel=\(channel) stream=\(streamType, privacy: .public)")
             return .failure("Couldn't read the camera's response (\(Self.shortDescription(of: decodingError))). The camera firmware may have changed — please report this.")
         } catch {
-            return .failure(ConnectFailureMessage.text(for: error))
+            log.info("Search failed channel=\(channel) stream=\(streamType, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            let text = ConnectFailureMessage.text(for: error)
+            return ConnectFailureMessage.isUnreachable(error) && !Task.isCancelled ? .unreachable(text) : .failure(text)
         }
     }
 
@@ -117,13 +150,16 @@ extension CameraSession: RecordingsDataSource {
             uid = await client.fetchUID(channelID: UInt8(channel))
         }
 
-        return try await client.findAlarmVideos(
-            channel: UInt8(channel),
-            start: start,
-            end: end,
-            streamType: "main",
-            uid: uid
-        )
+        // The hub looks through the same recordings for this.
+        return try await searchLine.run {
+            try await client.findAlarmVideos(
+                channel: UInt8(channel),
+                start: start,
+                end: end,
+                streamType: "main",
+                uid: uid
+            )
+        }
     }
 
     public func days(withClipsIn month: Date, channel: Int) async -> Set<Int> {
@@ -132,11 +168,22 @@ extension CameraSession: RecordingsDataSource {
         let command = Commands.search(
             channel: channel, onlyStatus: true, start: whole.start, end: min(whole.end.addingTimeInterval(-1), now)
         )
-        do {
-            let envelope = try await withBackgroundPollingPaused {
-                try await self.client.send(command, as: SearchEnvelope.self)
+        func ask() async throws -> Set<Int> {
+            let envelope = try await searchLine.run {
+                try await self.withBackgroundPollingPaused {
+                    try await self.client.send(command, as: SearchEnvelope.self)
+                }
             }
             return (envelope.SearchResult.Status ?? []).days(in: month)
+        }
+        do {
+            do {
+                return try await ask()
+            } catch ReolinkClientError.commandFailed(_, let refusal) where refusal.rspCode == CGIErrorCode.receiveFailed.rawValue {
+                // Busy, as in `RecordingsSearchOutcome.askingTwice`.
+                try await sleep(.seconds(2))
+                return try await ask()
+            }
         } catch {
             log.info("No days with clips for channel \(channel): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             return []

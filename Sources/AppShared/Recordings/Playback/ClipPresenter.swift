@@ -107,8 +107,14 @@ final class ClipWindows {
 
     /// The same scene for the same clip, so that its window comes to the front.
     func open(_ recording: PlayableRecording) -> ReolensScene {
+        var recording = recording
         let clip = Clip(recording), known = ids[clip], id = known ?? UUID().uuidString
         ids[clip] = id
+        if let open = recordings[id] {
+            // The window is still at its own search.
+            recording.lateLow?.cancel()
+            recording.lateLow = open.lateLow
+        }
         if known != nil, recording.isQualityChosen {
             choices[id] = Choice(number: (choices[id]?.number ?? 0) + 1, recording: recording)
         }
