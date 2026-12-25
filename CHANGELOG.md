@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   camera does.
 - **Refresh Pictures shows the new pictures** right away.
 - **A soft backdrop behind live video** that runs under the sidebar and toolbar.
+- **The Mac window's bar names what is open,** such as the camera, also while the
+  sidebar is hidden.
 - **Settings are in seven groups,** the same on every device: Cameras, Alerts,
   Always-on Mac, Viewing, iCloud & Passwords, Advanced and About.
 - **Always-on Mac is one switch.** It replaces "Reolens Hub", "Launch at
