@@ -25,8 +25,7 @@ public final class CameraNotificationHealth {
         refresh()
     }
 
-    /// Re-read the widget log and rebuild the in-memory map. Cheap —
-    /// the log caps at 50 entries today.
+    /// Re-read the widget log and rebuild the in-memory map.
     public func refresh() {
         let events = SharedContainer.readRecentMotionEvents()
         var map: [UUID: Date] = [:]

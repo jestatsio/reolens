@@ -117,6 +117,22 @@ final class ThrowawayContainer: Sendable {
         #expect(SharedContainer.readLatestSnapshots(in: folder).last?.lastMotionAt == moment)
     }
 
+    @Test("a busy day is kept whole for the daily summary, and older alerts only as the newest 50") func keptAlerts() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func alerts(_ count: Int, hoursAgo hours: Double) -> [SharedContainer.RecentMotionEvent] {
+            (0..<count).map { number in
+                .init(
+                    id: UUID(), cameraID: hub, channel: 0, cameraName: "Porch",
+                    timestamp: now.addingTimeInterval(-hours * 60 * 60 - Double(number)), aiTags: [], triggerFrameRelativePath: nil)
+            }
+        }
+        let twoDays = alerts(60, hoursAgo: 5) + alerts(60, hoursAgo: 40)
+        #expect(SharedContainer.kept(twoDays + alerts(60, hoursAgo: 72), now: now) == twoDays)
+        let old = alerts(60, hoursAgo: 72)
+        #expect(SharedContainer.kept(old, now: now) == Array(old.prefix(50)))
+        #expect(SharedContainer.kept(alerts(3_000, hoursAgo: 5), now: now).count == 2_000)
+    }
+
     @Test("a camera removed here goes at once with its pictures and alerts, and nothing else does") func removed() throws {
         try save("Porch", 0, of: hub)
         try save("Yard", 0, of: other)

@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The Camera Snapshot widget and the Open Camera control show the camera you
   chose,** also when it is on a hub or sends 4K pictures. The control opens
   Reolens when its camera is gone.
+- **The daily summary counts every alert of the day before.** On a busy day it
+  only saw the newest 50.
 - **Widgets no longer keep pictures and alerts of cameras you removed.**
 - **Long recordings start after about a second.** Reolens used to load the
   whole clip first and could give up on a slow connection.

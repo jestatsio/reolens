@@ -743,7 +743,7 @@ public final class EventNotifier {
             // No widget shows this picture, and a Mac never purges the folder.
             triggerFrameRelativePath: nil
         )
-        try? SharedContainer.appendMotionEvent(record, cap: 50)
+        try? SharedContainer.appendMotionEvent(record)
 
         // Bump lastMotionAt on the per-camera snapshot record so the
         // CameraSnapshotWidget's "fired Xm ago" subtitle is fresh.

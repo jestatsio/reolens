@@ -283,11 +283,10 @@ public enum SharedContainer {
 
     // MARK: - Recent motion events
 
-    /// Append an event and rotate the file to keep at most `cap` entries
-    /// (newest-first). Inside `EventNotifier` we call this on every motion
-    /// fire so widgets stay fresh without re-querying.
+    /// Adds an event at the front. `EventNotifier` calls this for every alert, so that
+    /// widgets are up to date.
     public static func appendMotionEvent(
-        _ event: RecentMotionEvent, cap: Int = 50, in container: URL? = containerURL
+        _ event: RecentMotionEvent, in container: URL? = containerURL, now: Date = .now
     ) throws {
         guard let container else { return }
         try files.withLock { _ in
@@ -295,8 +294,16 @@ public enum SharedContainer {
             let list = container.appending(path: eventsName)
             let events = try [event] + saved(RecentMotionEvent.self, at: list)
             try ensureContainerLayout(in: container)
-            try write(Array(events.prefix(cap)), to: list)
+            try write(kept(events, now: now), to: list)
         }
+    }
+
+    /// The daily summary counts these, so all of yesterday has to be there until today ends,
+    /// also when the clocks change. The newest 50 stay longer, for cameras that rarely see
+    /// anything. The limit keeps the file small if a camera never stops.
+    static func kept(_ events: [RecentMotionEvent], now: Date) -> [RecentMotionEvent] {
+        let oldest = now.addingTimeInterval(-49 * 60 * 60)
+        return events.prefix(2_000).enumerated().filter { $0.offset < 50 || $0.element.timestamp > oldest }.map(\.element)
     }
 
     public static func readRecentMotionEvents(in container: URL? = containerURL) -> [RecentMotionEvent] {
