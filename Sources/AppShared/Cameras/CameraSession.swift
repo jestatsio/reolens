@@ -56,6 +56,8 @@ public final class CameraSession {
     /// nil outside tests: the CGI client makes its own.
     private let urlSession: URLSession?
     private let now: @Sendable () -> ContinuousClock.Instant
+    /// Set for a camera of the demo. It never connects to anything.
+    let sample: SampleCamera?
     /// Tests replace these three.
     @ObservationIgnored
     var recordError: (AppError) -> Void = { AppErrorRecorder.recordAsync($0, context: "camera.connect") }
@@ -155,12 +157,14 @@ public final class CameraSession {
         credentials: CameraCredentials,
         tlsPolicy: TLSPinningPolicy = .alwaysAccept,
         urlSession: URLSession? = nil,
+        sample: SampleCamera? = nil,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
         self.entry = entry
         self.credentials = credentials
         self.tlsPolicy = tlsPolicy
         self.urlSession = urlSession
+        self.sample = sample
         self.now = now
         self.client = CGIClient(credentials: credentials, urlSession: urlSession, tlsPolicy: tlsPolicy, now: now)
         self.streamURLs = StreamURLs(credentials: credentials)
@@ -198,6 +202,13 @@ public final class CameraSession {
 
     public func connect(policy: ConnectRetryPolicy = .default) async {
         if status == .connected { return }
+        if let sample {
+            deviceInfo = DeviceInfo(name: entry.displayName, channelNum: sample.channelStatuses.count, type: "Hub")
+            channels = sample.channelStatuses
+            status = .connected
+            connectionStage = .connected
+            return
+        }
         if let connectTask {
             await connectTask.value
             return
@@ -857,8 +868,8 @@ public final class CameraSession {
         // The CGI snapshot endpoint is off in Baichuan control mode; callers
         // (notifications, preview tiles) treat nil as "no still available".
         // The same goes for a session without a login: a still is background
-        // work, so it waits for the next command to log in.
-        guard !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
+        // work, so it waits for the next command to log in. The demo has its own.
+        guard sample == nil, !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
         return streamURLs.snapshot(channel: channel, token: token)
     }
 
@@ -866,6 +877,10 @@ public final class CameraSession {
     /// so background work uses `currentToken` instead. The player asks for more of
     /// a long recording while it plays, so the login has to last for a while.
     public func recordingURL(source: String, length: TimeInterval = 0) async throws -> URL {
+        if let sample {
+            guard let video = sample.video(ofClip: source) else { throw URLError(.fileDoesNotExist) }
+            return video
+        }
         // Half as long again, for pauses.
         let token = try await client.login(lasting: max(30 * 60, length * 1.5)).name
         return streamURLs.recordingDownload(source: source, token: token)
@@ -877,9 +892,9 @@ public final class CameraSession {
     }
 
     /// The address of a recording to take its picture from. That is background work,
-    /// so it never logs in: nil without a login, and in Baichuan control mode.
+    /// so it never logs in: nil without a login, in Baichuan control mode, and in the demo.
     func clipPictureURL(of file: SearchFile) async -> URL? {
-        guard !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
+        guard sample == nil, !usingBaichuanControl, let token = await client.currentToken?.name else { return nil }
         return streamURLs.recordingDownload(source: file.name, token: token)
     }
 

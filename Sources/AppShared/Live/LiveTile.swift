@@ -236,20 +236,9 @@ public struct LiveTile: View {
             }
             await wakeCamera(context: "liveTile.startPlayer")
         }
-        let credentials = await session.client.credentials
+        let newPlayer = await session.makePlayer(channel: channel.channel, stream: stream, rotationDegrees: userRotation)
         // Waking took seconds, so ask again.
         if Task.isCancelled || preferPreview || !isVisible { return }
-        let urls = StreamURLs(credentials: credentials).candidatesForLive(
-            channel: channel.channel,
-            stream: stream,
-            preferredCodec: session.entry.preferredCodec
-        )
-        let newPlayer = LiveVideoPlayer(
-            urls: urls,
-            username: credentials.username,
-            password: credentials.password,
-            rotationDegrees: userRotation
-        )
         // As the stills do.
         newPlayer.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
         newPlayer.waitForTurn = { _ = await LivePlayerStartGate.shared.acquire() }
@@ -280,17 +269,22 @@ public struct LiveTile: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    @ViewBuilder
     private func still(prepareForFetch: (@Sendable () async -> Void)? = nil) -> some View {
-        CameraPreviewImage(
-            cameraID: session.entry.id,
-            cameraName: session.entry.displayName,
-            channel: channel.channel,
-            snapshotURLProvider: { [session, channelID = channel.channel] in
-                await session.snapshotURL(channel: channelID)
-            },
-            prepareForFetch: prepareForFetch,
-            centerCrop: centerCropPreview
-        )
+        if let sample = session.sample {
+            SampleStill(file: sample.still(channel.channel))
+        } else {
+            CameraPreviewImage(
+                cameraID: session.entry.id,
+                cameraName: session.entry.displayName,
+                channel: channel.channel,
+                snapshotURLProvider: { [session, channelID = channel.channel] in
+                    await session.snapshotURL(channel: channelID)
+                },
+                prepareForFetch: prepareForFetch,
+                centerCrop: centerCropPreview
+            )
+        }
     }
 
     @ViewBuilder
@@ -300,7 +294,8 @@ public struct LiveTile: View {
         } label: {
             Label("Save Snapshot", systemImage: "camera.fill")
         }
-        .disabled(player == nil)
+        // The demo saves nothing outside itself.
+        .disabled(player == nil || session.sample != nil)
         Divider()
         Button {
             store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: stream)
@@ -450,6 +445,8 @@ public struct LiveTile: View {
     /// first picture is ready a moment after the frame size is, so try a
     /// few times.
     private func capturePreviewWhenReady() {
+        // Those pictures are in the user's own folders.
+        guard session.sample == nil else { return }
         let cameraID = session.entry.id
         let channelID = channel.channel
         let cameraName: String = {
@@ -487,6 +484,30 @@ public struct LiveTile: View {
         #endif
         try? await Task.sleep(for: .seconds(2))
         snapshotMessage = nil
+    }
+}
+
+/// The picture of a demo camera. It comes with the app.
+struct SampleStill: View {
+    let file: URL
+    @State private var jpeg: Data?
+
+    var body: some View {
+        // Clear, so that the space it takes doesn't change when the picture comes.
+        Color.clear
+            .overlay {
+                if let jpeg, let image = Image(jpegData: jpeg) {
+                    image.resizable().scaledToFill()
+                }
+            }
+            .clipped()
+            .allowsHitTesting(false)
+            .task(id: file) { jpeg = await Self.read(file) }
+    }
+
+    nonisolated private static func read(_ file: URL) async -> Data? {
+        // safe: without its picture, the tile stays black until the video starts.
+        try? Data(contentsOf: file)
     }
 }
 

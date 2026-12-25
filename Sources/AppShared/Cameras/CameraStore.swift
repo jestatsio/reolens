@@ -259,7 +259,7 @@ public final class CameraStore {
     /// `NSUbiquitousKeyValueStore`. The default is "everything
     /// expanded" (empty `collapsedHubs` set) so newly-paired hubs
     /// surface their channels without an extra click.
-    public let hubExpansion = HubExpansionStore.shared
+    public var hubExpansion: HubExpansionStore { places.hubExpansion }
     /// Per-device preferred order for the top-level camera list.
     /// **Not synced via iCloud** — different platforms (sidebar / tab /
     /// single column) have different optimal orderings, and avoiding a
@@ -288,8 +288,11 @@ public final class CameraStore {
     /// (`setPassword`, `passwordSaveError`, `iCloudKeychainSync
     /// Enabled`, `migrateKeychainSync`) so existing consumers don't
     /// have to change.
+    public var keychainStore: CameraKeychainStore { places.keychain }
+
+    /// Where this home keeps what its screens show.
     @ObservationIgnored
-    public let keychainStore: CameraKeychainStore
+    public let places: HomePlaces
 
     /// Developer mode. Surfaces diagnostic UI (Raw JSON popovers,
     /// verbose log buttons, etc.). Now backed by `AppPreferences`;
@@ -387,7 +390,8 @@ public final class CameraStore {
     public init(
         listPersistence: CameraListPersistence = .shared,
         preferences: AppPreferences = AppPreferences(),
-        keychainStore: CameraKeychainStore = CameraKeychainStore(),
+        places: HomePlaces = .user,
+        keychainStore: CameraKeychainStore? = nil,
         purgePictures: (@Sendable (Set<UUID>) async -> Void)? = nil
     ) {
         // The saved pictures go with the app's own list. A store over another
@@ -404,7 +408,9 @@ public final class CameraStore {
         }
         self.listPersistence = listPersistence
         self.preferences = preferences
-        self.keychainStore = keychainStore
+        var places = places
+        if let keychainStore { places.keychain = keychainStore }
+        self.places = places
         // Restore the device-local sidebar order (UUID strings). Filter to
         // valid UUIDs defensively in case anything was corrupted.
         if let raw = preferences.defaults.array(forKey: Self.cameraOrderKey) as? [String] {
@@ -593,11 +599,13 @@ public final class CameraStore {
             Task { await session.disconnect() }
         }
         keychainStore.deletePassword(for: id)
-        Task { [purgePreviews] in await purgePreviews(id) }
         if selection?.deviceID == id { selection = nil }
         // 0.5.1 — prune the cross-device collapse state for the
         // removed hub so the iCloud KV index stays bounded.
         hubExpansion.forget(deviceID: id)
+        // The demo has no saved pictures and no muted cameras of its own.
+        guard places.sample == nil else { return }
+        Task { [purgePreviews] in await purgePreviews(id) }
         // 0.5.1 — prune the per-camera notification mute set so a
         // re-added camera with the same UUID doesn't inherit a
         // stranger's mute state.
@@ -882,6 +890,13 @@ public final class CameraStore {
         if let s = sessions[id] { return s }
         guard let entry = cameras.first(where: { $0.id == id }),
               let password = keychainStore.password(for: id) else { return nil }
+        // Here, so that no Reconnect or new password can make a real camera of it.
+        if let sample = places.sample {
+            let session = CameraSession(
+                entry: entry, credentials: sample.credentials, urlSession: sample.urlSession, sample: sample)
+            sessions[id] = session
+            return session
+        }
         let creds = CameraCredentials(
             host: entry.host,
             port: entry.port,

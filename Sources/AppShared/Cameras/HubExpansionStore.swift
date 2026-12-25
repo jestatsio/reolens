@@ -29,21 +29,25 @@ public final class HubExpansionStore {
     private static let storeKey = "com.reolens.collapsedHubs"
     private static let debounceNanos: UInt64 = 750_000_000
 
-    private let kv = NSUbiquitousKeyValueStore.default
-    private let defaults = UserDefaults.standard
+    /// Nil: other devices aren't told, and don't tell this one.
+    private let kv: NSUbiquitousKeyValueStore?
+    private let defaults: UserDefaults
     private var pendingWrite: Task<Void, Never>?
     private var externalObserver: (any NSObjectProtocol)?
 
-    public init() {
+    public init(kv: NSUbiquitousKeyValueStore? = .default, defaults: UserDefaults = .standard) {
+        self.kv = kv
+        self.defaults = defaults
         // Local mirror first — it's authoritative until iCloud KV
         // delivers an `didChangeExternally` callback. Falling back to
         // local when KV is empty preserves state across reinstalls on
         // devices not signed into iCloud.
-        let cloud = (kv.array(forKey: Self.storeKey) as? [String]) ?? []
+        let cloud = (kv?.array(forKey: Self.storeKey) as? [String]) ?? []
         let local = (defaults.stringArray(forKey: Self.storeKey)) ?? []
         let raw = cloud.isEmpty ? local : cloud
         self.collapsedHubs = Set(raw.compactMap(UUID.init(uuidString:)))
 
+        guard let kv else { return }
         externalObserver = NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: kv,
@@ -85,7 +89,7 @@ public final class HubExpansionStore {
     }
 
     private func reloadFromCloud() {
-        let raw = (kv.array(forKey: Self.storeKey) as? [String]) ?? []
+        let raw = (kv?.array(forKey: Self.storeKey) as? [String]) ?? []
         let updated = Set(raw.compactMap(UUID.init(uuidString:)))
         guard updated != collapsedHubs else { return }
         collapsedHubs = updated
@@ -98,9 +102,9 @@ public final class HubExpansionStore {
         pendingWrite = Task { @MainActor [snapshot] in
             try? await Task.sleep(nanoseconds: Self.debounceNanos)
             guard !Task.isCancelled else { return }
-            kv.set(snapshot, forKey: Self.storeKey)
+            kv?.set(snapshot, forKey: Self.storeKey)
             defaults.set(snapshot, forKey: Self.storeKey)
-            kv.synchronize()
+            kv?.synchronize()
         }
     }
 }

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import ReolinkAPI
 import Testing
+import os
 @testable import AppShared
 
 @Suite("Settings groups") struct SettingsGroupTests {
@@ -42,12 +43,16 @@ import Testing
     @Test("Asking again after an account change saves nothing new") func askAgain() {
         let defaults = MemoryDefaults()
         defaults.set("old", forKey: CloudKitAccountIdentityGuard.storedTokenHashKey)
-        let before = defaults.saveCount
+        let saves = OSAllocatedUnfairLock(initialState: 0)
+        let watcher = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
+        ) { _ in saves.withLock { $0 += 1 } }
+        defer { NotificationCenter.default.removeObserver(watcher) }
         for _ in 0..<3 {
             #expect(CloudKitAccountIdentityGuard.decide(defaults: defaults, liveHash: "new") == .accountChanged)
         }
         #expect(CloudKitAccountIdentityGuard.trustChangedFlag(defaults: defaults))
-        #expect(defaults.saveCount == before + 1)
+        #expect(saves.withLock { $0 } == 1)
     }
     @Test("Settings are saved where 0.10 saved them") @MainActor func keys() {
         #expect([AppPreferences.runAsHubKey, MotionEventRelaySettings.publisherEnabledKey, MotionEventRelaySettings.subscriberEnabledKey,
