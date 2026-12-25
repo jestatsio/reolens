@@ -18,7 +18,20 @@ struct FollowDemo: View {
                 FollowView(day: Self.day, player: player).environment(store)
             }
         }
-        .task { store = await DemoHome.makeStore(SampleCamera()) }
+        .task {
+            guard let sample = SampleCamera(footage: Self.emptyFootage()) else { return }
+            store = await DemoHome.makeStore(sample)
+        }
+    }
+
+    /// The demo's store wants its files to be there. Nothing here plays them.
+    private static func emptyFootage() -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "follow-preview")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for channel in SampleCamera.channels {
+            for type in ["mp4", "jpg"] { try? Data().write(to: folder.appending(path: "demo-\(channel.slug).\(type)")) }
+        }
+        return folder
     }
 
     // MARK: - Invented cameras
