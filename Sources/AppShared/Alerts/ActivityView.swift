@@ -23,6 +23,16 @@ public struct ActivityView: View {
     /// A new value starts the list anew, at its top. `ScrollPosition` can't do that on the Mac.
     @State private var listID = UUID()
     @State private var descriptions: [EventDescription] = []
+    @State private var clips = AlertClips()
+    #if os(iOS)
+    @State private var width: CGFloat = 0
+    @State private var sidebar: CGFloat = 0
+
+    /// Of the cards on a wide iPad. The Mac's list has no cards and fills its window.
+    private static let widest: CGFloat = 760
+    /// Nil keeps the system's own.
+    private var margin: CGFloat? { width > Self.widest + 40 ? (width - Self.widest) / 2 : nil }
+    #endif
 
     private var history: NotificationHistory { store.places.alerts }
     /// The demo has no descriptions, and must not show or fetch the user's.
@@ -45,6 +55,9 @@ public struct ActivityView: View {
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
+            // The list reaches under the sidebar.
+            .contentMargins(.leading, margin.map { $0 + sidebar }, for: .scrollContent)
+            .contentMargins(.trailing, margin, for: .scrollContent)
             #else
             .listStyle(.inset)
             // Anew for the first alerts. In a list that was empty, macOS gives them the
@@ -59,6 +72,10 @@ public struct ActivityView: View {
             .id(filter)
             .id(listID)
         }
+        #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.leading } action: { sidebar = $0 }
+        #endif
         .overlay(alignment: .top) { if waiting > 0 { showNew } }
         // Over the list, so that pull to refresh works in an empty one too.
         .overlay { if shown.isEmpty { placeholder } }
@@ -110,9 +127,13 @@ public struct ActivityView: View {
         let time = ActivityFeed.time(of: record)
         let description = descriptions.text(for: record)
         let label = ActivityFeed.spoken(record, description: description, time: time)
-        let row = ActivityRow(record: record, description: description, time: time)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        if let target = ActivityFeed.target(for: record, cameras: store.cameras) {
+        let target = ActivityFeed.target(for: record, cameras: store.cameras)
+        let row = ActivityRow(record: record, description: description, time: time) {
+            // The clip that opens needs the camera for itself.
+            AlertPicture(record: record, hasCamera: target != nil, clips: clips, isPaused: opened != nil || following != nil)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if let target {
             let canFollow = target.clipAt != nil && canSearch(record.cameraID)
             Button {
                 // Anew, because the alert may be a minute old by now.
@@ -247,6 +268,8 @@ public struct ActivityView: View {
 
     private func refresh() async {
         await reload(all: true)
+        clips.startOver()
+        ClipPictures.shared.retryShown()
         if isUsersHome { await LateDescriptions.shared.fetch() }
     }
 
@@ -270,32 +293,41 @@ public struct ActivityView: View {
 
 // MARK: - Row
 
-struct ActivityRow: View {
+struct ActivityRow<Picture: View>: View {
     let record: NotificationRecord
     var description: String?
     let time: String
+    @ViewBuilder let picture: Picture
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var pictureWidth: CGFloat { sizeClass == .compact ? 112 : 128 }
+    #else
+    private let pictureWidth: CGFloat = 128
+    #endif
 
     var body: some View {
-        // Beside the largest text the icons leave no room for a time.
+        // Beside the picture there is no room for the largest text.
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         layout {
-            Image(systemName: record.deliveryStatus.systemImage)
-                .foregroundStyle(record.deliveryStatus.tint)
-                .frame(minWidth: 22)
+            picture.frame(width: pictureWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.title)
+                    .font(.headline)
                 HStack(spacing: 6) {
                     Text("\(record.cameraName) · \(time)")
-                        .foregroundStyle(.secondary)
                     if record.tappedAt != nil {
-                        Image(systemName: "hand.tap.fill").foregroundStyle(.tint)
+                        Image(systemName: "hand.tap")
+                    }
+                    if record.source == .cloudKitSilentPush {
+                        Image(systemName: record.source.systemImage)
                     }
                 }
-                .font(.caption)
+                .foregroundStyle(.secondary)
+                .font(.subheadline)
                 if let description {
                     Label(description, systemImage: "sparkles")
                         .labelStyle(.titleAndIcon)
@@ -303,18 +335,18 @@ struct ActivityRow: View {
                         .foregroundStyle(.secondary)
                 }
                 if record.deliveryStatus != .posted {
-                    Text(record.deliveryStatus.userLabel)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                    Label {
+                        Text(record.deliveryStatus.userLabel).foregroundStyle(.secondary)
+                    } icon: {
+                        Image(systemName: record.deliveryStatus.systemImage).foregroundStyle(record.deliveryStatus.tint)
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if record.source != .local {
-                Image(systemName: record.source.systemImage)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 }
 

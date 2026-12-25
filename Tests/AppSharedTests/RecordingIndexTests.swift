@@ -120,6 +120,20 @@ struct RecordingIndexTests {
         #expect(await index.count() == 0)
     }
 
+    @Test("Adding keeps the rows that are there, with their kinds")
+    func adding() async {
+        let index = RecordingIndex(storeURL: nil)
+        let known = file(name: "f1", startOffsetSeconds: 0), new = file(name: "f2", startOffsetSeconds: 120)
+        await index.ingest([known], cameraID: cameraA, cameraName: "Front", channel: 0, day: Self.fixedDay)
+        await index.mergeAlarmVideos(
+            [alarmVideo(name: "f1", offset: 0, alarmType: "people")], cameraID: cameraA, channel: 0, day: Self.fixedDay
+        )
+        await index.add([known, new], cameraID: cameraA, cameraName: "Front", channel: 0, day: Self.fixedDay)
+        let rows = await index.query()
+        #expect(rows.map(\.fileName) == ["f2", "f1"])
+        #expect(rows.last?.detectionTags == [.person])
+    }
+
     // MARK: - Tag merging
 
     @Test("Baichuan merge extends detectionTags on existing rows by filename")

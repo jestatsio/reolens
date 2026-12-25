@@ -50,6 +50,7 @@ struct DemoDoorsTests {
             "CameraStore.swift",                        // the cleanup, not in the demo
             "ClipPictureView.swift",                    // skips it in the demo
             "AllRecordingsView.swift", "RecordingsView.swift", // try again what is on screen: nothing in the demo
+            "ActivityView.swift",                       // the same
             "ClipPlayback.swift", "FollowView.swift",    // only say that a clip plays
         ],
         "CameraNotificationPreferences.shared": [
@@ -60,7 +61,10 @@ struct DemoDoorsTests {
         "BookmarkAutoDownloader.shared": [
             "BookmarkAutoDownloader.swift", "RecordingActions.swift", // only for a bookmark, and the demo has none
         ],
-        "ThumbnailCache.shared": ["RecordingsPreviews.swift"],         // Xcode previews
+        "ThumbnailCache.shared": [
+            "RecordingsPreviews.swift",                 // Xcode previews
+            "AlertClips.swift",                         // only reads, and AlertPicture skips it in the demo
+        ],
         "RecordingBookmarkStore.": [
             "BookmarkAutoDownloader.swift", "RecordingActions.swift", // hidden in the demo; ClipView knows its clips by the camera
         ],

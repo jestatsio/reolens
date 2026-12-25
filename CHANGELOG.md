@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The grid no longer wakes battery cameras** for a new picture. Opening a
   camera does.
 - **Refresh Pictures shows the new pictures** right away.
+- **Activity shows a picture of each alert,** from its recording. A battery
+  camera's alert has one only if you have already seen that recording's picture.
 - **A soft backdrop behind live video** that runs under the sidebar and toolbar.
 - **The Mac window's bar names what is open,** such as the camera, also while the
   sidebar is hidden.

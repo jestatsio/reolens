@@ -11,18 +11,26 @@ public enum RecordingsAutoPlay {
         in candidates: [SearchFile],
         within maxGap: TimeInterval = 300
     ) -> SearchFile? {
+        nearest(to: target, within: maxGap, in: candidates) { file in
+            file.startDate.map { ($0, file.endDate ?? $0) }
+        }
+    }
+
+    /// The same for anything that has a start and an end.
+    static func nearest<Clip>(
+        to target: Date, within maxGap: TimeInterval, in candidates: [Clip], times: (Clip) -> (start: Date, end: Date)?
+    ) -> Clip? {
         candidates
-            .compactMap { file -> (file: SearchFile, gap: TimeInterval)? in
-                guard let start = file.startDate else { return nil }
+            .compactMap { clip -> (clip: Clip, gap: TimeInterval)? in
+                guard let (start, end) = times(clip) else { return nil }
                 // Zero when the clip covers the target.
-                let gap = max(0, start.timeIntervalSince(target), target.timeIntervalSince(file.endDate ?? start))
-                return (file, gap)
+                return (clip, max(0, start.timeIntervalSince(target), target.timeIntervalSince(end)))
             }
             .filter { $0.gap <= maxGap }
             // The first of equals wins. The list is newest first, so where two
             // clips meet, that is the one that starts at the target.
             .min { $0.gap < $1.gap }?
-            .file
+            .clip
     }
 
     /// The recording a bookmark was made from. With a file name, only that
