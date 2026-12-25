@@ -13,10 +13,16 @@ public struct HomeRoot<Screens: View>: View {
 
     public var body: some View {
         if let demo = home.demo {
-            // Not a safe area inset: the navigation bar would lie under it.
             VStack(spacing: 0) {
+                #if os(macOS)
+                // At the top, it would push the screens' own top edge under the toolbar.
+                screens()
+                DemoBar()
+                #else
+                // Not a safe area inset: the navigation bar would lie under it.
                 DemoBar()
                 screens()
+                #endif
             }
             .environment(demo)
             .defaultAppStorage(demo.preferences.defaults)

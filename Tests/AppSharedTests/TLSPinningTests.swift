@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import CryptoKit
+import Synchronization
 @testable import ReolinkAPI
 
 /// AGENTS.md §3 — TLS pinning is a hard-block on mismatch. These
@@ -35,6 +36,37 @@ struct TLSPinningPolicyTests {
             onMismatch: { _, _ in }
         )
         #expect(policy.expectedFingerprint == expected)
+    }
+
+    @Test("Without a saved certificate, the first one is trusted until the session ends")
+    func firstOneIsKept() {
+        let seen = Mutex<[String]>([])
+        let refused = Mutex<[String]>([])
+        let policy = TLSPinningPolicy(
+            expectedFingerprint: nil,
+            onObserved: { new in seen.withLock { $0.append(new) } },
+            onMismatch: { old, new in refused.withLock { $0.append("\(old) \(new)") } }
+        )
+        // A copy, as a session makes when it changes to HTTPS.
+        let copy = policy
+        #expect(policy.accepts("a"))
+        #expect(!copy.accepts("b"))
+        #expect(copy.accepts("a"))
+        #expect(seen.withLock { $0 } == ["a", "a"])
+        #expect(refused.withLock { $0 } == ["a b"])
+    }
+
+    @Test("A saved certificate is the only one trusted")
+    func savedOneIsExpected() {
+        let policy = TLSPinningPolicy(expectedFingerprint: "a", onObserved: { _ in }, onMismatch: { _, _ in })
+        #expect(!policy.accepts("b"))
+        #expect(policy.accepts("a"))
+    }
+
+    @Test("The policy for cameras without HTTPS remembers nothing")
+    func alwaysAcceptAcceptsAll() {
+        #expect(TLSPinningPolicy.alwaysAccept.accepts("a"))
+        #expect(TLSPinningPolicy.alwaysAccept.accepts("b"))
     }
 
     @Test("Two identical DERs produce identical fingerprints (stable hashing)")
