@@ -457,7 +457,7 @@ final class PinningTLSDelegate: NSObject, URLSessionDelegate, @unchecked Sendabl
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             // Hard block. The policy's owner shows a sheet, and "Trust new
-            // cert" clears the stored fingerprint for the next connect.
+            // certificate" saves this one for the next connect.
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
     }
