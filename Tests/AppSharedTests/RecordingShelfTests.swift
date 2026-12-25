@@ -5,7 +5,7 @@ import Testing
 
 @Suite("Clips of a day in sections")
 struct RecordingShelfTests {
-    private typealias Camera = CameraFilterBar.CameraChannelKey
+    private typealias Camera = CameraChannelKey
 
     private static let door = Camera(deviceID: UUID(), channel: 0, label: "Front Door")
     private static let yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")

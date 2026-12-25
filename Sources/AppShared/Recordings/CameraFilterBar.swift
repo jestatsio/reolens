@@ -13,28 +13,6 @@ import SwiftUI
 /// Cameras" affordance and chips read as a soft prompt rather than a
 /// hard "nothing matches" filter.
 public struct CameraFilterBar: View {
-    /// Stable identity for a (deviceID, channel) pair. Hub-scoped All
-    /// Recordings only ever needs `channel` to disambiguate (deviceID
-    /// is constant for the visible list), but keeping the device ID
-    /// here lets the same component work cross-hub later without API
-    /// churn.
-    public struct CameraChannelKey: Hashable, Sendable {
-        public let deviceID: UUID
-        public let channel: Int
-        public let label: String
-
-        public init(deviceID: UUID, channel: Int, label: String) {
-            self.deviceID = deviceID
-            self.channel = channel
-            self.label = label
-        }
-
-        /// The same camera, whatever its name was when the key was made.
-        func isCamera(_ deviceID: UUID, channel: Int) -> Bool {
-            self.deviceID == deviceID && self.channel == channel
-        }
-    }
-
     @Binding public var selected: Set<CameraChannelKey>
     public let cameras: [CameraChannelKey]
 

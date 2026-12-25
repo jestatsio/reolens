@@ -4,18 +4,37 @@ import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "all-recordings")
 
+/// A camera on a hub, or a camera of its own. Its name can change, so compare two
+/// with `isCamera(_:channel:)` where one may be older.
+public struct CameraChannelKey: Hashable, Sendable {
+    public let deviceID: UUID
+    public let channel: Int
+    public let label: String
+
+    public init(deviceID: UUID, channel: Int, label: String) {
+        self.deviceID = deviceID
+        self.channel = channel
+        self.label = label
+    }
+
+    /// The same camera, whatever its name was when the key was made.
+    func isCamera(_ deviceID: UUID, channel: Int) -> Bool {
+        self.deviceID == deviceID && self.channel == channel
+    }
+}
+
 /// 0.5.1 — A `SearchFile` decorated with its source camera so the All
 /// Recordings view can display the camera name alongside each row.
 public struct ScopedRecording: Identifiable, Sendable, Hashable {
     public let file: SearchFile
-    public let cameraKey: CameraFilterBar.CameraChannelKey
+    public let cameraKey: CameraChannelKey
 
     /// Composite ID — `SearchFile.name` is only unique within a single
     /// channel of a single hub. Different channels, and the same channel on
     /// two hubs, can share the same filename for the same minute.
     public var id: String { "\(cameraKey.deviceID.uuidString):\(cameraKey.channel):\(file.id)" }
 
-    public init(file: SearchFile, cameraKey: CameraFilterBar.CameraChannelKey) {
+    public init(file: SearchFile, cameraKey: CameraChannelKey) {
         self.file = file
         self.cameraKey = cameraKey
     }
@@ -41,9 +60,9 @@ public enum AllRecordingsLoader {
     /// commonly: every channel under every session in `CameraStore`).
     public struct ChannelTask: Sendable {
         public let session: CameraSession
-        public let camera: CameraFilterBar.CameraChannelKey
+        public let camera: CameraChannelKey
 
-        public init(session: CameraSession, camera: CameraFilterBar.CameraChannelKey) {
+        public init(session: CameraSession, camera: CameraChannelKey) {
             self.session = session
             self.camera = camera
         }
@@ -53,7 +72,7 @@ public enum AllRecordingsLoader {
     /// list of `ChannelTask`s from one session's `cameras`.
     public static func load(
         session: CameraSession,
-        cameras: [CameraFilterBar.CameraChannelKey],
+        cameras: [CameraChannelKey],
         day: Date
     ) async -> [ScopedRecording] {
         let tasks = cameras.map { ChannelTask(session: session, camera: $0) }
@@ -124,7 +143,7 @@ public enum AllRecordingsLoader {
     /// A camera whose clips' details can be asked for. Cameras of one hub share its `source`.
     struct ChannelSource: Sendable {
         let source: any RecordingsDataSource
-        let camera: CameraFilterBar.CameraChannelKey
+        let camera: CameraChannelKey
         let channelUID: String?
     }
 
@@ -141,7 +160,7 @@ public enum AllRecordingsLoader {
         day: Date,
         index: RecordingIndex?,
         waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
-    ) -> AsyncStream<(camera: CameraFilterBar.CameraChannelKey, details: [SearchFile.ID: ClipDetails])> {
+    ) -> AsyncStream<(camera: CameraChannelKey, details: [SearchFile.ID: ClipDetails])> {
         let clips = Dictionary(grouping: recordings, by: \.cameraKey)
         let asked = sources.compactMap { channel in
             // By device and channel, because saved rows can have an older name.
@@ -181,7 +200,7 @@ public enum AllRecordingsLoader {
 
     private static func fetch(
         client: CGIClient,
-        camera: CameraFilterBar.CameraChannelKey,
+        camera: CameraChannelKey,
         start: Date,
         end: Date
     ) async -> [ScopedRecording] {

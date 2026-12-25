@@ -21,7 +21,7 @@ struct RecordingsCacheTests {
          "EndTime":{"year":2026,"mon":5,"day":13,"hour":12,"min":1,"sec":0}}
         """.data(using: .utf8)!
         let file = try! JSONDecoder().decode(SearchFile.self, from: json)
-        let key = CameraFilterBar.CameraChannelKey(
+        let key = CameraChannelKey(
             deviceID: UUID(),
             channel: channel,
             label: "Driveway"

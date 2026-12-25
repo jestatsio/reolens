@@ -25,7 +25,7 @@ public struct AllRecordingsView: View {
     /// Optional initial camera filter — set by the sidebar when a
     /// specific camera is selected, so the user lands on the filtered
     /// list rather than the full feed.
-    public let initiallySelectedCameras: Set<CameraFilterBar.CameraChannelKey>
+    public let initiallySelectedCameras: Set<CameraChannelKey>
 
     @Environment(CameraStore.self) private var store
     @State private var selectedDate: Date = Date()
@@ -35,7 +35,7 @@ public struct AllRecordingsView: View {
     @State private var isStreaming = false
     @State private var errorMessage: String?
     @State private var aiFilter: Set<DetectionType> = []
-    @State private var cameraFilter: Set<CameraFilterBar.CameraChannelKey> = []
+    @State private var cameraFilter: Set<CameraChannelKey> = []
     @State private var nowPlaying: PlayableRecording?
     @State private var bookmarkToast: String?
     /// 0.5.1 — `EventSummarizer`-produced digest of the day's events.
@@ -70,7 +70,7 @@ public struct AllRecordingsView: View {
     /// URL signing. Bookmark URLs are scoped to a single session, so
     /// callers pass the session via the `ScopedRecording.cameraKey`'s
     /// `deviceID` and we look up the matching session.
-    private func session(for cameraKey: CameraFilterBar.CameraChannelKey) -> CameraSession? {
+    private func session(for cameraKey: CameraChannelKey) -> CameraSession? {
         sessions.first(where: { $0.entry.id == cameraKey.deviceID })
     }
 
@@ -80,7 +80,7 @@ public struct AllRecordingsView: View {
     /// type boundary in the body.
     fileprivate enum FeedItem: Identifiable, Hashable {
         case recording(ScopedRecording)
-        case bookmark(RecordingBookmark, cameraKey: CameraFilterBar.CameraChannelKey)
+        case bookmark(RecordingBookmark, cameraKey: CameraChannelKey)
 
         var id: String {
             switch self {
@@ -96,7 +96,7 @@ public struct AllRecordingsView: View {
             }
         }
 
-        var cameraKey: CameraFilterBar.CameraChannelKey {
+        var cameraKey: CameraChannelKey {
             switch self {
             case .recording(let r): return r.cameraKey
             case .bookmark(_, let key): return key
@@ -115,7 +115,7 @@ public struct AllRecordingsView: View {
     /// Hub-scoped — convenience for single-session callers.
     public init(
         session: CameraSession,
-        initiallySelectedCameras: Set<CameraFilterBar.CameraChannelKey> = []
+        initiallySelectedCameras: Set<CameraChannelKey> = []
     ) {
         self.sessions = [session]
         self.initiallySelectedCameras = initiallySelectedCameras
@@ -127,7 +127,7 @@ public struct AllRecordingsView: View {
     /// network.
     public init(
         sessions: [CameraSession],
-        initiallySelectedCameras: Set<CameraFilterBar.CameraChannelKey> = []
+        initiallySelectedCameras: Set<CameraChannelKey> = []
     ) {
         self.sessions = sessions
         self.initiallySelectedCameras = initiallySelectedCameras
@@ -368,7 +368,7 @@ public struct AllRecordingsView: View {
     }
 
     @ViewBuilder
-    private func bookmarkRow(_ bm: RecordingBookmark, cameraKey: CameraFilterBar.CameraChannelKey) -> some View {
+    private func bookmarkRow(_ bm: RecordingBookmark, cameraKey: CameraChannelKey) -> some View {
         let onSelectedDay = Calendar.current.isDate(bm.startDate, inSameDayAs: selectedDate)
         HStack(spacing: 12) {
             Image(systemName: "bookmark.fill")
@@ -451,13 +451,13 @@ public struct AllRecordingsView: View {
     /// the UI consistent with the single-hub case. Labels prefix the
     /// hub name when there are multiple hubs so users can tell apart
     /// e.g. "Front Door · Driveway" vs. "Back Yard · Driveway".
-    private var availableCameras: [CameraFilterBar.CameraChannelKey] {
+    private var availableCameras: [CameraChannelKey] {
         let needsHubPrefix = sessions.count > 1
         return sessions.flatMap { session in
             session.liveChannels.map { ch in
                 let raw = ch.name ?? "Channel \(ch.channel + 1)"
                 let label = needsHubPrefix ? "\(session.entry.displayName) · \(raw)" : raw
-                return CameraFilterBar.CameraChannelKey(
+                return CameraChannelKey(
                     deviceID: session.entry.id,
                     channel: ch.channel,
                     label: label
@@ -506,7 +506,7 @@ public struct AllRecordingsView: View {
     /// Stable identity tuple for matching bookmarks to camera filter
     /// keys without depending on the display label (which can vary
     /// across single-hub vs multi-hub mode).
-    private static func cameraIdentity(_ key: CameraFilterBar.CameraChannelKey) -> String {
+    private static func cameraIdentity(_ key: CameraChannelKey) -> String {
         cameraIdentity(deviceID: key.deviceID, channel: key.channel)
     }
 
@@ -927,7 +927,7 @@ public struct AllRecordingsView: View {
         }
     }
 
-    private func playBookmark(_ bm: RecordingBookmark, cameraKey: CameraFilterBar.CameraChannelKey) {
+    private func playBookmark(_ bm: RecordingBookmark, cameraKey: CameraChannelKey) {
         // 1. Local copy wins — offline, no network, fastest start.
         if BookmarkAutoDownloader.hasLocalClip(for: bm) {
             nowPlaying = PlayableRecording(bookmark: bm, cameraName: cameraKey.label, url: BookmarkAutoDownloader.localFileURL(for: bm))

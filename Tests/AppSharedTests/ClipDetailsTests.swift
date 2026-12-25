@@ -7,7 +7,7 @@ import Testing
 @MainActor
 @Suite("What else is known about a clip", .timeLimit(.minutes(1)))
 struct ClipDetailsTests {
-    private typealias Camera = CameraFilterBar.CameraChannelKey
+    private typealias Camera = CameraChannelKey
 
     private let door = Camera(deviceID: UUID(), channel: 0, label: "Front Door")
     private let day = Calendar.gregorian.date(from: DateComponents(year: 2025, month: 11, day: 18))!
@@ -136,7 +136,7 @@ struct ClipDetailsTests {
 
     private func stream(
         _ recordings: [ScopedRecording], _ sources: [(Hub, Camera)], index: RecordingIndex? = nil
-    ) -> AsyncStream<(camera: CameraFilterBar.CameraChannelKey, details: [SearchFile.ID: ClipDetails])> {
+    ) -> AsyncStream<(camera: CameraChannelKey, details: [SearchFile.ID: ClipDetails])> {
         AllRecordingsLoader.detailsStream(
             for: recordings,
             from: sources.map { AllRecordingsLoader.ChannelSource(source: $0.0, camera: $0.1, channelUID: nil) },
