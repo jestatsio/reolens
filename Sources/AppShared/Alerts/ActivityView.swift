@@ -24,10 +24,15 @@ public struct ActivityView: View {
     @State private var listID = UUID()
     @State private var descriptions: [EventDescription] = []
     @State private var clips = AlertClips()
+    #if os(iOS)
     @State private var width: CGFloat = 0
+    @State private var sidebar: CGFloat = 0
 
-    /// Wider, and the time would be far from what happened.
+    /// Of the cards on a wide iPad. The Mac's list has no cards and fills its window.
     private static let widest: CGFloat = 760
+    /// Nil keeps the system's own.
+    private var margin: CGFloat? { width > Self.widest + 40 ? (width - Self.widest) / 2 : nil }
+    #endif
 
     private var history: NotificationHistory { store.places.alerts }
     /// The demo has no descriptions, and must not show or fetch the user's.
@@ -50,6 +55,9 @@ public struct ActivityView: View {
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
+            // The list reaches under the sidebar.
+            .contentMargins(.leading, margin.map { $0 + sidebar }, for: .scrollContent)
+            .contentMargins(.trailing, margin, for: .scrollContent)
             #else
             .listStyle(.inset)
             // Anew for the first alerts. In a list that was empty, macOS gives them the
@@ -60,13 +68,14 @@ public struct ActivityView: View {
                 if !away { Task { await reload() } }
             }
             #endif
-            // Nil keeps the system's own margins.
-            .contentMargins(.horizontal, width > Self.widest + 40 ? (width - Self.widest) / 2 : nil, for: .scrollContent)
             // From the top, or a new filter hides its newest matches above the screen.
             .id(filter)
             .id(listID)
         }
+        #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.leading } action: { sidebar = $0 }
+        #endif
         .overlay(alignment: .top) { if waiting > 0 { showNew } }
         // Over the list, so that pull to refresh works in an empty one too.
         .overlay { if shown.isEmpty { placeholder } }
