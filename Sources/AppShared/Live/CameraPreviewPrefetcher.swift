@@ -18,8 +18,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "preview-prefet
 /// - **Battery-camera safe.** Battery / asleep channels are skipped
 ///   — waking a battery camera every 15 min just to refresh a still
 ///   would burn battery for a feature users rarely look at. They
-///   still get a fresh snapshot when actually viewed (the existing
-///   `prepareForFetch` wake path on `CameraPreviewImage`).
+///   get a new picture when someone opens them.
 /// - **Idempotent + cancel-safe.** `start(store:)` is a no-op when
 ///   already running; `stop()` cancels any in-flight sweep so a
 ///   background-to-foreground transition doesn't double up.

@@ -235,6 +235,14 @@ public actor CameraPreviewService {
         } else {
             try FileManager.default.moveItem(at: temp, to: target)
         }
+        NotificationCenter.default.post(name: Self.didSave, object: nil, userInfo: ["file": target.lastPathComponent])
+    }
+
+    /// Posted when a new picture of a camera was saved.
+    static let didSave = Notification.Name("com.reolens.cameraPreviewSaved")
+
+    nonisolated static func isAbout(_ note: Notification, cameraID: UUID, channel: Int) -> Bool {
+        note.userInfo?["file"] as? String == fileName(cameraID: cameraID, channel: channel)
     }
 
     /// Delete the preview when a camera is removed. Called from

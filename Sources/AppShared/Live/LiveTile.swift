@@ -7,10 +7,10 @@ import AppKit
 
 /// One camera's live picture, in a grid or on its own.
 ///
-/// - In a grid (`onTap` set) a tap opens the camera. On its own, a tap
-///   wakes a sleeping camera.
-/// - A battery camera is woken for live video only when it is opened,
-///   never because it is in a grid. Waking costs battery.
+/// - In a grid (`onTap` set) a tap opens the camera, and a camera without live
+///   video shows its last picture. On its own, a tap wakes a sleeping camera.
+/// - A battery camera is woken only when it is opened, never because it is in a
+///   grid, and not for a picture either. Waking costs battery.
 /// - Main and sub streams can have different native orientations, so the
 ///   portrait fix is worked out from this tile's own frames and never
 ///   saved.
@@ -25,7 +25,7 @@ public struct LiveTile: View {
     private let paused: Bool
     private let onPlayerChanged: ((LiveVideoPlayer?) -> Void)?
     private let preferPreview: Bool
-    private let centerCropPreview: Bool
+    private let showsWholePicture: Bool
     private let forcesNameBadge: Bool
 
     @Environment(CameraStore.self) private var store
@@ -38,6 +38,8 @@ public struct LiveTile: View {
     @State private var previewTask: Task<Void, Never>?
     @State private var isVisible = false
     @State private var snapshotMessage: SnapshotMessage?
+    /// When the still on screen was taken.
+    @State private var stillDate: Date?
 
     /// - Parameters:
     ///   - paused: Stops the stream. Set while the same camera is open
@@ -45,14 +47,14 @@ public struct LiveTile: View {
     ///   - onPlayerChanged: Called when the player is made or goes away.
     ///     Picture in Picture needs it.
     ///   - preferPreview: Shows a saved still and never opens a stream.
-    ///   - centerCropPreview: Fills the cell and cuts off the sides. For
-    ///     wide dual-lens pictures in 16:9 cells. Others show in full.
+    ///   - showsWholePicture: Never cuts anything off. In a grid, pictures
+    ///     otherwise fill their cell, unless they are higher than wide.
     ///   - forcesNameBadge: Shows the camera name whatever the setting
     ///     says. Grids need it to tell tiles apart.
     public init(session: CameraSession, channel: ChannelStatus, stream: StreamKind,
                 onTap: (() -> Void)? = nil, paused: Bool = false,
                 onPlayerChanged: ((LiveVideoPlayer?) -> Void)? = nil,
-                preferPreview: Bool = false, centerCropPreview: Bool = false, forcesNameBadge: Bool = false) {
+                preferPreview: Bool = false, showsWholePicture: Bool = false, forcesNameBadge: Bool = false) {
         self.session = session
         self.channel = channel
         self.stream = stream
@@ -60,7 +62,7 @@ public struct LiveTile: View {
         self.paused = paused
         self.onPlayerChanged = onPlayerChanged
         self.preferPreview = preferPreview
-        self.centerCropPreview = centerCropPreview
+        self.showsWholePicture = showsWholePicture
         self.forcesNameBadge = forcesNameBadge
     }
 
@@ -69,16 +71,12 @@ public struct LiveTile: View {
         let rotation = LiveTileRules.rotation(user: userRotation, turn: player?.uprightTurn ?? 0)
         let isBatteryIdle = needsWake && player == nil
 
-        ZStack(alignment: .topLeading) {
+        ZStack {
             Color.black
-            if preferPreview {
-                still(prepareForFetch: { @MainActor in
-                    // A sleeping camera answers a still request with an old
-                    // picture or nothing.
-                    guard session.isBatteryPoweredOrAsleep(channel: channel.channel) else { return }
-                    await wakeCamera(context: "liveTile.still")
-                })
+            if preferPreview || (isBatteryIdle && isInGrid) {
+                still(isDimmed: caption != nil)
             } else if isBatteryIdle {
+                still(isDimmed: true)
                 sleepingOverlay
             } else if let player {
                 if case .failed(let message) = player.state {
@@ -98,12 +96,10 @@ public struct LiveTile: View {
             } else {
                 spinner
             }
-            if forcesNameBadge || !store.isAppBadgeHidden(deviceID: session.entry.id, channel: channel.channel) {
-                nameBadge
-            }
+            labels
         }
-        .clipShape(.rect(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.08)))
+        .clipShape(.rect(cornerRadius: ReolensGlass.pictureRadius))
+        .overlay(RoundedRectangle(cornerRadius: ReolensGlass.pictureRadius).strokeBorder(.white.opacity(0.08)))
         .contentShape(.rect)
         .onTapGesture {
             if let onTap {
@@ -133,15 +129,15 @@ public struct LiveTile: View {
         .task(id: channel.channel) { resume() }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
+            fitVideo()
             // The saved picture is turned the way the video was.
             if player?.naturalSize != nil { capturePreviewWhenReady() }
         }
         // A new layout can keep the tile and its player.
-        .onChange(of: centerCropPreview) { _, crops in
-            player?.displayLayer.videoGravity = crops ? .resizeAspectFill : .resizeAspect
-        }
+        .onChange(of: showsWholePicture) { fitVideo() }
         .onChange(of: player?.naturalSize) { _, size in
             guard let size, size.width > 0, size.height > 0 else { return }
+            fitVideo()
             capturePreviewWhenReady()
             // Some paired cameras (Argus 4 Pro) don't report two lenses, but
             // their frames give it away.
@@ -169,7 +165,7 @@ public struct LiveTile: View {
         .onChange(of: needsWake) { _, needsWake in
             if !needsWake {
                 resume()
-            } else if onTap != nil, player == nil {
+            } else if isInGrid, player == nil {
                 stopPlayer()
             }
         }
@@ -180,9 +176,20 @@ public struct LiveTile: View {
         }
         .onChange(of: player == nil) { _, _ in
             // The layout can change while the tile waits for its turn.
-            player?.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
+            fitVideo()
             onPlayerChanged?(player)
         }
+    }
+
+    private var isInGrid: Bool { onTap != nil }
+
+    /// Fills the cell, or shows the whole picture.
+    private func fitVideo() {
+        guard let player else { return }
+        let turn = LiveTileRules.rotation(user: userRotation, turn: player.uprightTurn)
+        let fills = isInGrid && !showsWholePicture
+            && LiveTileRules.fillsCell(player.naturalSize, isSideways: turn % 180 != 0)
+        player.displayLayer.videoGravity = fills ? .resizeAspectFill : .resizeAspect
     }
 
     // MARK: - Starting and stopping
@@ -239,10 +246,9 @@ public struct LiveTile: View {
         let newPlayer = await session.makePlayer(channel: channel.channel, stream: stream, rotationDegrees: userRotation)
         // Waking took seconds, so ask again.
         if Task.isCancelled || preferPreview || !isVisible { return }
-        // As the stills do.
-        newPlayer.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
         newPlayer.waitForTurn = { _ = await LivePlayerStartGate.shared.acquire() }
         player = newPlayer
+        fitVideo()
         newPlayer.start()
     }
 
@@ -269,22 +275,30 @@ public struct LiveTile: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Nil for a camera that can sleep. It would answer with an old picture or nothing.
+    private var snapshotURL: (@Sendable () async -> URL?)? {
+        let session = session, number = channel.channel
+        guard !session.isBatteryPoweredOrAsleep(channel: number) else { return nil }
+        return { await session.snapshotURL(channel: number) }
+    }
+
+    /// The last picture.
     @ViewBuilder
-    private func still(prepareForFetch: (@Sendable () async -> Void)? = nil) -> some View {
-        if let sample = session.sample {
-            SampleStill(file: sample.still(channel.channel))
-        } else {
-            CameraPreviewImage(
-                cameraID: session.entry.id,
-                cameraName: session.entry.displayName,
-                channel: channel.channel,
-                snapshotURLProvider: { [session, channelID = channel.channel] in
-                    await session.snapshotURL(channel: channelID)
-                },
-                prepareForFetch: prepareForFetch,
-                centerCrop: centerCropPreview
-            )
+    private func still(isDimmed: Bool = false) -> some View {
+        Group {
+            if let sample = session.sample {
+                SampleStill(file: sample.still(channel.channel))
+            } else {
+                CameraPreviewImage(
+                    cameraID: session.entry.id,
+                    channel: channel.channel,
+                    snapshotURL: snapshotURL,
+                    showsWhole: showsWholePicture || !isInGrid,
+                    takenAt: $stillDate
+                )
+            }
         }
+        .overlay(.black.opacity(isDimmed ? 0.55 : 0))
     }
 
     @ViewBuilder
@@ -370,7 +384,8 @@ public struct LiveTile: View {
         .padding(.vertical, 6)
         .glassEffect(.regular, in: .capsule)
         .padding(8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        // In a grid, the name is at the bottom.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isInGrid ? .center : .bottom)
     }
 
     private var sleepingOverlay: some View {
@@ -385,24 +400,64 @@ public struct LiveTile: View {
                 Image(systemName: isBattery ? "battery.50" : "moon.zzz.fill").font(.title2)
                 Text(isBattery ? "Battery camera" : "Sleeping")
                     .font(.caption.weight(.medium))
-                Text(LiveTileRules.sleepingHint(battery: isBattery, opensOnTap: onTap != nil))
+                Text(LiveTileRules.sleepingHint(battery: isBattery))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .opacity(0.8)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
             }
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The name, and in a grid what the picture is. On its own, the bottom of the
+    /// video belongs to the camera's controls.
+    private var labels: some View {
+        HStack(spacing: 8) {
+            if forcesNameBadge || !store.isAppBadgeHidden(deviceID: session.entry.id, channel: channel.channel) {
+                nameBadge
+            }
+            Spacer(minLength: 0)
+            Group {
+                if isInGrid, let caption {
+                    Text(caption).onPicture()
+                } else if let stillDate, showsStill {
+                    // Counts on while the picture stays.
+                    TimelineView(.everyMinute) { _ in
+                        Text(LiveTileRules.age(of: stillDate, now: .now)).onPicture()
+                    }
+                }
+            }
+            .lineLimit(1)
+            .layoutPriority(1)
+            // The name's value says it.
+            .accessibilityHidden(true)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isInGrid ? .bottom : .top)
+    }
+
+    /// Whether a still is on screen, in place of live video.
+    private var showsStill: Bool {
+        if case .failed = player?.state { return true }
+        return player == nil && (preferPreview || needsWake)
+    }
+
+    private var isReachable: Bool {
+        if case .error = session.status { false } else { true }
+    }
+
+    private var caption: String? {
+        LiveTileRules.caption(isOnline: isReachable && channel.isOnline, isAsleep: isReachable && channel.isAsleep)
     }
 
     private var nameBadge: some View {
         HStack(spacing: 6) {
-            Image(systemName: channel.isAsleep ? "moon.zzz" : "video.fill")
+            if channel.isAsleep { Image(systemName: "moon.fill") }
             Text(channel.title)
-                .font(.caption.weight(.semibold))
+                .fontWeight(.semibold)
                 .lineLimit(1)
-            Spacer()
             if session.motionState[channel.channel] == true {
                 Image(systemName: "figure.walk.motion").foregroundStyle(.yellow)
             }
@@ -410,9 +465,11 @@ public struct LiveTile: View {
                 Image(systemName: "sparkles").foregroundStyle(.green)
             }
         }
-        .foregroundStyle(.primary)
-        .reolensGlassBadge()
-        .padding(8)
+        .font(.caption)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .reolensCameraControl(isOverVideo: true, in: .capsule)
         .accessibilityElement()
         .accessibilityLabel(channel.title)
         .accessibilityValue(state)
@@ -424,7 +481,7 @@ public struct LiveTile: View {
             failure = LiveTileRules.failureTitle(message, stage: session.connectionStage)
         }
         return LiveTileRules.state(
-            isOnline: channel.isOnline, isAsleep: channel.isAsleep, failure: failure,
+            isOnline: isReachable && channel.isOnline, isAsleep: channel.isAsleep, failure: failure,
             motion: session.motionState[channel.channel] == true,
             detection: session.aiTriggered[channel.channel] == true
         )
@@ -581,11 +638,30 @@ enum LiveTileRules {
         ].compactMap { $0 }.joined(separator: ", ")
     }
 
-    static func sleepingHint(battery: Bool, opensOnTap: Bool) -> String {
-        if opensOnTap {
-            return battery ? "\(Pointer.tap) to open & wake." : "\(Pointer.tap) to open."
-        }
-        return battery ? "\(Pointer.tap) to wake & connect." : "\(Pointer.tap) to connect."
+    static func sleepingHint(battery: Bool) -> String {
+        battery ? "\(Pointer.tap) to wake & connect." : "\(Pointer.tap) to connect."
+    }
+
+    /// Why a tile in a grid has no new picture. Nil when it can have one.
+    static func caption(isOnline: Bool, isAsleep: Bool) -> String? {
+        // A sleeping camera can count as offline.
+        isAsleep ? "Asleep" : isOnline ? nil : "Offline"
+    }
+
+    /// Whether a picture fills a 16:9 cell. One that is higher than wide would
+    /// lose most of itself. Before its size is known, it fills.
+    static func fillsCell(_ picture: CGSize?, isSideways: Bool = false) -> Bool {
+        guard let picture, picture.width > 0, picture.height > 0, picture.width != picture.height else { return true }
+        return (picture.width > picture.height) != isSideways
+    }
+
+    /// "5 min. ago", and "now" for a new picture, also with a clock that is off.
+    static func age(of date: Date, now: Date, locale: Locale = .current) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        formatter.dateTimeStyle = .named
+        formatter.locale = locale
+        return formatter.localizedString(for: now.timeIntervalSince(date) < 60 ? now : date, relativeTo: now)
     }
 
     private static func mentions(_ words: [String], in text: String) -> Bool {
