@@ -16,12 +16,16 @@ public struct PrivacyZoneEditorView: View {
     /// The editor renders over it so the user can see what their
     /// rectangles mask. Pass `nil` for a checker-board placeholder.
     public let backgroundImage: PrivacyZoneBackgroundImage?
+    /// False lets a swipe on the picture scroll the page.
+    public let isEditing: Bool
 
     public init(
         model: Binding<PrivacyZoneEditorModel>,
-        backgroundImage: PrivacyZoneBackgroundImage?
+        backgroundImage: PrivacyZoneBackgroundImage?,
+        isEditing: Bool = true
     ) {
         self._model = model
+        self.isEditing = isEditing
         self.backgroundImage = backgroundImage
     }
 
@@ -46,7 +50,7 @@ public struct PrivacyZoneEditorView: View {
                 }
             }
             .contentShape(.rect)
-            .gesture(drawGesture(proxy: proxy))
+            .gesture(drawGesture(proxy: proxy), isEnabled: isEditing)
         }
         // The shape of the whole picture. Cut to another shape, a zone would
         // cover a different part of it than the one it was drawn on.
@@ -101,15 +105,19 @@ public struct PrivacyZoneEditorView: View {
                         Image(systemName: "xmark.circle.fill")
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, .red)
-                            .font(.title3)
+                            // Fixed, because at a large text size it would cover a small zone.
+                            .font(.system(size: 20))
                             .padding(4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove zone \(index + 1)")
+                    .opacity(isEditing ? 1 : 0)
+                    .disabled(!isEditing)
+                    .accessibilityHidden(!isEditing)
                 }
                 .frame(width: frame.width, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
-                .gesture(moveGesture(zone: zone, in: proxy.size))
+                .gesture(moveGesture(zone: zone, in: proxy.size), isEnabled: isEditing)
         }
     }
 

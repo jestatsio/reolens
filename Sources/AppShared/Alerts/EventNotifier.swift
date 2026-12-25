@@ -99,6 +99,11 @@ public final class EventNotifier {
         notifyPerTag[category] ?? Self.defaultNotify(category)
     }
 
+    /// Whether any type of event can post an alert.
+    var hasEventTypeOn: Bool {
+        DetectionType.allCases.contains { isCategoryEnabled($0) }
+    }
+
     /// Per-category default: Motion off (it floods when sustained), every
     /// AI category on.
     public static func defaultNotify(_ category: DetectionType) -> Bool {

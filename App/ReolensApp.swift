@@ -15,7 +15,19 @@ extension Notification.Name {
 @main
 struct ReolensApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var store = CameraStore()
+    @State private var store: CameraStore
+    @State private var alwaysOnMac: AlwaysOnMacSwitch
+
+    init() {
+        let store = CameraStore()
+        _store = State(initialValue: store)
+        _alwaysOnMac = State(initialValue: AlwaysOnMacSwitch(actions: .init(
+            watchAndRelay: { HubController.shared.setRunAsHub($0, store: store) },
+            menuBar: { MenuBarController.shared.setMenuBarMode($0, store: store) },
+            loginItem: { MenuBarController.shared.loginItem },
+            setLoginItem: { try MenuBarController.shared.setLoginItem($0) }
+        )))
+    }
 
     var body: some Scene {
         WindowGroup("Reolens") {
@@ -192,10 +204,14 @@ struct ReolensApp: App {
         }
 
         Settings {
-            SettingsView()
-                .environment(store)
-                .frame(minWidth: 480, minHeight: 320)
+            SettingsView {
+                LocalAPISettings()
+            }
+            .environment(store)
+            .environment(alwaysOnMac)
         }
+        .defaultSize(width: 960, height: 580)
+        .windowResizability(.contentMinSize)
     }
 
     /// Wraps our SwiftUI `AboutView` in a borderless `NSPanel`. We can't use
@@ -268,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `.authorized` or `.denied` and the `.notDetermined` guard
         // makes every subsequent launch a no-op — Apple's notification
         // center only ever prompts once anyway. Users who change their
-        // mind later go through Settings → Notifications, which uses
+        // mind later go through Settings > Alerts, which uses
         // the same `requestPermission` (when notDetermined) or deep-
         // links to System Settings (when denied).
         //
@@ -297,15 +313,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// When the user has opted into menu-bar mode (Settings → General →
-    /// "Run in the menu bar when closed", 0.4.0) OR designated this Mac
-    /// as a Reolens Hub (0.7.0), closing the last window leaves the app
+    /// When the user has opted into menu-bar mode or made this Mac watch
+    /// their cameras (Settings > Always-on Mac), closing the last window leaves the app
     /// running so the menu-bar item / Hub engine keep publishing motion
     /// notifications. AGENTS.md §10 — only honors the flags the user
     /// explicitly flipped on, so default behavior (terminate on last
     /// window close) is unchanged.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        let menuBar = UserDefaults.standard.bool(forKey: MenuBarController.menuBarModeKey)
+        let menuBar = UserDefaults.standard.bool(forKey: AlwaysOnMacSwitch.menuBarModeKey)
         return !(menuBar || AppPreferences.runAsHubIsOn)
     }
 

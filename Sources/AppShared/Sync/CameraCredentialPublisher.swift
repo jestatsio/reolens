@@ -14,22 +14,26 @@ public actor CloudKitCameraCredentialPublisher {
         self.containerID = containerID
     }
 
-    public func publish(_ credentials: [CameraCredential]) async {
-        guard !credentials.isEmpty else { return }
-        guard let db = await authorizedDatabase() else { return }
+    /// Returns whether iCloud saved every record.
+    public func publish(_ credentials: [CameraCredential]) async -> Bool {
+        guard !credentials.isEmpty else { return true }
+        guard let db = await authorizedDatabase() else { return false }
         do {
             // `.allKeys` upserts each stable-ID record; non-atomic so one
             // failure doesn't drop the rest.
-            _ = try await db.modifyRecords(
+            let (saved, _) = try await db.modifyRecords(
                 saving: credentials.map { $0.toRecord() },
                 deleting: [],
                 savePolicy: .allKeys,
                 atomically: false
             )
+            for case .failure(let error) in saved.values { throw error }
             // Count only — NEVER the password (AGENTS.md §3 / §11).
             log.info("Published \(credentials.count, privacy: .public) encrypted camera credential(s)")
+            return true
         } catch {
             log.warning("Credential publish failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 

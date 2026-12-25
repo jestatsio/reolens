@@ -23,7 +23,7 @@ enum ClientJSON {
 /// contract `LiveCameraAPI` implements in-process.
 ///
 /// This is the gateway pattern from reolink-cli, natively: the Mac app
-/// (with Settings → Local API enabled) holds the camera sessions and
+/// (with Local API on in Settings > Advanced) holds the camera sessions and
 /// credentials; the CLI/MCP processes hold only the bearer token and make
 /// LAN requests. No camera password ever reaches this type.
 ///

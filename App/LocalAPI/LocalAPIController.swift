@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import Observation
 import AppShared
 import ReolensServer
 import os
@@ -17,10 +18,13 @@ import os
 /// (`ReolensCore`) and adapter (`LiveCameraAPI`) ship everywhere; only the
 /// persistent host is macOS-first.
 @MainActor
+@Observable
 final class LocalAPIController {
     static let shared = LocalAPIController()
 
     private var server: ReolensAPIServer?
+    /// The API is on, but its server couldn't start.
+    private(set) var startFailed = false
     private let log = Logger(subsystem: "com.reolens.Reolens", category: "LocalAPI")
 
     private init() {}
@@ -60,18 +64,20 @@ final class LocalAPIController {
 
     /// Restart to pick up a regenerated token or a changed port, scope or permission.
     func restart(store: CameraStore) {
-        guard isRunning else { return }
+        guard isRunning || startFailed else { return }
         stop()
         start(store: store)
     }
 
     private func start(store: CameraStore) {
         guard server == nil else { return }
+        startFailed = false
         // Refuse to start without a bearer token. The gateway is fail-closed
         // anyway (a nil token rejects every protected route), but not starting
         // at all is clearer and avoids an open-looking listener (review C1).
         guard let token = LocalAPITokenStore.ensure() else {
             log.error("Local API: could not obtain a bearer token from the Keychain — not starting")
+            startFailed = true
             return
         }
         let port = UInt16(exactly: store.preferences.localAPIPort) ?? 8443
@@ -95,7 +101,10 @@ final class LocalAPIController {
                 // is already in use. Surface in the log and clear the handle so
                 // the toggle can be retried.
                 self.log.error("Local API failed to start: \(String(describing: error), privacy: .public)")
-                if self.server === server { self.server = nil }
+                if self.server === server {
+                    self.server = nil
+                    self.startFailed = true
+                }
             }
         }
     }
@@ -103,6 +112,7 @@ final class LocalAPIController {
     func stop() {
         server?.stop()
         server = nil
+        startFailed = false
     }
 }
 #endif

@@ -23,7 +23,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "preview-prefet
 ///   already running; `stop()` cancels any in-flight sweep so a
 ///   background-to-foreground transition doesn't double up.
 /// - **Honors live-grid mode.** When the user has flipped the grid
-///   to always-live (Settings → General → "Live previews in grid")
+///   to always-live (Settings > Viewing > Live Previews)
 ///   the tiles already stream — no need to prefetch JPEGs in the
 ///   background. We still run on app activation to seed cold-tile
 ///   cases.

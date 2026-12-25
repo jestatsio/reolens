@@ -200,8 +200,12 @@ public enum CloudKitAccountIdentityGuard {
             if stored == liveHash {
                 return .allow
             } else {
-                defaults.set(true, forKey: trustChangedFlagKey)
-                log.error("iCloud account changed since last relay; halting publish")
+                // Settings asks again each time a saved setting changes, so
+                // saving the same flag again would never end.
+                if !trustChangedFlag(defaults: defaults) {
+                    defaults.set(true, forKey: trustChangedFlagKey)
+                    log.error("iCloud account changed since last relay; halting publish")
+                }
                 return .accountChanged
             }
         }

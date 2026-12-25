@@ -221,11 +221,10 @@ public actor CloudKitHubStatusReader {
         self.containerID = containerID
     }
 
-    /// Fetch all `HubStatus` records. Returns an empty array when
-    /// CloudKit is unavailable or the query fails — callers treat that as
-    /// "unknown", never "offline".
-    public func fetchAll() async -> [HubStatus] {
-        guard CloudKitAvailability.canUseCloudKit(containerID: containerID) else { return [] }
+    /// Fetch all `HubStatus` records. Returns nil when CloudKit is
+    /// unavailable or the query fails: "unknown", never "offline" or "not set up".
+    public func fetchAll() async -> [HubStatus]? {
+        guard CloudKitAvailability.canUseCloudKit(containerID: containerID) else { return nil }
         let db = CKContainer(identifier: containerID).privateCloudDatabase
         let query = CKQuery(recordType: HubStatus.recordType, predicate: NSPredicate(value: true))
         do {
@@ -236,9 +235,12 @@ public actor CloudKitHubStatusReader {
                 case .failure: return nil
                 }
             }
+        } catch let error as CKError where error.code == .unknownItem {
+            // iCloud doesn't know this record type, so no Mac ever saved one.
+            return []
         } catch {
             log.warning("Hub status fetch failed: \(error.localizedDescription, privacy: .public)")
-            return []
+            return nil
         }
     }
 }

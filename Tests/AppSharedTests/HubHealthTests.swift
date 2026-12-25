@@ -66,6 +66,19 @@ struct HubHealthTests {
         #expect(!state.showsOfflineBanner)
     }
 
+    @Test("A Mac that was just turned off is off, not online") func freshRoleOff() {
+        let state = HubHealth.evaluate(statuses: [status(ageSeconds: 30, relayOn: false)], now: now, threshold: threshold)
+        #expect(state == .roleOff(name: "Mac mini"))
+    }
+    @Test("A Mac that sends no alerts doesn't hide one that went offline") func offDoesNotHideOffline() {
+        let statuses = [
+            status(id: "a", name: "Mac mini", ageSeconds: 60 * 60, relayOn: true),
+            status(id: "b", name: "MacBook", ageSeconds: 30, relayOn: false)
+        ]
+        let state = HubHealth.evaluate(statuses: statuses, now: now, threshold: threshold)
+        #expect(state == .offline(name: "Mac mini", lastSeen: now.addingTimeInterval(-60 * 60)))
+    }
+
     @Test("Any one fresh hub among several → online")
     func oneFreshAmongStale() {
         let statuses = [

@@ -43,7 +43,12 @@ public final class HubHealth {
     /// foreground transitions (and optionally a short visible-screen
     /// timer). Cheap and deterministic — no push budget.
     public func refresh(now: Date = Date()) async {
-        statuses = await reader.fetchAll()
+        guard let fetched = await reader.fetchAll() else {
+            statuses = []
+            state = .unknown
+            return
+        }
+        statuses = fetched
         state = Self.evaluate(statuses: statuses, now: now, threshold: Self.stalenessThreshold)
     }
 
@@ -67,24 +72,22 @@ public final class HubHealth {
         now: Date,
         threshold: TimeInterval
     ) -> HubAvailability {
-        guard !statuses.isEmpty else { return .noHubEverConfigured }
+        func latest(_ statuses: [HubStatus]) -> HubStatus? {
+            statuses.min { $0.age(at: now) < $1.age(at: now) }
+        }
+        guard let lastSeen = latest(statuses) else { return .noHubEverConfigured }
 
-        // The most-recently-seen hub overall (smallest age) decides
-        // online vs offline — a single live Hub is enough.
-        guard let mostRecent = statuses.min(by: { $0.age(at: now) < $1.age(at: now) }) else {
-            return .noHubEverConfigured
+        // Only Macs that send alerts can be online or offline. One that was
+        // just turned off still has a fresh heartbeat.
+        guard let mostRecent = latest(statuses.filter(\.relayPublisherEnabled)) else {
+            return .roleOff(name: lastSeen.hubDeviceName)
         }
 
+        // A single live one is enough.
         if mostRecent.age(at: now) <= threshold {
             return .online(name: mostRecent.hubDeviceName)
         }
 
-        // All heartbeats are stale. If every known hub had its publisher
-        // switched off, this is a graceful "role off" (neutral, not
-        // alarming); otherwise it's a genuine outage.
-        if statuses.allSatisfy({ !$0.relayPublisherEnabled }) {
-            return .roleOff(name: mostRecent.hubDeviceName)
-        }
         return .offline(
             name: mostRecent.hubDeviceName,
             lastSeen: mostRecent.serverModifiedAt ?? mostRecent.lastSeen

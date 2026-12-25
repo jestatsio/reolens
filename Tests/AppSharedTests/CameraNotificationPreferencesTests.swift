@@ -57,6 +57,20 @@ struct CameraNotificationPreferencesTests {
 
     // MARK: 0.6.3 per-channel mute
 
+    @Test("A hub is muted when it is, or when each of its cameras is")
+    func wholeHubMuted() {
+        let store = Self.makeStore()
+        let hub = UUID()
+        func isMuted() -> Bool { CameraStore.isMuted(hub, channels: [0, 1], preferences: store) }
+        store.setNotificationsEnabled(false, for: hub, channel: 0)
+        #expect(!isMuted())
+        store.setNotificationsEnabled(false, for: hub, channel: 1)
+        #expect(isMuted())
+        let other = UUID()
+        store.setNotificationsEnabled(false, for: other)
+        #expect(CameraStore.isMuted(other, channels: [], preferences: store))
+    }
+
     @Test("Muting one channel leaves siblings notifying")
     func channelMuteIsScoped() {
         let store = Self.makeStore()

@@ -1,27 +1,48 @@
-import SwiftUI
-import OSLog
+import Foundation
+import Observation
 import ReolinkAPI
 
-/// 0.7.0 — coordinator for the "Stream on Apple TV" credential opt-in.
-/// Distinct from the iCloud-Keychain-sync toggle (AGENTS.md §4): this one
-/// publishes camera passwords, **encrypted**, to the user's private
-/// CloudKit database so a tvOS device — which iCloud Keychain can't reach
-/// — can stream. Off by default; explicit; revocable.
+/// The copy of the camera passwords for Apple TV, **encrypted** in the user's private
+/// CloudKit database, because iCloud Keychain doesn't reach a TV (AGENTS.md §4).
+/// `PasswordSharing` turns it on and off. Off by default.
+///
+/// The saved setting has three values. A saved `false` means that a copy may still be
+/// in iCloud. Version 0.10 deleted it at launch, also what other devices had shared
+/// there. Now only the user's press on Remove does.
 @MainActor
 public enum TVCredentialSync {
-    public static let enabledKey = "com.reolens.tvOSCredentialSync"
+    nonisolated public static let enabledKey = "com.reolens.tvOSCredentialSync"
 
-    public static var isEnabled: Bool {
-        UserDefaults.standard.bool(forKey: enabledKey)
+    /// What this device has in iCloud for Apple TV, as far as it knows.
+    package enum Copy: Sendable {
+        case none, on, leftBehind
+    }
+
+    /// What Settings shows about the last upload.
+    @MainActor
+    @Observable
+    package final class State {
+        package fileprivate(set) var uploadFailed = false
+        /// Sharing is being turned on or off. Here and not in the page, because the page
+        /// can be closed, or open in two windows.
+        package var isChanging = false
+    }
+
+    package static let state = State()
+
+    public static var isEnabled: Bool { copy() == .on }
+
+    package static func copy(defaults: UserDefaults = .standard) -> Copy {
+        guard defaults.object(forKey: enabledKey) != nil else { return .none }
+        return defaults.bool(forKey: enabledKey) ? .on : .leftBehind
     }
 
     /// Keep an upload from landing after the passwords are removed.
-    private static var publishing: Task<Void, Never>?
+    private static var publishing: Task<Bool, Never>?
     private static var removing = false
+    private static var hourly: Task<Void, Never>?
 
-    /// Remove the passwords from iCloud, then turn the opt-in off. If they
-    /// couldn't be removed it stays on, because the switch is only shown
-    /// while it is on and would leave no way to try again.
+    /// Removes the passwords from iCloud, and forgets the setting only when iCloud confirms.
     package static func turnOff(
         cameraIDs: [UUID],
         defaults: UserDefaults = .standard,
@@ -31,102 +52,57 @@ public enum TVCredentialSync {
     ) async -> Bool {
         removing = true
         defer { removing = false }
-        await publishing?.value
+        defaults.set(false, forKey: enabledKey)
+        state.uploadFailed = false
+        _ = await publishing?.value    // A running upload must not land after the removal.
         guard await remove(cameraIDs) else { return false }
         defaults.removeObject(forKey: enabledKey)
         return true
     }
 
-    /// Call on launch. Re-publishes all credentials if the opt-in is on, so
-    /// the Apple TV stays current, and finishes an older version's turn-off.
+    /// Call on launch. Uploads the passwords now and every hour while sharing is on, so
+    /// that Apple TV stays current, and has them back if version 0.10 on another
+    /// device deleted them.
     public static func syncAtLaunch(store: CameraStore) {
-        let ids = store.cameras.map(\.id)
-        if !isEnabled {
-            Task { await removeLeftovers(cameraIDs: ids) }
-        } else if !removing {
-            republish(store: store)
+        guard hourly == nil else { return }
+        hourly = Task { [weak store] in
+            while !Task.isCancelled, let current = store {
+                await uploadNow(store: current)
+                try? await Task.sleep(for: .seconds(60 * 60))
+            }
         }
     }
 
-    /// Before 0.10.4, turning the opt-in off saved `false` even when iCloud
-    /// kept the passwords. A saved `false` means they still need removing.
-    package static func removeLeftovers(
-        cameraIDs: [UUID],
-        defaults: UserDefaults = .standard,
-        remove: @MainActor ([UUID]) async -> Bool = {
-            await CloudKitCameraCredentialPublisher().deleteAll(cameraIDs: $0)
-        }
-    ) async {
-        guard defaults.object(forKey: enabledKey) != nil, !defaults.bool(forKey: enabledKey) else { return }
-        _ = await turnOff(cameraIDs: cameraIDs, defaults: defaults, remove: remove)
+    /// Returns whether iCloud has every password, also when there was nothing to do.
+    @discardableResult
+    package static func uploadNow(store: CameraStore) async -> Bool {
+        let saved = await uploadIfOn { await publish(store: store) }
+        // Turned off meanwhile: there is no upload to report.
+        state.uploadFailed = !saved && copy() == .on
+        return saved
     }
 
-    private static func republish(store: CameraStore) {
-        // Gather (cameraID, password) for cameras whose password is on
-        // THIS device. Reads happen on the main actor; the password
-        // strings never touch a log or disk here.
+    /// Never removes anything, whatever the setting says.
+    package static func uploadIfOn(
+        defaults: UserDefaults = .standard, upload: @MainActor () async -> Bool
+    ) async -> Bool {
+        guard copy(defaults: defaults) == .on, !removing else { return true }
+        return await upload()
+    }
+
+    private static func publish(store: CameraStore) async -> Bool {
+        // Only cameras whose password is on THIS device. The passwords never
+        // touch a log or a file here.
         let credentials = store.cameras.compactMap { entry -> CameraCredential? in
             guard let password = store.keychainStore.password(for: entry.id) else { return nil }
             return CameraCredential(cameraID: entry.id, password: password)
         }
         let previous = publishing
-        publishing = Task {
-            await previous?.value
-            await CloudKitCameraCredentialPublisher().publish(credentials)
+        let upload = Task {
+            _ = await previous?.value
+            return await CloudKitCameraCredentialPublisher().publish(credentials)
         }
-    }
-}
-
-/// Settings section for the Apple TV credential opt-in. Hidden until the
-/// Apple TV app ships (0.11), so it can't be turned on. Anyone who turned
-/// it on in an earlier version still sees it, to turn it off.
-public struct CameraCredentialSyncSection: View {
-    @AppStorage(TVCredentialSync.enabledKey) private var enabled: Bool = false
-    @Environment(CameraStore.self) private var store
-    @State private var removing = false
-    @State private var removalFailed = false
-
-    public init() {}
-
-    public var body: some View {
-        if enabled {
-            section
-        }
-    }
-
-    @ViewBuilder
-    private var section: some View {
-        let cloudKitAvailable = CloudKitAvailability.canUseCloudKit(
-            containerID: "iCloud.com.reolens.Reolens"
-        )
-        Section("Apple TV") {
-            Toggle("Stream on Apple TV", isOn: Binding(
-                get: { enabled },
-                set: { on in
-                    guard !on, !removing else { return }
-                    removing = true
-                    let ids = store.cameras.map(\.id)
-                    Task {
-                        removalFailed = await !TVCredentialSync.turnOff(cameraIDs: ids)
-                        removing = false
-                    }
-                }
-            ))
-            .disabled(!cloudKitAvailable || removing)
-            if cloudKitAvailable {
-                Text("The Apple TV app isn't out yet. Your camera passwords are stored encrypted in your private iCloud, ready for it. Turning this off removes them, and hides this switch until the app is released. If you turned it on on other devices, turn it off there too.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if removalFailed {
-                    Label("Couldn't remove your passwords from iCloud, so this is still on. Check your connection, and that you're signed in to the same iCloud account, then try again.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-            } else {
-                Label("iCloud isn't available on this Reolens build.", systemImage: "icloud.slash")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.orange)
-            }
-        }
+        publishing = upload
+        return await upload.value
     }
 }

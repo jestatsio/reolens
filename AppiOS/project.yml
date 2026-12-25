@@ -310,7 +310,7 @@ targets:
   #
   # Drives the highest-risk surfaces end-to-end on the iOS Simulator:
   # - Recordings: open, filter, empty-state copy.
-  # - Notifications: Settings → Notifications → Diagnostics renders.
+  # - Alerts: Settings → Alerts shows the event types.
   # - Activity: opens from Settings.
   #
   # Without real Reolink hardware on a Simulator, the journeys

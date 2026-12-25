@@ -19,9 +19,9 @@ import os
 /// The Hub keeps publishing as long as Reolens is running, including
 /// after the last window closes (see
 /// `applicationShouldTerminateAfterLastWindowClosed`). To have it come
-/// back automatically after a reboot, pair it with "Launch at login"
-/// (`MenuBarController.setLaunchAtLogin`, which uses the sandbox-safe
-/// `SMAppService.mainApp`). The App Store build intentionally ships no
+/// back automatically after a reboot, `AlwaysOnMacSwitch` also turns on
+/// starting at login (`MenuBarController.setLoginItem`, which uses the
+/// sandbox-safe `SMAppService.mainApp`). The App Store build intentionally ships no
 /// headless background LaunchAgent — a login agent that relaunches the
 /// binary itself isn't App Store compatible (AGENTS.md §1 carve-out).
 ///
@@ -38,20 +38,10 @@ final class HubController {
 
     private init() {}
 
-    // MARK: - State for the Settings UI
-
-    /// Whether this Mac is configured as the Hub.
-    var isEnabled: Bool { AppPreferences.runAsHubIsOn }
-
-    /// The live engine, if hosting has started — lets the Settings
-    /// section observe `hostedCameraCount` / `unhostableCameraNames`.
-    var activeEngine: HubEngine? { engine }
-
     // MARK: - Engine lifecycle
 
     /// Start hosting with the given store, creating the engine on first
-    /// use. Synchronous so `activeEngine` is available to the Settings
-    /// UI immediately; the actual connect work runs in a detached task.
+    /// use. The actual connect work runs in a task.
     /// Safe to call repeatedly — `HubEngine.start()` is idempotent, and
     /// reusing one engine keeps the single-`CameraStore`,
     /// single-listener-per-camera invariant.
@@ -78,7 +68,7 @@ final class HubController {
         startEngine(store: store)
     }
 
-    /// Apply the user's "Run this Mac as a Reolens Hub" toggle. Flips the
+    /// Called by `AlwaysOnMacSwitch`. Flips the
     /// runAsHub flag + the CloudKit publisher flag together, and starts /
     /// stops the engine.
     func setRunAsHub(_ enabled: Bool, store: CameraStore) {

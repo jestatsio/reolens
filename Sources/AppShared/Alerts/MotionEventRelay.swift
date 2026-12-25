@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 import CloudKit
 import Security
 import ReolinkBaichuan
@@ -759,3 +762,23 @@ public enum MotionEventRelaySettings {
         return UserDefaults.standard.bool(forKey: subscriberEnabledKey)
     }
 }
+
+#if os(iOS)
+extension MotionEventRelaySettings {
+    /// Starts or stops alerts from the Mac on this device, as saved in
+    /// `subscriberEnabled`. Call it at launch and when the setting changes.
+    ///
+    /// Off never deletes the CloudKit subscription, because the user's other
+    /// devices use the same one.
+    @MainActor
+    public static func applyReceiving() async {
+        guard subscriberEnabled else {
+            UIApplication.shared.unregisterForRemoteNotifications()
+            return
+        }
+        await CloudKitMotionEventSubscriber().installSubscriptionIfNeeded()
+        // It may have been turned off in the meantime.
+        if subscriberEnabled { UIApplication.shared.registerForRemoteNotifications() }
+    }
+}
+#endif

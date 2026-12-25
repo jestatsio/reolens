@@ -9,21 +9,14 @@ import os
 /// surfaces recent motion events, and the `SMAppService` login-item
 /// registration. New in 0.4.0.
 ///
-/// "Run in the menu bar when closed" mode (Settings → General):
+/// The icon and the login item are two parts of Settings > Always-on Mac
+/// (`AlwaysOnMacSwitch`):
 ///
 /// - Closing the main window does NOT terminate the app
 ///   (`applicationShouldTerminateAfterLastWindowClosed` returns false).
-/// - A menu-bar icon shows the most recent events from any active
-///   `CameraSession.aiEventLog` so the user can glance at what's
-///   happening without surfacing the full UI.
-/// - Clicking "Open Reolens" in the popover routes through
-///   `AppIntentFocus.requestFocus` to re-show the window. Quit is its
-///   own row so users can still close the process from the menu bar
-///   when the window is gone.
-///
-/// "Launch at login" is opt-in alongside menu-bar mode and registers
-/// the main app via `SMAppService.mainApp` (macOS 13+). Disabling it
-/// unregisters in the same call.
+/// - A menu-bar icon shows the most recent events of every camera.
+/// - "Open Reolens" in the popover shows the window again. Quit is its own row,
+///   so that users can still end the app when the window is gone.
 ///
 /// The status item is created lazily — instantiating it without the
 /// user opting in adds a permanent menu-bar icon on every launch,
@@ -31,13 +24,6 @@ import os
 @MainActor
 final class MenuBarController {
     static let shared = MenuBarController()
-
-    /// UserDefaults key for "run in menu bar when closed" — read also
-    /// by `AppDelegate.applicationShouldTerminateAfterLastWindowClosed`.
-    static let menuBarModeKey = "com.reolens.menuBarMode"
-    /// UserDefaults key for "launch at login". Distinct from the
-    /// menu-bar flag so the user can opt into one without the other.
-    static let launchAtLoginKey = "com.reolens.launchAtLogin"
 
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -89,10 +75,9 @@ final class MenuBarController {
     }()
 
     /// Read the persisted flag and install or remove the status item
-    /// accordingly. Called on launch and whenever the user flips the
-    /// Settings toggle.
+    /// accordingly. Called on launch.
     func syncFromDefaults(store: CameraStore) {
-        let enabled = UserDefaults.standard.bool(forKey: Self.menuBarModeKey)
+        let enabled = UserDefaults.standard.bool(forKey: AlwaysOnMacSwitch.menuBarModeKey)
         if enabled {
             install(store: store)
         } else {
@@ -163,24 +148,33 @@ final class MenuBarController {
         NSApp.sendAction(#selector(NSApplication.newWindowForTab(_:)), to: nil, from: nil)
     }
 
-    // MARK: - Launch at login
+    /// Saves the setting, and shows or removes the icon.
+    func setMenuBarMode(_ on: Bool, store: CameraStore) {
+        UserDefaults.standard.set(on, forKey: AlwaysOnMacSwitch.menuBarModeKey)
+        syncFromDefaults(store: store)
+    }
 
-    func setLaunchAtLogin(_ enabled: Bool) {
-        let service = SMAppService.mainApp
+    // MARK: - Start at login
+
+    var loginItem: AlwaysOnMacSwitch.LoginItem {
+        switch SMAppService.mainApp.status {
+        case .enabled: .on
+        case .requiresApproval: .needsApproval
+        default: .off
+        }
+    }
+
+    /// Throws only if the item isn't as asked afterwards.
+    func setLoginItem(_ on: Bool) throws {
         do {
-            if enabled {
-                if service.status != .enabled {
-                    try service.register()
-                    log.info("SMAppService.mainApp registered for launch at login")
-                }
+            if on {
+                try SMAppService.mainApp.register()
             } else {
-                if service.status == .enabled {
-                    try service.unregister()
-                    log.info("SMAppService.mainApp unregistered from launch at login")
-                }
+                try SMAppService.mainApp.unregister()
             }
         } catch {
-            log.error("SMAppService toggle failed: \(error.localizedDescription, privacy: .public)")
+            log.error("Login item change failed: \(error.localizedDescription, privacy: .public)")
+            if (loginItem != .off) != on { throw error }
         }
     }
 }
@@ -204,7 +198,7 @@ private struct MenuBarPopoverView: View {
             // 0.7.0 — when this Mac is the always-on Hub, give the user
             // the confidence signal where they expect it: the menu bar.
             if AppPreferences.runAsHubIsOn {
-                Label("This Mac is your Reolens Hub", systemImage: "antenna.radiowaves.left.and.right")
+                Label("This Mac is always on", systemImage: "antenna.radiowaves.left.and.right")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.green)
                     .padding(.horizontal, 14)

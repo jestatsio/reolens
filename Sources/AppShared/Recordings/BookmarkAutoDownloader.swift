@@ -15,7 +15,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "bookmark-autod
 /// - `enqueue(bookmark:sourceURL:)` is idempotent — calling it twice
 ///   for the same bookmark doesn't queue a second download.
 /// - Wi-Fi only by default to avoid surprising cellular usage; a
-///   `Settings → Background downloads on cellular` toggle ships
+///   `Settings > Viewing > Download on Cellular` toggle ships
 ///   later (0.5.2).
 /// - Persists `taskDescription = bookmark.id.uuidString` so a relaunch
 ///   re-binds in-flight tasks to their bookmark records.
@@ -30,7 +30,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
 
     /// 0.5.1 — Post this when the cellular preference flips so the
     /// downloader can invalidate its session and pick up the new
-    /// config. Posted by `BackgroundDownloadsSection`.
+    /// config. Posted by `ViewingSettings`.
     public static let preferencesDidChange = Notification.Name("com.reolens.bookmarkDL.preferencesDidChange")
 
     private static let backgroundIdentifier = "com.reolens.bookmarkDL"

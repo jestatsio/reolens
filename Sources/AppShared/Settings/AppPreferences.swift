@@ -78,7 +78,7 @@ public final class AppPreferences {
         didSet { defaults.set(hasScannedNetwork, forKey: Self.hasScannedNetworkKey) }
     }
 
-    /// 0.7.0 — "Run this Mac as a Reolens Hub" opt-in. When on, this
+    /// 0.7.0 — Settings > Always-on Mac opt-in. When on, this
     /// Mac connects every camera and publishes motion events to the
     /// user's private CloudKit database even with no window open, so it
     /// can act as the always-on listener that drives notifications,
@@ -198,5 +198,10 @@ public final class AppPreferences {
     /// lifecycle wiring). Reads `.standard` for the same reason the others do.
     public static var runLocalAPIIsOn: Bool {
         UserDefaults.standard.bool(forKey: runLocalAPIKey)
+    }
+
+    /// The Local API is for developers, but it's never hidden while it's on.
+    nonisolated public static func showsLocalAPI(developerMode: Bool, isOn: Bool) -> Bool {
+        developerMode || isOn
     }
 }

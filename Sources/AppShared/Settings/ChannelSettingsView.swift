@@ -7,12 +7,10 @@ import UIKit
 import AppKit
 #endif
 
-/// Per-channel settings — currently OSD (on-screen display) toggles for the
-/// camera-name and time overlays the camera bakes into the video stream,
-/// plus the device's AI-detection capability map and battery telemetry.
+/// One camera's settings: what the camera itself stores, and what Reolens does with it.
 ///
 /// Shared across macOS, iPadOS, and iPhone, as the Settings pane of
-/// `ChannelDetailView`. `Form { .formStyle(.grouped) }` renders natively
+/// `ChannelDetailView` and as the camera's page in Settings > Cameras. `Form { .formStyle(.grouped) }` renders natively
 /// on each platform.
 public struct ChannelSettingsView: View {
     let session: CameraSession
@@ -23,12 +21,16 @@ public struct ChannelSettingsView: View {
     @State private var supportedAITypes: [DetectionType] = []
     @State private var isLoading = false
     @State private var isSaving = false
-    @State private var errorMessage: String?
+    /// What went wrong, under the control that failed.
+    @State private var pictureError: String?
+    @State private var zonesError: String?
     /// 0.5.0 Theme C2 — local working set of motion privacy zones.
     /// Populated lazily on view appear; `apply` pushes them back to
     /// the camera through the existing `SetOsd` privacy-mask param.
     @State private var privacyZones = PrivacyZoneEditorModel()
     @State private var privacyZonesDirty = false
+    /// A swipe on the picture draws a zone instead of scrolling the page, so only on request.
+    @State private var isEditingZones = false
     /// 0.5.1 — backdrop image rendered behind the privacy-zone
     /// editor so the user is drawing on top of the actual camera
     /// frame rather than a black rectangle. Loaded from
@@ -40,7 +42,7 @@ public struct ChannelSettingsView: View {
     @State private var openSchedule: Schedule?
 
     private enum Schedule: String, Identifiable {
-        case recording = "Recording Schedule", motion = "Motion Schedule"
+        case recording = "Recording Schedule", motion = "Detection Schedule"
         var id: Self { self }
     }
 
@@ -51,145 +53,19 @@ public struct ChannelSettingsView: View {
 
     public var body: some View {
         Form {
-            Section("On-Screen Display") {
-                if osd != nil {
-                    osdToggles
-                } else if isLoading {
-                    HStack { ProgressView().controlSize(.small); Text("Loading…") }
-                } else if let errorMessage {
-                    Text(errorMessage).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                } else {
-                    Text("No OSD configuration available.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
+            CameraSection(cameraID: session.entry.id, channel: channel)
+            pictureSection
             if !supportedAITypes.isEmpty {
-                Section("AI Detection") {
-                    Text("This channel can detect:").font(.caption).foregroundStyle(.secondary)
-                    ForEach(supportedAITypes, id: \.self) { d in
-                        Label(d.label, systemImage: d.systemImage)
-                    }
+                Section("Detection") {
+                    ForEach(supportedAITypes, id: \.self) { Label($0.label, systemImage: $0.systemImage) }
                 }
             }
-            Section("Channel") {
-                LabeledContent("Name", value: channel.name ?? "—")
-                if let type = channel.typeInfo, !type.isEmpty { LabeledContent("Type", value: type) }
-                LabeledContent("Status", value: channel.isOnline ? (channel.isAsleep ? "Sleeping" : "Online") : "Offline")
-                LabeledContent("Battery powered", value: session.isBatteryPowered(channel: channel.channel) ? "Yes" : "No")
-                if store.developerMode {
-                    // Hardware property — but we expose a manual override
-                    // for Developer mode because some firmwares don't
-                    // report `typeInfo` and our auto-detection relies on
-                    // the live stream starting. Most users should never
-                    // need to touch this.
-                    Toggle("Dual lens (override)", isOn: Binding(
-                        get: { store.isDualLensOverride(deviceID: session.entry.id, channel: channel.channel)
-                               || channel.isDualLens },
-                        set: { newValue in
-                            store.setDualLensOverride(newValue, deviceID: session.entry.id, channel: channel.channel)
-                        }
-                    ))
-                } else {
-                    LabeledContent("Dual lens", value: session.isDualLens(channel: channel.channel) ? "Yes" : "No")
-                }
-                if let battery = session.batteryByChannel[channel.channel] {
-                    LabeledContent("Battery level", value: "\(battery.percent)%")
-                    LabeledContent("Charge status", value: batteryChargeLabel(for: battery))
-                    if let t = battery.temperatureC {
-                        LabeledContent("Battery temperature", value: "\(t) °C")
-                    }
-                }
+            privacyZonesSection
+            Section("Schedules") {
+                Button("Recording Schedule…", systemImage: "calendar") { openSchedule = .recording }
+                Button("Detection Schedule…", systemImage: "bell.badge") { openSchedule = .motion }
             }
-            Section("Motion privacy zones") {
-                Text("Drag on the preview to mask regions from motion detection. Drag a zone to move it; choose × to remove it. Up to \(PrivacyZoneEditorModel.maxZones) zones per camera.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                ZStack(alignment: .topTrailing) {
-                    PrivacyZoneEditorView(
-                        model: Binding(get: { privacyZones }, set: { newValue in
-                            privacyZones = newValue
-                            privacyZonesDirty = true
-                        }),
-                        backgroundImage: privacyBackground
-                    )
-                    .frame(maxWidth: .infinity)
-                    if isLoadingPrivacyBackground, privacyBackground == nil {
-                        // Brief progress overlay while we fetch a
-                        // fresh `cmd=Snap` because the cache is
-                        // empty (first-launch / never-viewed
-                        // channel). Auto-clears the moment the
-                        // image arrives or the load fails.
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("Fetching preview…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.thinMaterial, in: .capsule)
-                        .padding(8)
-                    }
-                }
-                HStack {
-                    Button("Reset zones") {
-                        privacyZones = PrivacyZoneEditorModel()
-                        privacyZonesDirty = true
-                    }
-                    .disabled(privacyZones.zones.isEmpty)
-                    Spacer()
-                    if privacyZonesDirty {
-                        Text("\(privacyZones.zones.count)/\(PrivacyZoneEditorModel.maxZones) zones — unsaved")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text("\(privacyZones.zones.count)/\(PrivacyZoneEditorModel.maxZones) zones")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("Save zones") {
-                        Task { await persistPrivacyZones() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!privacyZonesDirty)
-                }
-            }
-            Section("Recording schedule") {
-                Button("Edit weekly recording schedule…", systemImage: "calendar") { openSchedule = .recording }
-                Text("Set the hours when this camera writes recordings to the hub or SD card. Some firmware (battery-powered cameras paired through a Home Hub, older NVRs) reports the schedule as read-only — the editor reflects that.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Motion-detection schedule") {
-                Button("Edit weekly motion schedule…", systemImage: "bell.badge") { openSchedule = .motion }
-                Text("Set the hours when motion and AI events on this camera fire alarms. Per-tag overrides let you quiet a specific tag (e.g. ignore vehicles overnight while still alerting on people).")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Overlay") {
-                Toggle("Show app badges over video", isOn: Binding(
-                    get: { !store.isAppBadgeHidden(deviceID: session.entry.id, channel: channel.channel) },
-                    set: { shown in
-                        store.setAppBadgeHidden(!shown, deviceID: session.entry.id, channel: channel.channel)
-                    }
-                ))
-                .disabled(!store.showCameraNameOnFeed)
-                if store.showCameraNameOnFeed {
-                    Text("Reolens can show the camera name and a motion / AI indicator over this tile. Turn off for the cleanest possible image, or if the camera's own date / time / name overlay (configured in the OSD section above) is fighting for the same corner.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("App badges over video are globally hidden (new default in 0.5.1). Enable them under Settings → Display first, then this per-channel toggle takes effect.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let info = session.deviceInfo {
-                Section("Device") {
-                    LabeledContent("Model", value: info.model ?? "—")
-                    LabeledContent("Firmware", value: info.firmVer ?? "—")
-                    LabeledContent("Hardware", value: info.hardVer ?? "—")
-                }
-            }
+            deviceSection
         }
         .formStyle(.grouped)
         // 0.5.0 fix — key the load on the (camera, channel) pair so
@@ -206,6 +82,8 @@ public struct ChannelSettingsView: View {
             privacyZones = PrivacyZoneEditorModel()
             privacyZonesDirty = false
             privacyBackground = nil
+            zonesError = nil
+            isEditingZones = false
             loadPrivacyZones()                       // local cache
             // Kick the snapshot load in parallel with the OSD / AI
             // fetches; it's an independent network call so there's
@@ -239,6 +117,111 @@ public struct ChannelSettingsView: View {
             #endif
         }
     }
+
+    // MARK: - Sections
+
+    private var pictureSection: some View {
+        Section("On the Picture") {
+            if osd != nil {
+                osdToggles
+            } else if isLoading {
+                HStack { ProgressView().controlSize(.small); Text("Loading…") }
+            }
+            if let pictureError { problem(pictureError) }
+            Toggle(isOn: Binding(
+                get: { !store.isAppBadgeHidden(deviceID: session.entry.id, channel: channel.channel) },
+                set: { store.setAppBadgeHidden(!$0, deviceID: session.entry.id, channel: channel.channel) }
+            )) {
+                Text("Show Reolens Badges")
+                if !store.showCameraNameOnFeed { Text("Turn on Show Camera Names in Viewing first.") }
+            }
+            .disabled(!store.showCameraNameOnFeed)
+        }
+    }
+
+    private var privacyZonesSection: some View {
+        Section {
+            ZStack(alignment: .topTrailing) {
+                PrivacyZoneEditorView(
+                    model: Binding(get: { privacyZones }, set: { newValue in
+                        privacyZones = newValue
+                        privacyZonesDirty = true
+                    }),
+                    backgroundImage: privacyBackground,
+                    isEditing: isEditingZones
+                )
+                .frame(maxWidth: .infinity)
+                if isLoadingPrivacyBackground, privacyBackground == nil {
+                    ProgressView("Loading the picture…")
+                        .controlSize(.small)
+                        .padding(8)
+                        .background(.background, in: .rect(cornerRadius: 8))
+                        .padding(8)
+                }
+            }
+            LabeledContent("Zones", value: "\(privacyZones.zones.count) of \(PrivacyZoneEditorModel.maxZones)")
+            Toggle(isOn: $isEditingZones) {
+                Text("Edit Zones")
+                if isEditingZones { Text("Drag on the picture to draw a zone, or drag a zone to move it.") }
+            }
+            HStack {
+                Button("Reset") {
+                    privacyZones = PrivacyZoneEditorModel()
+                    privacyZonesDirty = true
+                }
+                .accessibilityLabel("Reset Privacy Zones")
+                .disabled(privacyZones.zones.isEmpty)
+                Spacer()
+                if privacyZonesDirty { Text("Not saved yet").foregroundStyle(.secondary) }
+                Button("Save") { Task { await persistPrivacyZones() } }
+                    .accessibilityLabel("Save Privacy Zones")
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!privacyZonesDirty || isSaving)
+            }
+            // Two buttons in one row of an iPhone form both react to a tap on the row otherwise.
+            .buttonStyle(.borderless)
+            if let zonesError { problem(zonesError) }
+        } header: {
+            Text("Privacy Zones")
+        } footer: {
+            Text("Blacks out parts of the picture, live and in recordings.")
+        }
+    }
+
+    private var deviceSection: some View {
+        Section("Device") {
+            if let type = channel.typeInfo, !type.isEmpty { LabeledContent("Type", value: type) }
+            if let info = session.deviceInfo {
+                LabeledContent("Model", value: info.model ?? "—")
+                LabeledContent("Firmware", value: info.firmVer ?? "—")
+                LabeledContent("Hardware", value: info.hardVer ?? "—")
+            }
+            LabeledContent("Battery powered", value: session.isBatteryPowered(channel: channel.channel) ? "Yes" : "No")
+            if let battery = session.batteryByChannel[channel.channel] {
+                LabeledContent("Battery level", value: "\(battery.percent)%")
+                LabeledContent("Charge status", value: batteryChargeLabel(for: battery))
+                if let t = battery.temperatureC {
+                    LabeledContent("Battery temperature", value: "\(t) °C")
+                }
+            }
+            if store.developerMode {
+                // Some firmware doesn't say that a camera has two lenses.
+                Toggle("Dual lens", isOn: Binding(
+                    get: {
+                        store.isDualLensOverride(deviceID: session.entry.id, channel: channel.channel)
+                            || channel.isDualLens
+                    },
+                    set: { store.setDualLensOverride($0, deviceID: session.entry.id, channel: channel.channel) }
+                ))
+            }
+        }
+    }
+
+    private func problem(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+    }
+
+    // MARK: - Privacy zones
 
     /// The saved picture, for the privacy-zone editor. Nil when it may be turned
     /// another way than the camera sees, because a zone drawn on it would then
@@ -357,7 +340,7 @@ public struct ChannelSettingsView: View {
             get: { osd ?? OsdSettings(channel: channel.channel) },
             set: { osd = $0 }
         )
-        Toggle("Show camera name", isOn: Binding(
+        Toggle("Show Camera Name", isOn: Binding(
             get: { binding.wrappedValue.osdChannel?.isEnabled ?? false },
             set: { newValue in
                 var copy = binding.wrappedValue
@@ -369,21 +352,24 @@ public struct ChannelSettingsView: View {
             }
         ))
         if let name = osd?.osdChannel?.name {
-            TextField("Camera name", text: Binding(
-                get: { name },
-                set: { newValue in
-                    var copy = binding.wrappedValue
-                    var item = copy.osdChannel ?? OsdSettings.OsdItem(enable: 1)
-                    item.name = newValue
-                    copy.osdChannel = item
-                    binding.wrappedValue = copy
-                }
-            ), onCommit: {
-                Task { await persist(binding.wrappedValue) }
-            })
-            .textFieldStyle(.roundedBorder)
+            LabeledContent("Name on the Picture") {
+                TextField("Name on the Picture", text: Binding(
+                    get: { name },
+                    set: { newValue in
+                        var copy = binding.wrappedValue
+                        var item = copy.osdChannel ?? OsdSettings.OsdItem(enable: 1)
+                        item.name = newValue
+                        copy.osdChannel = item
+                        binding.wrappedValue = copy
+                    }
+                ), onCommit: {
+                    Task { await persist(binding.wrappedValue) }
+                })
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+            }
         }
-        Toggle("Show date / time", isOn: Binding(
+        Toggle(isOn: Binding(
             get: { binding.wrappedValue.osdTime?.isEnabled ?? false },
             set: { newValue in
                 var copy = binding.wrappedValue
@@ -393,7 +379,10 @@ public struct ChannelSettingsView: View {
                 binding.wrappedValue = copy
                 Task { await persist(copy) }
             }
-        ))
+        )) {
+            Text("Show Date and Time")
+            Text("The camera draws these, so they are in recordings too.")
+        }
         if isSaving {
             HStack { ProgressView().controlSize(.small); Text("Saving…").font(.caption).foregroundStyle(.secondary) }
         }
@@ -411,7 +400,7 @@ public struct ChannelSettingsView: View {
         // re-fetching so the user sees a "Loading…" spinner rather
         // than the stale toggles.
         osd = nil
-        errorMessage = nil
+        pictureError = nil
         isLoading = true
         defer { isLoading = false }
         do {
@@ -423,19 +412,20 @@ public struct ChannelSettingsView: View {
             }
             osd = env.Osd
         } catch {
-            errorMessage = ConnectFailureMessage.text(for: error)
+            pictureError = CamerasSettings.message(for: error, saving: false)
         }
     }
 
     private func persist(_ settings: OsdSettings) async {
         isSaving = true
+        pictureError = nil
         defer { isSaving = false }
         do {
             try await session.withBackgroundPollingPaused {
                 try await session.client.sendIgnoringValue(Commands.setOsd(settings))
             }
         } catch {
-            errorMessage = ConnectFailureMessage.text(for: error)
+            pictureError = CamerasSettings.message(for: error, saving: true)
         }
     }
 
@@ -455,7 +445,7 @@ public struct ChannelSettingsView: View {
     ///
     /// Firmware variability: not every Reolink build implements
     /// `SetMask`. `rspCode = -9` (notSupport) is treated as a soft
-    /// failure: the zones still persist locally and `errorMessage`
+    /// failure: the zones still persist locally and `zonesError`
     /// surfaces a clear notice. Anything else — bad-credentials,
     /// session-expired, transport — surfaces as a hard error and
     /// the dirty flag stays so the user can retry.
@@ -469,7 +459,7 @@ public struct ChannelSettingsView: View {
             let data = try JSONEncoder().encode(privacyZones.zones)
             UserDefaults.standard.set(data, forKey: key)
         } catch {
-            errorMessage = "Couldn't save privacy zones locally: \(error.localizedDescription)"
+            zonesError = "Couldn't save the zones on this device."
             return
         }
 
@@ -485,15 +475,15 @@ public struct ChannelSettingsView: View {
                 try await session.client.sendIgnoringValue(Commands.setMask(mask))
             }
             privacyZonesDirty = false
-            errorMessage = nil
+            zonesError = nil
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
             // Firmware doesn't implement SetMask. Local persistence
             // already happened — surface the limitation but treat
             // the zones as "saved (local only)".
             privacyZonesDirty = false
-            errorMessage = "This camera's firmware doesn't accept privacy masks via API. Zones saved on this device but won't mask the video stream."
+            zonesError = "This camera can't black out zones. They are saved on this device only."
         } catch {
-            errorMessage = "Couldn't apply privacy zones to camera: \(ConnectFailureMessage.text(for: error))"
+            zonesError = CamerasSettings.message(for: error, saving: true)
         }
     }
 

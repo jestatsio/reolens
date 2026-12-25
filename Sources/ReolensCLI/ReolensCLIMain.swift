@@ -9,7 +9,7 @@ import ReolensMCP
 /// out, stdio for the MCP server) and sets the exit code.
 ///
 /// A client of Reolens for Mac's Local API: set REOLENS_API_TOKEN (copy
-/// it in Settings → Local API) and, if the Mac is remote on your LAN,
+/// it in Settings > Advanced) and, if the Mac is remote on your LAN,
 /// REOLENS_API_URL. Camera passwords never enter this process.
 @main
 struct ReolensCLIMain {

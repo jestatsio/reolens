@@ -220,7 +220,7 @@ public struct CLIRunner: Sendable {
         case let apiError as APIError:
             (code, message, exit) = (apiError.code, apiError.message, CLIExit.apiError)
         case ReolensClientError.unreachable(let reason):
-            (code, message, exit) = ("unreachable", "\(reason). Is Reolens running with Settings -> Local API enabled?", CLIExit.unreachable)
+            (code, message, exit) = ("unreachable", "\(reason). Is Reolens running, with Local API on in Settings > Advanced?", CLIExit.unreachable)
         case ReolensClientError.malformedResponse(let reason):
             (code, message, exit) = ("malformed_response", reason, CLIExit.apiError)
         case is CancellationError:

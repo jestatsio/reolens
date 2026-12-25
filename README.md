@@ -97,8 +97,8 @@ per-channel settings.
 
 ## Command line & AI agents
 
-Enable **Settings → Advanced → Developer Mode → Local HTTP API** on your
-Mac, copy the token, and the same cameras answer to the terminal:
+Turn on **Developer Mode** and then **Local API** in **Settings > Advanced** on
+your Mac, copy the token, and the same cameras answer to the terminal:
 
 ```sh
 export REOLENS_API_TOKEN=…   # copied from Settings

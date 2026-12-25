@@ -85,16 +85,22 @@ public struct AppSectionView: View {
         } else {
             let sessions = store.orderedCameras().compactMap { store.session(for: $0.id) }
             AllRecordingsView(sessions: sessions)
-                // This can be the first screen that needs them. A camera that refused
-                // its password isn't asked again. One without a web API, often a
-                // battery camera, has nothing to search here and may go on sleeping.
-                .task(id: sessions.map { ObjectIdentifier($0) }) {
-                    await withTaskGroup { group in
-                        for session in sessions where session.entry.controlTransport != .baichuan {
-                            group.addTask { await session.connect() }
-                        }
-                    }
+                .connecting(sessions)
+        }
+    }
+}
+
+extension View {
+    /// Connects these cameras while the view is shown, because it can be the first
+    /// screen that needs them. A camera that refused its password isn't asked again.
+    /// One without a web API, often a battery camera, may go on sleeping.
+    func connecting(_ sessions: [CameraSession]) -> some View {
+        task(id: sessions.map { ObjectIdentifier($0) }) {
+            await withTaskGroup { group in
+                for session in sessions where session.entry.controlTransport != .baichuan {
+                    group.addTask { await session.connect() }
                 }
+            }
         }
     }
 }

@@ -21,7 +21,7 @@ public struct RelayDiagnosticsSection: View {
     public init() {}
 
     public var body: some View {
-        Section("Push diagnostics") {
+        Section {
             #if os(iOS)
             subscriberRows
             #elseif os(macOS)
@@ -66,8 +66,8 @@ public struct RelayDiagnosticsSection: View {
         footerHelp(
             "Push notifications on iPhone / iPad ride through Apple's CloudKit on your own iCloud account. " +
             "If APNS is not registered or the CloudKit subscription failed, this device can't receive motion events from your Mac. " +
-            "If you see APNS green and the subscription green but zero silent pushes in 24 h, the issue is likely on the publisher (Mac) side — turn on the macOS “Relay motion events to my other Apple devices” toggle and keep the Mac running. " +
-            "A red “Schema decode” row means CloudKit Production is missing a field that the app needs — see docs/TESTFLIGHT_NOTIFICATIONS.md → Deploying schema changes."
+            "If both are green but no silent push came in 24 hours, look at the Mac: check Always-on Mac in its Settings, and keep it running. " +
+            "A red “Schema decode” row means CloudKit Production is missing a field that the app needs."
         )
     }
     #endif
@@ -88,7 +88,7 @@ public struct RelayDiagnosticsSection: View {
             detail: nil
         )
         footerHelp(
-            "When you enable the relay above, this Mac writes a motion-event record into your iCloud private database every time a camera fires. " +
+            "When Always-on Mac sends alerts, this Mac writes a motion-event record into your iCloud private database every time a camera fires. " +
             "A red “CloudKit publish” row means the most recent attempt failed — most often because iCloud isn't signed in, the iCloud entitlement is missing on this build, or the iCloud account changed since you enrolled."
         )
     }
@@ -272,7 +272,7 @@ public struct RelayDiagnosticsSection: View {
 
     private var publisherDetail: String? {
         guard let at = state.lastPublisherSaveAt else {
-            return "No publish attempts yet. Enable the toggle above and trigger a motion event on a camera."
+            return "No publish attempts yet. Turn on Always-on Mac, then move in front of a camera."
         }
         let outcome = state.lastPublisherSaveOutcome ?? "unknown"
         return "\(DiagnosticsFormatter.humanize(outcome)) \(DiagnosticsFormatter.relative(from: at))"

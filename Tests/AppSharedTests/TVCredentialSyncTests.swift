@@ -1,50 +1,24 @@
-import Testing
 import Foundation
+import Testing
 @testable import AppShared
 
-@Suite("Turning off Stream on Apple TV")
-@MainActor
-struct TVCredentialSyncTests {
-    @Test("It goes off only when the passwords are gone from iCloud", arguments: [true, false])
-    func offOnlyWhenRemoved(removed: Bool) async throws {
-        let defaults = MemoryDefaults()
+@Suite("Turning off the Apple TV copy") @MainActor struct TVCredentialSyncTests {
+    let defaults = MemoryDefaults()
+    init() {
         defaults.set(true, forKey: TVCredentialSync.enabledKey)
+    }
+    @Test("The setting is gone only when iCloud confirms", arguments: [true, false]) func goneOnlyWhenRemoved(removed: Bool) async {
         let ids = [UUID(), UUID()]
         var asked: [UUID] = []
-
-        let result = await TVCredentialSync.turnOff(cameraIDs: ids, defaults: defaults) {
-            asked = $0
-            return removed
-        }
-
-        #expect(result == removed)
+        #expect(await TVCredentialSync.turnOff(cameraIDs: ids, defaults: defaults) { asked = $0; return removed } == removed)
         #expect(asked == ids)
-        #expect(defaults.bool(forKey: TVCredentialSync.enabledKey) == !removed)
+        #expect(TVCredentialSync.copy(defaults: defaults) == (removed ? .none : .leftBehind))
     }
-
-    @Test("Passwords an older version left behind are removed until iCloud confirms")
-    func leftoversAreRemoved() async throws {
-        let defaults = MemoryDefaults()
-        var attempts = 0
-        func launch(removed: Bool) async {
-            await TVCredentialSync.removeLeftovers(cameraIDs: [], defaults: defaults) { _ in
-                attempts += 1
-                return removed
-            }
+    @Test("Nothing is uploaded while the copy is being removed") func noUploadWhileRemoving() async {
+        var uploads = 0
+        _ = await TVCredentialSync.turnOff(cameraIDs: [], defaults: defaults) { [defaults] _ in
+            await TVCredentialSync.uploadIfOn(defaults: defaults) { uploads += 1; return true }
         }
-
-        await launch(removed: true)
-        #expect(attempts == 0, "never used")
-
-        defaults.set(true, forKey: TVCredentialSync.enabledKey)
-        await launch(removed: true)
-        #expect(attempts == 0, "still on")
-
-        defaults.set(false, forKey: TVCredentialSync.enabledKey)
-        await launch(removed: false)
-        #expect(!defaults.bool(forKey: TVCredentialSync.enabledKey))
-        await launch(removed: true)
-        await launch(removed: true)
-        #expect(attempts == 2, "retried once, then done")
+        #expect(uploads == 0)
     }
 }

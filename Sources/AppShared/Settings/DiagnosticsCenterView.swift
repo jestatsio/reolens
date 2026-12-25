@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Browse-and-copy interface for the local `AppErrorRecorder` store.
-/// Reachable from Settings → Advanced → "Diagnostics Center".
+/// Reachable from Settings → Advanced → "Diagnostics".
 ///
 /// AGENTS.md §5: this view never sends data off-device. "Copy
 /// diagnostic bundle" emits to the OS share sheet / pasteboard for the
@@ -21,7 +21,7 @@ public struct DiagnosticsCenterView: View {
 
     public var body: some View {
         contentList
-            .navigationTitle("Diagnostics Center")
+            .navigationTitle("Diagnostics")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
