@@ -14,6 +14,7 @@ public struct H264Depacketizer: Sendable {
         public let isKeyframe: Bool   // type 5 = IDR
     }
 
+    static let maxNAL = 16 * 1024 * 1024
     private var fragmentBuffer = Data()
     private var fragmentHeader: UInt8 = 0
     private var inFragment = false
@@ -57,6 +58,12 @@ public struct H264Depacketizer: Sendable {
             return []
         }
         guard inFragment else { return [] }
+        // No picture is this big: its end never came.
+        guard fragmentBuffer.count <= Self.maxNAL else {
+            fragmentBuffer = Data()
+            inFragment = false
+            return []
+        }
         fragmentBuffer.append(payload.subdata(in: (payload.startIndex + 2)..<payload.endIndex))
         if end {
             let nal = makeNAL(fragmentBuffer)
