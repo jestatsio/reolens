@@ -370,6 +370,9 @@ targets:
           - "iCloud.com.reolens.Reolens"
         com.apple.developer.icloud-services:
           - CloudKit
+        # The TV app gets no pushes. App Store Connect refuses a tvOS app that
+        # uses iCloud without this.
+        aps-environment: production
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
