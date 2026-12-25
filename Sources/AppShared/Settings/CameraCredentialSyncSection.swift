@@ -40,9 +40,8 @@ public enum TVCredentialSync {
         return defaults.bool(forKey: enabledKey) ? .on : .leftBehind
     }
 
-    /// Keep an upload from landing after the passwords are removed.
-    private static var publishing: Task<Bool, Never>?
-    private static var removing = false
+    /// The last upload or removal in the queue.
+    private static var last: Task<Void, Never>?
     private static var hourly: Task<Void, Never>?
     private static var changed: Task<Void, Never>?
 
@@ -54,15 +53,15 @@ public enum TVCredentialSync {
             await CloudKitCameraCredentialPublisher().deleteAll(cameraIDs: $0)
         }
     ) async -> Bool {
-        removing = true
-        defer { removing = false }
+        // Uploads that still wait see this and do nothing.
         defaults.set(false, forKey: enabledKey)
         state.uploadFailed = false
-        _ = await publishing?.value    // A running upload must not land after the removal.
-        guard await remove(cameraIDs) else { return false }
-        defaults.removeObject(forKey: enabledKey)
-        defaults.removeObject(forKey: removalsKey)
-        return true
+        return await inOrder {
+            guard await remove(cameraIDs) else { return false }
+            defaults.removeObject(forKey: enabledKey)
+            defaults.removeObject(forKey: removalsKey)
+            return true
+        }
     }
 
     /// Call on launch. Uploads the passwords now and every hour while sharing is on, so
@@ -72,19 +71,23 @@ public enum TVCredentialSync {
         guard hourly == nil else { return }
         hourly = Task { [weak store] in
             while !Task.isCancelled, let current = store {
-                if !current.listIsUnreadable {
-                    await retryRemovals(keeping: Set(current.cameras.map(\.id)))
-                }
+                // A camera that came back can be missing in a list that isn't complete.
+                if current.listIsComplete { await remove([], from: current) }
                 await uploadNow(store: current)
                 try? await Task.sleep(for: .seconds(60 * 60))
             }
         }
     }
 
+    /// Removes the records of cameras that are no longer in this list.
+    static func remove(_ ids: [UUID], from store: CameraStore) async {
+        await remove(ids, inUse: { Set(store.cameras.map(\.id)) })
+    }
+
     /// Call when the list or a password changed. Waits two seconds, so that a few
     /// changes in a row make one upload.
     static func camerasChanged(store: CameraStore) {
-        guard isEnabled, !removing else { return }
+        guard isEnabled else { return }
         changed?.cancel()
         changed = Task { [weak store] in
             try? await Task.sleep(for: .seconds(2))
@@ -96,28 +99,25 @@ public enum TVCredentialSync {
     /// Deletes the records of removed cameras, now or, when iCloud can't be reached,
     /// at a later launch or hour. Also while sharing is off here: another device may
     /// have shared the camera.
+    /// - Parameter inUse: The cameras in the list. Asked right before the removal,
+    ///   because a camera can come back while it waits.
     package static func remove(
         _ ids: [UUID],
+        inUse: @MainActor () -> Set<UUID>,
         defaults: UserDefaults = .standard,
         delete: @MainActor ([UUID]) async -> Bool = { await CloudKitCameraCredentialPublisher().delete(cameraIDs: $0) }
     ) async {
         let waiting = removals(defaults)
-        let all = waiting + ids.filter { !waiting.contains($0) }
-        guard !all.isEmpty else { return }
-        save(all, defaults)
-        _ = await publishing?.value    // A running upload must not land after the removal.
-        guard await delete(all) else { return }
-        save(removals(defaults).filter { !all.contains($0) }, defaults)
-    }
-
-    /// - Parameter keeping: The cameras in the list. One that came back is no longer removed.
-    package static func retryRemovals(
-        keeping: Set<UUID>,
-        defaults: UserDefaults = .standard,
-        delete: @MainActor ([UUID]) async -> Bool = { await CloudKitCameraCredentialPublisher().delete(cameraIDs: $0) }
-    ) async {
-        save(removals(defaults).filter { !keeping.contains($0) }, defaults)
-        await remove([], defaults: defaults, delete: delete)
+        save(waiting + ids.filter { !waiting.contains($0) }, defaults)
+        _ = await inOrder {
+            let used = inUse()
+            let removed = removals(defaults).filter { !used.contains($0) }
+            save(removed, defaults)
+            guard !removed.isEmpty else { return true }
+            guard await delete(removed) else { return false }
+            save(removals(defaults).filter { !removed.contains($0) }, defaults)
+            return true
+        }
     }
 
     private static func removals(_ defaults: UserDefaults) -> [UUID] {
@@ -136,7 +136,8 @@ public enum TVCredentialSync {
     /// Returns whether iCloud has every password, also when there was nothing to do.
     @discardableResult
     package static func uploadNow(store: CameraStore) async -> Bool {
-        let saved = await uploadIfOn { await publish(store: store) }
+        // In its own task, so that a cancelled caller doesn't stop it halfway.
+        let saved = await Task { await uploadIfOn { await publish(store: store) } }.value
         // Turned off meanwhile: there is no upload to report.
         state.uploadFailed = !saved && copy() == .on
         return saved
@@ -146,8 +147,12 @@ public enum TVCredentialSync {
     package static func uploadIfOn(
         defaults: UserDefaults = .standard, upload: @MainActor () async -> Bool
     ) async -> Bool {
-        guard copy(defaults: defaults) == .on, !removing else { return true }
-        return await upload()
+        guard copy(defaults: defaults) == .on else { return true }
+        return await inOrder {
+            // It can be turned off while this waits.
+            guard copy(defaults: defaults) == .on else { return true }
+            return await upload()
+        }
     }
 
     /// Only cameras whose password is on this device. None of it touches a log or a file.
@@ -162,14 +167,17 @@ public enum TVCredentialSync {
     }
 
     private static func publish(store: CameraStore) async -> Bool {
-        let previous = publishing
-        let upload = Task {
-            _ = await previous?.value
-            // Read here and not before the wait, so that a camera removed meanwhile stays out.
-            return await CloudKitCameraCredentialPublisher().publish(
-                credentials(for: store.cameras) { store.keychainStore.password(for: $0) })
-        }
-        publishing = upload
-        return await upload.value
+        await CloudKitCameraCredentialPublisher().publish(
+            credentials(for: store.cameras) { store.keychainStore.password(for: $0) })
+    }
+
+    /// One upload or removal at a time, so that none undoes a newer one.
+    private static func inOrder(_ work: @MainActor () async -> Bool) async -> Bool {
+        let previous = last
+        let (finished, finish) = AsyncStream<Void>.makeStream()
+        last = Task { for await _ in finished {} }
+        defer { finish.finish() }
+        await previous?.value
+        return await work()
     }
 }

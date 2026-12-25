@@ -46,7 +46,7 @@ struct AppleTVSharingTests {
         let defaults = MemoryDefaults()
         var asked: [[UUID]] = []
         func remove(_ ids: [UUID], online: Bool) async {
-            await TVCredentialSync.remove(ids, defaults: defaults) {
+            await TVCredentialSync.remove(ids, inUse: { [] }, defaults: defaults) {
                 asked.append($0)
                 return online
             }
@@ -66,10 +66,10 @@ struct AppleTVSharingTests {
     func cameBack() async {
         let defaults = MemoryDefaults()
         let porch = UUID(), yard = UUID()
-        await TVCredentialSync.remove([porch, yard], defaults: defaults) { _ in false }
+        await TVCredentialSync.remove([porch], inUse: { [] }, defaults: defaults) { _ in false }
         var asked: [[UUID]] = []
-        await TVCredentialSync.retryRemovals(keeping: [porch], defaults: defaults) { asked.append($0); return true }
-        await TVCredentialSync.retryRemovals(keeping: [porch], defaults: defaults) { asked.append($0); return true }
+        await TVCredentialSync.remove([yard], inUse: { [porch] }, defaults: defaults) { asked.append($0); return true }
+        await TVCredentialSync.remove([], inUse: { [porch] }, defaults: defaults) { asked.append($0); return true }
         #expect(asked == [[yard]])
         #expect(defaults.object(forKey: TVCredentialSync.removalsKey) == nil)
     }
@@ -78,10 +78,30 @@ struct AppleTVSharingTests {
     func removedMeanwhile() async {
         let defaults = MemoryDefaults()
         let porch = UUID(), yard = UUID()
-        await TVCredentialSync.remove([porch], defaults: defaults) { _ in
-            await TVCredentialSync.remove([yard], defaults: defaults) { _ in false }
+        var second: Task<Void, Never>?
+        await TVCredentialSync.remove([porch], inUse: { [] }, defaults: defaults) { _ in
+            let task = Task { await TVCredentialSync.remove([yard], inUse: { [] }, defaults: defaults) { _ in false } }
+            second = task
+            while defaults.stringArray(forKey: TVCredentialSync.removalsKey)?.contains(yard.uuidString) != true { await Task.yield() }
             return true
         }
+        await second?.value
         #expect(defaults.stringArray(forKey: TVCredentialSync.removalsKey) == [yard.uuidString])
+    }
+
+    @Test("An upload that waits while sharing is turned off doesn't happen")
+    func turnedOffWhileWaiting() async {
+        let defaults = MemoryDefaults()
+        defaults.set(true, forKey: TVCredentialSync.enabledKey)
+        var waiting: Task<Bool, Never>?
+        _ = await TVCredentialSync.uploadIfOn(defaults: defaults) {
+            let task = Task { await TVCredentialSync.uploadIfOn(defaults: defaults) { defaults.set(true, forKey: "uploaded"); return true } }
+            waiting = task
+            await Task.yield()
+            defaults.set(false, forKey: TVCredentialSync.enabledKey)
+            return true
+        }
+        _ = await waiting?.value
+        #expect(defaults.object(forKey: "uploaded") == nil)
     }
 }

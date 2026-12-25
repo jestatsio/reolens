@@ -73,11 +73,11 @@ Settings > iCloud & Passwords > "Share camera passwords" (`PasswordSharing`) is 
 
 | Saved Apple TV value | At launch and every hour | In Settings |
 |---|---|---|
-| none | Nothing | Off |
-| `true` | Uploads. Never deletes | On |
-| `false` | **Nothing.** A saved `false` never deletes at launch | "Old copy in iCloud", with Remove |
+| none | Uploads nothing | Off |
+| `true` | Uploads | On |
+| `false` | **Uploads nothing.** A saved `false` never deletes at launch | "Old copy in iCloud", with Remove |
 
-Turning the switch off and Remove delete the whole Apple TV copy. Removing a camera deletes its record, also if sharing is off on that device. Without a connection, its ID waits under `com.reolens.tvOSCredentialRemovals` for the next hour or launch. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
+With each value, the records of cameras the user removed are deleted then, if that is still waiting. Turning the switch off and Remove delete the whole Apple TV copy. Removing a camera deletes its record, also if sharing is off on that device. Without a connection, its ID waits under `com.reolens.tvOSCredentialRemovals` for the next hour or launch. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
 
 iCloud Keychain behavior:
 

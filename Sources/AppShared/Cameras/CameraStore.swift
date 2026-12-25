@@ -356,6 +356,8 @@ public final class CameraStore {
 
     /// There is a saved list, but it can't be read right now.
     public private(set) var listIsUnreadable = false
+    /// Whether iCloud has answered, so that no camera is missing in the list.
+    var listIsComplete: Bool { !listIsUnreadable && listPersistence.lastReadWasComplete }
     /// Whether any camera has a password on this device. Nil when that can't be
     /// told, because the list or the Keychain can't be read.
     var hasAnyPassword: Bool? {
@@ -609,7 +611,8 @@ public final class CameraStore {
     public func remove(_ id: CameraEntry.ID) {
         cameras.removeAll { $0.id == id }
         guard save() else { return }
-        if isUsersHome { Task { await TVCredentialSync.remove([id]) } }
+        // Here too, because a list that isn't complete doesn't say it in `show`.
+        if isUsersHome { Task { await TVCredentialSync.remove([id], from: self) } }
         if let session = sessions.removeValue(forKey: id) {
             Task { await session.disconnect() }
         }
@@ -1065,6 +1068,12 @@ public final class CameraStore {
            cameras.contains(where: { $0.id == open }), !entries.contains(where: { $0.id == open }) {
             selection = nil
         }
+        if isUsersHome, let saved, saved != entries {
+            let removed = listPersistence.lastReadWasComplete
+                ? saved.map(\.id).filter { id in !entries.contains { $0.id == id } } : []
+            if !removed.isEmpty { Task { await TVCredentialSync.remove(removed, from: self) } }
+            TVCredentialSync.camerasChanged(store: self)
+        }
         cameras = entries
         saved = entries
         committed = entries
@@ -1167,7 +1176,6 @@ public final class CameraStore {
     private func save() -> Bool {
         do {
             try write()
-            if isUsersHome { TVCredentialSync.camerasChanged(store: self) }
             return true
         } catch {
             cameras = committed
@@ -1211,13 +1219,7 @@ public final class CameraStore {
         // The first list read after launch can be our own, so it proves nothing.
         if saved != nil { startedList = false }
         if hasNoList { reopenLastCamera(in: stored) }
-        // A list that may be missing some doesn't say which were removed.
-        let removed = listPersistence.lastReadWasComplete
-            ? cameras.map(\.id).filter { id in !stored.contains { $0.id == id } } : []
         show(stored)
-        guard isUsersHome else { return }
-        if !removed.isEmpty { Task { await TVCredentialSync.remove(removed) } }
-        TVCredentialSync.camerasChanged(store: self)
     }
 }
 
