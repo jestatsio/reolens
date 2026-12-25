@@ -18,11 +18,13 @@ struct DemoDoorsTests {
         "NLSearchHistory.shared": ["HomePlaces.swift"],
         "EventDescriptions.shared": [
             "ActivityView.swift",           // skips it in the demo
-            "LateDescriptions.swift",       // fetched by the user's Activity only
+            "LateDescriptions.swift",       // fetched by the user's Activity and Recordings only
+            "AllRecordingsView.swift", "ClipView.swift", // skip it in the demo
+            "DigestDetailView.swift",       // the user's own digest
             "DescriptionSwitch.swift",      // the user pressed the switch
         ],
         "LateDescriptions.shared": [
-            "ActivityView.swift",           // skips it in the demo
+            "ActivityView.swift", "AllRecordingsView.swift", "RecordingsView.swift", // skip it in the demo
             "DescriptionSwitch.swift",      // the user pressed the switch
         ],
         "HubExpansionStore.shared": ["HomePlaces.swift"],
@@ -53,6 +55,7 @@ struct DemoDoorsTests {
         "CameraNotificationPreferences.shared": [
             "CameraStore.swift",                        // skips it for a sample camera
             "PerCameraNotificationsSection.swift", "CamerasSettings.swift", "CameraIntents.swift", "LiveCameraAPI.swift", // the user's home
+            "ClipView.swift",                           // skips it in the demo
         ],
         "BookmarkAutoDownloader.shared": [
             "BookmarkAutoDownloader.swift", "RecordingActions.swift", // only for a bookmark, and the demo has none

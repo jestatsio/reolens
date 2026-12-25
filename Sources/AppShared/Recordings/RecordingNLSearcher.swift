@@ -49,6 +49,32 @@ public struct RecordingNLSearcher: Sendable {
         )
     }
 
+    // MARK: - Descriptions
+
+    /// The descriptions with every word of `prompt` that means something, newest first.
+    /// A word can also be in the camera's name, but not all of them: that finds a camera.
+    public func matches(prompt: String, in descriptions: [EventDescription], now: Date = Date()) -> [EventDescription] {
+        let words = SearchWords.set(
+            SearchWords.split(prompt)
+                .filter { $0.count > 2 && !Self.stopwords.contains($0) && !Self.fillers.contains($0) && Int($0) == nil }
+                .joined(separator: " ")
+        )
+        guard !words.isEmpty else { return [] }
+        let dates = Self.parseDateRange(prompt.lowercased(), now: now)
+        return descriptions.filter { description in
+            if let dates, !dates.contains(description.time) { return false }
+            let text = SearchWords.set(description.text), name = SearchWords.set(description.cameraName)
+            return words.isSubset(of: text.union(name)) && !words.isDisjoint(with: text.subtracting(name))
+        }
+        .sorted { $0.time > $1.time }
+    }
+
+    /// Words for dates, and words that say nothing about what is in a picture.
+    private static let fillers = Set("""
+        today yesterday last past this week weekend day days
+        show find with from clip clips recording recordings video videos all for was were
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+
     // MARK: - Tag parsing
 
     /// Tag keyword table. Matched against whole words, so every

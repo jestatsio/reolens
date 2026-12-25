@@ -22,8 +22,17 @@ public struct AllRecordingsView: View {
     /// - Parameter places: Where the home of these cameras keeps things.
     public init(sessions: [CameraSession], places: HomePlaces) {
         self.sessions = sessions
-        self._model = State(wrappedValue: AllRecordingsModel(cache: places.recordingLists, index: places.recordings))
-        self._search = State(wrappedValue: RecordingSearch(index: places.recordings, history: places.searches))
+        let isUsersHome = places.sample == nil
+        let descriptions: @MainActor () async -> [EventDescription] = {
+            guard isUsersHome else { return [] }
+            return await EventDescriptions.shared.all()
+        }
+        self._model = State(wrappedValue: AllRecordingsModel(
+            cache: places.recordingLists, index: places.recordings, descriptions: descriptions
+        ))
+        self._search = State(wrappedValue: RecordingSearch(
+            index: places.recordings, history: places.searches, descriptions: descriptions
+        ))
     }
 
     public var body: some View {
@@ -36,6 +45,14 @@ public struct AllRecordingsView: View {
             .task(id: scope.reloadKey(day: day)) { await model.reload(scope, day: day) }
             .task(id: sessions.map(\.entry.id)) { await loadBookmarks() }
             .task(id: searchText) { await search.run(searchText, cameras: searchHints) }
+            .task(id: sessions.map(\.entry.id)) {
+                guard isUsersHome else { return }
+                for await _ in NotificationCenter.default.notifications(named: EventDescriptions.didChange) {
+                    await model.descriptionsChanged(scope)
+                    await search.run(searchText, cameras: searchHints)
+                }
+            }
+            .onActive { if isUsersHome { Task { await LateDescriptions.shared.fetch() } } }
             // Back after it hadn't answered. One whose cameras weren't known changes the
             // reload key instead.
             .onChange(of: connected) { before, now in
@@ -58,10 +75,12 @@ public struct AllRecordingsView: View {
             isLoadingDetails: model.isLoadingDetails, hasLoadedBookmarks: actions.hasLoadedBookmarks, missing: missing,
             cannotSearch: unsearchable.reason
         )
+        let described = isSearching ? search.described.filter(filter.allows) : []
         return Group {
             if isSearching {
                 RecordingSearchResults(
-                    search: search, text: $searchText, sections: sections, handlers: handlers, showAll: showAll
+                    search: search, text: $searchText, sections: sections, described: described, cameras: cameras,
+                    handlers: handlers, showAll: showAll, showDay: showDay
                 )
             } else {
                 RecordingsShelfView(
@@ -79,7 +98,8 @@ public struct AllRecordingsView: View {
         }
         .modifier(RecordingsBar(
             day: $day, filter: $filter, cameras: cameras, bookmarks: bookmarks.count,
-            subtitle: state.subtitle(shown: shown, isLoading: isLoading),
+            // Descriptions aren't clips.
+            subtitle: shown == 0 && !described.isEmpty ? "" : state.subtitle(shown: shown, isLoading: isLoading),
             picksDay: !showsAllDays,
             daysWithClips: daysWithClips, refresh: refresh
         ) {
@@ -179,8 +199,11 @@ public struct AllRecordingsView: View {
         }
     }
 
+    /// The demo has no descriptions or bookmarks, and must not touch the user's.
+    private var isUsersHome: Bool { store.places.sample == nil }
+
     private func loadBookmarks() async {
-        guard store.places.sample == nil else { return }
+        guard isUsersHome else { return }
         await actions.loadBookmarks(of: sessions.map(\.entry.id))
     }
 
@@ -195,6 +218,13 @@ public struct AllRecordingsView: View {
     }
 
     private func showAll() { filter = RecordingFilter() }
+
+    /// All clips of the day that a description is from.
+    private func showDay(_ day: Date) {
+        self.day = day
+        filter = RecordingFilter()
+        searchText = ""
+    }
 
     /// Also those of a camera that isn't connected, under the name of its device.
     private func bookmarkItems(_ cameras: [CameraChannelKey]) -> [RecordingItem] {

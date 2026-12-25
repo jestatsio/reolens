@@ -15,6 +15,8 @@ public struct DigestDetailView: View {
     public let requestedDay: Date?
     @Environment(\.dismiss) private var dismiss
     @State private var digest: SharedContainer.DailyDigestRecord?
+    /// What the descriptions of its day say, one line per camera.
+    @State private var seen: [String] = []
 
     public init(requestedDay: Date? = nil) {
         self.requestedDay = requestedDay
@@ -50,11 +52,24 @@ public struct DigestDetailView: View {
         #endif
         .task {
             digest = SharedContainer.readMostRecentDigest()
+            guard let day = digest?.day else { return }
+            let changes = NotificationCenter.default.notifications(named: EventDescriptions.didChange)
+            seen = await Self.seen(on: day)
+            for await _ in changes { seen = await Self.seen(on: day) }
         }
+    }
+
+    private static func seen(on day: Date) async -> [String] {
+        EventSummarizer.lines(await EventDescriptions.shared.all().onDay(day, calendar: .autoupdatingCurrent))
     }
 
     @ViewBuilder
     private func content(_ digest: SharedContainer.DailyDigestRecord) -> some View {
+        if !seen.isEmpty {
+            Section("What was seen") {
+                ForEach(seen, id: \.self) { Text($0) }
+            }
+        }
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(digest.totalEvents)")

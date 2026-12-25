@@ -21,6 +21,8 @@ struct ClipView: View {
     @State private var playback = ClipPlayback()
     @State private var export = ClipExport()
     @State private var lastPicture: Data?
+    /// What was seen in the clip with this ID.
+    @State private var described: (clip: PlayableRecording.ID, text: String)?
     @State private var showsInfo = Self.startsWithInfo
 
     /// - Parameters:
@@ -75,6 +77,7 @@ struct ClipView: View {
                 let picture = await ClipPictureView.lastPicture(of: recording.cameraID, channel: recording.channel)
                 if !Task.isCancelled { lastPicture = picture }
             }
+            .task(id: Describing(clip: recording.id, isPlaying: playback.state == .playing)) { await describe() }
             .task(id: recording.cameraID) {
                 if shared == nil, !isDemo { await own.loadBookmarks(of: [recording.cameraID]) }
             }
@@ -87,7 +90,7 @@ struct ClipView: View {
             lastPicture: lastPicture, resolution: resolution, quality: quality, qualities: qualities,
             pending: playback.pending, choose: { choose($0) }, retry: retry, bookmark: bookmark,
             shared: shareable, export: { save(to: $0) },
-            rows: rows, strip: strip, showsInfo: $showsInfo
+            rows: rows, sentence: sentence, strip: strip, showsInfo: $showsInfo
         ) {
             if let player = playback.engine?.player { AVPlayerSurface(player: player) }
         }
@@ -154,6 +157,59 @@ struct ClipView: View {
             storedOn: store?.cameras.first { $0.id == recording.cameraID }?.displayName ?? "",
             isOnDevice: isOnDevice, size: playback.engine?.totalBytes, resolution: resolution
         )
+    }
+
+    // MARK: - Its AI description
+
+    private struct Describing: Equatable {
+        let clip: PlayableRecording.ID
+        /// Before that there is only a saved one.
+        let isPlaying: Bool
+    }
+
+    private var sentence: String? {
+        guard let described, described.clip == recording.id, DescriptionSwitch.shared.isOn else { return nil }
+        return described.text
+    }
+
+    /// The saved description of this clip, or a new one. That stays on this device.
+    private func describe() async {
+        let clip = recording
+        guard !isDemo, let start = clip.startDate, described?.clip != clip.id else { return }
+        let saved = await EventDescriptions.shared.all()
+            .text(cameraID: clip.cameraID, channel: clip.channel, from: start, to: clip.endDate ?? start)
+        if Task.isCancelled { return }
+        if let saved {
+            described = (clip.id, saved)
+            return
+        }
+        guard playback.state == .playing, DescriptionSwitch.isOnNow, OnDeviceModel.availability == .available,
+              CameraNotificationPreferences.shared.isNotificationsEnabled(for: clip.cameraID, channel: clip.channel)
+        else { return }
+        let new = await ClipDescription.sentence(detections: clip.detections) { await picture(at: $0) }
+        guard let new, !Task.isCancelled else { return }
+        described = (clip.id, new.text)
+        await EventDescriptions.shared.add([EventDescription(
+            cameraID: clip.cameraID, channel: clip.channel, cameraName: clip.cameraName,
+            detection: new.detection, time: start, text: new.text
+        )])
+    }
+
+    /// From what the player loads, so that nothing is loaded twice.
+    private func picture(at position: Double) async -> CGImage? {
+        guard let asset = playback.engine?.player?.currentItem?.asset else { return nil }
+        // Not Sendable, but `cancelAllCGImageGeneration()` is meant to be called while it works.
+        nonisolated(unsafe) let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 640, height: 0)
+        generator.requestedTimeToleranceBefore = .positiveInfinity
+        generator.requestedTimeToleranceAfter = .positiveInfinity
+        return await withTaskCancellationHandler {
+            guard let duration = try? await asset.load(.duration).seconds, duration.isFinite else { return nil }
+            return try? await generator.image(at: CMTime(seconds: duration * position, preferredTimescale: 600)).image
+        } onCancel: {
+            generator.cancelAllCGImageGeneration()
+        }
     }
 
     // MARK: - Its camera and bookmark
