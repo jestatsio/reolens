@@ -72,12 +72,7 @@ struct ReolensiOSApp: App {
                     // handler; that handler does the local-notification
                     // fan-out. AGENTS.md §5 — runs inside the user's
                     // own iCloud account, no Reolens server.
-                    if MotionEventRelaySettings.subscriberEnabled {
-                        await CloudKitMotionEventSubscriber().installSubscriptionIfNeeded()
-                        await MainActor.run {
-                            UIApplication.shared.registerForRemoteNotifications()
-                        }
-                    }
+                    await MotionEventRelaySettings.applyReceiving()
 
                     // 0.7.0 — if Apple TV credential sync is on, re-publish
                     // the encrypted credentials so the TV picks up password

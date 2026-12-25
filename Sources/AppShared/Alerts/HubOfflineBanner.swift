@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// 0.7.0 — the cross-platform "Hub offline — notifications paused"
-/// banner. Shown on iPhone, iPad, macOS, and Apple TV when the always-on
+/// 0.7.0 — the cross-platform "Always-on Mac is offline" banner. Shown on iPhone, iPad, macOS, and Apple TV when the always-on
 /// Reolens Hub's CloudKit heartbeat has gone stale, so a user whose
 /// alerts went quiet immediately understands why (rather than assuming
 /// nothing happened).
@@ -25,7 +24,7 @@ public struct HubOfflineBanner: View {
                     .foregroundStyle(.orange)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Hub offline — notifications paused")
+                    Text("Always-on Mac is offline. Alerts are paused.")
                         .font(.callout.weight(.semibold))
                     Text("\(name) · last seen \(lastSeen.formatted(.relative(presentation: .named)))")
                         .font(.caption)
@@ -39,7 +38,7 @@ public struct HubOfflineBanner: View {
             .transition(.move(edge: .top).combined(with: .opacity))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(
-                "Hub offline. Notifications paused. \(name) last seen \(lastSeen.formatted(.relative(presentation: .named)))."
+                "Always-on Mac is offline. Alerts are paused. \(name) last seen \(lastSeen.formatted(.relative(presentation: .named)))."
             )
         }
     }
