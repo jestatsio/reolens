@@ -75,6 +75,15 @@ extension ConnectFailureMessage.Reason {
         }
     }
 
+    /// What to do about it, or what to tell support. Nil when `shortText` says it all, or
+    /// when the longer text is about a camera that is in the list already.
+    var details: String? {
+        switch self {
+        case .refusedPort, .timedOut, .cameraError, .httpError, .unreadable: ConnectFailureMessage.text(for: self)
+        case .hostNotFound, .tls, .offline, .localNetworkDenied, .authRejected, .accountLocked, .tooManyLogins, .generic: nil
+        }
+    }
+
     /// For the row of a camera that is being added.
     var shortText: String {
         switch self {

@@ -21,7 +21,7 @@ struct ChangeAddressSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    textField("Host or IP", text: $draft.host, field: .host)
+                    textField("Address", text: $draft.host, field: .host)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)

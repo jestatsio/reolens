@@ -127,6 +127,22 @@ extension EndToEndTests {
             return await model.add(typed: &draft, password: "hunter2", to: store)
         }
 
+        @Test("an address of one's own leaves no found camera chosen")
+        func chooseNone() async {
+            await choose(found(Self.porchHost), found(Self.yardHost))
+            #expect(model.targets(typed: typed(), in: []).count == 2)
+            model.chooseNone()
+            #expect(model.targets(typed: typed(Self.gateHost), in: []) == [.typed])
+        }
+
+        @Test("no advice about a saved camera while one is added")
+        func details() {
+            #expect(ConnectFailureMessage.Reason.authRejected.details == nil)
+            #expect(ConnectFailureMessage.Reason.tls.details == nil)
+            #expect(ConnectFailureMessage.Reason.cameraError(-5).details?.contains("-5") == true)
+            #expect(ConnectFailureMessage.Reason.refusedPort.details != nil)
+        }
+
         private func wait(until isTrue: () async -> Bool) async {
             while await !isTrue(), !Task.isCancelled { await Task.yield() }
             #expect(await isTrue())
