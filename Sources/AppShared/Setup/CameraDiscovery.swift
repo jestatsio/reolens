@@ -82,6 +82,8 @@ public actor CameraDiscovery {
     /// `isFirst` the 3 of the Bonjour search on top.
     @MainActor
     public func scan(isFirst: Bool, report: @MainActor (CameraScan.Progress) -> Void) async -> LocalNetworkPermission.State {
+        // A UI test must never search the network of whoever runs it.
+        guard !UserDefaults.standard.bool(forKey: "ReolensUITestMode") else { return .granted }
         let permission = await LocalNetworkPermission.check(timeoutSeconds: 8)
         guard permission != .denied, !Task.isCancelled else { return permission }
         guard let subnet = Self.primarySubnetPrefix() else {
