@@ -11,6 +11,7 @@ public struct CameraDetailView: View {
     @Environment(CameraStore.self) private var store
     @State private var recordingAt: Date?
     @State private var showsPasswordSheet = false
+    @State private var showsAddressSheet = false
     @State private var isSlow = false
 
     /// - Parameter recordingAt: Opens the camera's Recordings and plays the
@@ -39,6 +40,7 @@ public struct CameraDetailView: View {
                 if let session { await connect(session) }
             }
             .sheet(isPresented: $showsPasswordSheet) { EnterPasswordSheet(entry: entry) }
+            .sheet(isPresented: $showsAddressSheet) { ChangeAddressSheet(entry: entry) }
         } else {
             ContentUnavailableView("Camera not found", systemImage: "video.slash")
         }
@@ -89,6 +91,7 @@ public struct CameraDetailView: View {
                 Text(reason)
             } actions: {
                 Button("Update Password…", systemImage: "key.fill") { showsPasswordSheet = true }
+                Button("Change Address…", systemImage: "network") { showsAddressSheet = true }
                 tryAgain
             }
             .navigationTitle(name)

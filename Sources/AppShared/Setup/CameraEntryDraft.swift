@@ -43,6 +43,19 @@ public struct CameraEntryDraft: Sendable {
         self.controlTransport = controlTransport
     }
 
+    /// To change a camera that is in the list.
+    init(_ entry: CameraEntry) {
+        self.init(
+            displayName: entry.displayName, host: entry.host, port: String(entry.port),
+            username: entry.username, useHTTPS: entry.useHTTPS, preferredCodec: entry.preferredCodec
+        )
+    }
+
+    func isAddress(of entry: CameraEntry) -> Bool {
+        host.trimmingCharacters(in: .whitespacesAndNewlines) == entry.host
+            && port.trimmingCharacters(in: .whitespacesAndNewlines) == String(entry.port) && useHTTPS == entry.useHTTPS
+    }
+
     /// A camera found by a scan. Without a name, it gets its address.
     init(_ device: DiscoveredDevice, username: String) {
         self.init(
@@ -98,15 +111,15 @@ public struct CameraEntryDraft: Sendable {
 
         // Duplicate check only when the address fields are otherwise valid.
         if errors[.host] == nil, errors[.username] == nil, let portValue {
-            let isDuplicate = existing.contains { entry in
+            let duplicate = existing.first { entry in
                 entry.isAt(host: trimmedHost, port: portValue, username: trimmedUser)
                     // `.https` on a draft means the scan, which tries HTTP first, got no
                     // Reolink answer on port 80, so a port 80 entry is this camera (saved
                     // by hand or by an older Mac before the fallback to HTTPS).
                     || (controlTransport == .https && entry.isAt(host: trimmedHost, port: 80, username: trimmedUser))
             }
-            if isDuplicate {
-                errors[.host] = Self.alreadyAdded
+            if let duplicate {
+                errors[.host] = "“\(duplicate.displayName)” is already added at this address."
             }
         }
 
@@ -138,6 +151,20 @@ extension CameraEntry {
 
     func isAt(_ other: CameraEntry) -> Bool {
         isAt(host: other.host, port: other.port, username: other.username)
+    }
+
+    /// Whether a session for one still works for the other.
+    func isReached(like other: CameraEntry) -> Bool {
+        host == other.host && port == other.port && username == other.username && useHTTPS == other.useHTTPS
+    }
+
+    /// Takes over where the other one is and how it is reached. An entry from the
+    /// form doesn't know how yet, and then the next connection finds out.
+    mutating func move(to other: CameraEntry) {
+        host = other.host
+        port = other.port
+        useHTTPS = other.useHTTPS
+        controlTransport = other.controlTransport
     }
 
     /// With the certificate fingerprint of the same camera in another list, if

@@ -107,8 +107,7 @@ struct MotionEventRateLimiterTests {
 struct CloudKitAccountIdentityGuardTests {
 
     private func uniqueDefaults() -> UserDefaults {
-        let suite = ThrowawayDefaults.path("cloudkit-identity")
-        return UserDefaults(suiteName: suite)!
+        MemoryDefaults()
     }
 
     @Test("First publish enrolls and allows")
