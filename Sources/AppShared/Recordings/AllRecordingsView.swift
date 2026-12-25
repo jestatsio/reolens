@@ -35,7 +35,7 @@ public struct AllRecordingsView: View {
     public var body: some View {
         screen
             .searchable(
-                text: $searchText, placement: searchPlacement, prompt: "Search recordings — e.g. \"packages this week\""
+                text: $searchText, placement: searchPlacement, prompt: "Search Recordings"
             )
             .onAppear {
                 if filter.cameras.isEmpty { filter.cameras = initiallySelectedCameras }
