@@ -63,7 +63,7 @@ struct DemoDoorsTests {
         ],
         "ThumbnailCache.shared": [
             "RecordingsPreviews.swift",                 // Xcode previews
-            "ActivityView.swift",                       // only reads, and AlertPicture skips it in the demo
+            "AlertClips.swift",                         // only reads, and AlertPicture skips it in the demo
         ],
         "RecordingBookmarkStore.": [
             "BookmarkAutoDownloader.swift", "RecordingActions.swift", // hidden in the demo; ClipView knows its clips by the camera
