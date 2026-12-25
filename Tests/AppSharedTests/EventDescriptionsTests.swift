@@ -55,7 +55,7 @@ import ReolinkAPI
         }
     }
     @Test("a clip shows the first alert inside its time range") func clipText() {
-        let saved = [description("Second", ago: 90), description("First", ago: 100), description("After", ago: 50)]
+        let saved = [description("Second", ago: 90), description("First", ago: 100), description("Next clip", ago: 60)]
         func text(channel: Int = 0, ago start: TimeInterval) -> String? {
             saved.text(cameraID: porch, channel: channel, from: now.addingTimeInterval(-start), to: now.addingTimeInterval(-60))
         }

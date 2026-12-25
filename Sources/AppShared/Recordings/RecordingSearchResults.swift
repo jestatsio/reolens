@@ -54,8 +54,8 @@ final class RecordingSearch {
         // Not here on the main actor: a month can have thousands.
         let matches = await Task.detached { searcher.matches(prompt: text, in: all) }.value
         if Task.isCancelled || run != runs { return }
-        // Without a kind, the clips are all there are, and would hide what was found.
-        hits = plan.tagFilter.isEmpty && !matches.isEmpty ? [] : found
+        // Without a kind or a camera, the clips are all there are, and would hide what was found.
+        hits = plan.tagFilter.isEmpty && plan.cameraIDs.isEmpty && !matches.isEmpty ? [] : found
         described = matches
         prompt = text
         record()
