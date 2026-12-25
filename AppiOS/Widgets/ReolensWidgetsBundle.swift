@@ -8,6 +8,8 @@ import SwiftUI
 ///
 ///   - `CameraSnapshotWidget` — Home Screen / desktop, configurable,
 ///     latest snapshot.
+///   - `CamerasWidget` — Home Screen / desktop, extra large, configurable,
+///     latest pictures of up to six cameras.
 ///   - `LastMotionWidget` — Lock Screen accessory family on iPhone and
 ///     iPad, desktop on Mac.
 ///   - `MotionDigestWidget` — Home Screen / desktop, daily-digest summary.
@@ -26,6 +28,7 @@ struct ReolensWidgetsBundle: WidgetBundle {
     @WidgetBundleBuilder
     var body: some Widget {
         CameraSnapshotWidget()
+        CamerasWidget()
         LastMotionWidget()
         MotionDigestWidget()
         OpenCameraControlWidget()

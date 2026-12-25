@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   grid.
 - **More on the Mac:** you can hide the camera controls in the … menu, and a
   slow connection shows "Still connecting…" with Try Again.
+- **A Cameras widget** with the latest pictures of up to six cameras, in the
+  extra-large size. A tap opens the camera.
 - **Reolens finds your cameras by name.** Each camera shows up as soon as it
   is found, with the name you gave it in the Reolink app. Choose several at
   once, and Reolens signs in to all of them with one password.
@@ -180,6 +182,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **VoiceOver reads Live, Recordings and Settings** instead of the names of
   their symbols.
 - **Open Reolens in the Mac's menu bar shows the window you have.**
+- **The Camera Snapshot widget and the Open Camera control show the camera you
+  chose,** also when it is on a hub or sends 4K pictures. The control opens
+  Reolens when its camera is gone.
+- **The daily summary counts every alert of the day before.** On a busy day it
+  only saw the newest 50.
+- **Widgets no longer keep pictures and alerts of cameras you removed.**
 - **Long recordings start after about a second.** Reolens used to load the
   whole clip first and could give up on a slow connection.
 - **A recording that stops loading says so** instead of waiting forever.

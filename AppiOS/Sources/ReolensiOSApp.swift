@@ -156,13 +156,15 @@ struct ReolensiOSApp: App {
                 // iCloud can bring the cameras after the launch.
                 .onChange(of: store.cameras) { home.refresh() }
                 .reolensAppSheets()
+                .opensReolensLinks()
+                .widgetsForgetOldCameras(of: store)
                 .environment(home)
                 .environment(store)
                 // An alert opens in this window, even if a camera's own window was
                 // used last.
-                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
+                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID, AppIntentFocus.Target.linkStart], allowing: ["*"])
         }
-        .handlesExternalEvents(matching: [EventNotifier.mainWindowID])
+        .handlesExternalEvents(matching: [EventNotifier.mainWindowID, AppIntentFocus.Target.linkStart])
 
         // 0.5.0 Theme A4 — secondary scene for iPadOS "Open in New
         // Window". The iPadOS sidebar's per-camera context menu uses

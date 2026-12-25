@@ -10,8 +10,8 @@ import AppShared
 /// requires its `Configuration` associated type to conform to the
 /// latter; without it the control widget fails to compile.
 ///
-/// The intent stores only the camera UUID. The widget timeline-
-/// provider resolves that UUID against the App-Group snapshots file
+/// The intent stores only the camera's id. The widget timeline-
+/// provider resolves that id against the App-Group snapshots file
 /// at render time, so no credentials or network traffic ever cross
 /// the intent boundary. AGENTS.md §11, §16.
 public struct SelectCameraIntent: WidgetConfigurationIntent, ControlConfigurationIntent {
@@ -44,7 +44,8 @@ public struct SelectCameraIntent: WidgetConfigurationIntent, ControlConfiguratio
 /// camera network traffic during enumeration.
 public struct CameraQueryEntity: AppEntity {
 
-    public let id: UUID
+    /// `LatestSnapshot.widgetID`, or up to 0.10 only its `cameraID`.
+    public let id: String
     public let displayName: String
 
     public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Camera"
@@ -54,7 +55,7 @@ public struct CameraQueryEntity: AppEntity {
         DisplayRepresentation(title: "\(displayName)")
     }
 
-    public init(id: UUID, displayName: String) {
+    public init(id: String, displayName: String) {
         self.id = id
         self.displayName = displayName
     }
@@ -64,16 +65,14 @@ public struct CameraQuery: EntityQuery {
 
     public init() {}
 
-    public func entities(for identifiers: [UUID]) async throws -> [CameraQueryEntity] {
+    /// Leaves none out: without its last camera the choice would be empty, and
+    /// the widget would show cameras that nobody chose.
+    public func entities(for identifiers: [String]) async throws -> [CameraQueryEntity] {
         let snapshots = SharedContainer.readLatestSnapshots()
-        return snapshots
-            .filter { identifiers.contains($0.cameraID) }
-            .map { CameraQueryEntity(id: $0.cameraID, displayName: $0.cameraName) }
+        return identifiers.map { CameraQueryEntity(id: $0, displayName: snapshots.camera($0)?.cameraName ?? "Removed Camera") }
     }
 
     public func suggestedEntities() async throws -> [CameraQueryEntity] {
-        SharedContainer.readLatestSnapshots()
-            .sorted { $0.cameraName < $1.cameraName }
-            .map { CameraQueryEntity(id: $0.cameraID, displayName: $0.cameraName) }
+        SharedContainer.readLatestSnapshots().sortedByName.map { CameraQueryEntity(id: $0.widgetID, displayName: $0.cameraName) }
     }
 }

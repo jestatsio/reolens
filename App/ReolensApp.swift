@@ -169,12 +169,14 @@ struct ReolensApp: App {
                 // iCloud can bring the cameras after the launch.
                 .onChange(of: store.cameras) { home.refresh() }
                 .reolensAppSheets()
+                .opensReolensLinks()
+                .widgetsForgetOldCameras(of: store)
                 .environment(home)
                 .environment(store)
                 .environment(alwaysOnMac)
                 // A camera handed over from another device goes to the open window. Without
                 // this, each one opened a window more.
-                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
+                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID, AppIntentFocus.Target.linkStart], allowing: ["*"])
         }
         .windowToolbarStyle(.unified(showsTitle: true))
 

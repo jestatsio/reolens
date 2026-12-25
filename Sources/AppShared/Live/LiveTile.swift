@@ -509,10 +509,7 @@ public struct LiveTile: View {
         guard session.sample == nil else { return }
         let cameraID = session.entry.id
         let channelID = channel.channel
-        let cameraName: String = {
-            let channelName = (channel.name?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
-            return channelName ?? session.entry.displayName
-        }()
+        let cameraName = session.name(of: channel)
         previewTask?.cancel()
         previewTask = Task { @MainActor in
             for attempt in 1...5 {

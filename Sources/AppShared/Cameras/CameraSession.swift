@@ -96,6 +96,13 @@ public final class CameraSession {
             (ch.name?.isEmpty == false) || (ch.typeInfo?.isEmpty == false)
         }
     }
+    /// What widgets call a camera: its own name, or its hub's when it has none.
+    func name(of channel: ChannelStatus) -> String { Self.name(of: channel, on: entry) }
+
+    static func name(of channel: ChannelStatus, on entry: CameraEntry) -> String {
+        let name = channel.name?.trimmingCharacters(in: .whitespaces) ?? ""
+        return name.isEmpty ? entry.displayName : name
+    }
     public var motionState: [Int: Bool] = [:]
     public var aiTriggered: [Int: Bool] = [:]
 

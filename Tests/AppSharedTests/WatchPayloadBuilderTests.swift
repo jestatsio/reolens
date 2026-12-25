@@ -129,7 +129,7 @@ struct WatchPayloadBuilderTests {
     @Test("A saved picture is named after the camera, not after its hub")
     @MainActor func pictureName() {
         func name(_ channel: String?) -> String {
-            CameraPreviewPrefetcher.name(of: ChannelStatus(channel: 0, name: channel, online: 1, typeInfo: "RLC"), on: hub)
+            CameraSession.name(of: ChannelStatus(channel: 0, name: channel, online: 1, typeInfo: "RLC"), on: hub)
         }
         #expect(name("Garage") == "Garage")
         #expect(name(" ") == "Home Hub")
