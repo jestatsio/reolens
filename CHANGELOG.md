@@ -26,7 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Reolens finds your cameras by name.** Each camera shows up as soon as it
   is found, with the name you gave it in the Reolink app. Choose several at
   once, and Reolens signs in to all of them with one password.
-
 - **Change a camera's address.** When a camera or hub can't be reached, "Change
   Address…" moves it to its new address. It keeps its name, password and settings.
 
