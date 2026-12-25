@@ -43,6 +43,9 @@ public struct ActivityView: View {
             .listStyle(.insetGrouped)
             #else
             .listStyle(.inset)
+            // Anew for the first alerts. In a list that was empty, macOS gives them the
+            // height of one line, which hides the camera and the time.
+            .id(shown.isEmpty)
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, away in
                 holdsNew = away
                 if !away { Task { await reload() } }
