@@ -8,14 +8,18 @@ import Testing
     struct Offline: Error {}
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let store = EventDescriptions(file: nil, isOn: { true })
-    let defaults = MemoryDefaults()
+    let last = SavedDate()
     let asked = AskedDates()
     final class AskedDates: Sendable { let dates = Mutex<[Date]>([]) }
+    final class SavedDate: Sendable { let date = Mutex<Date?>(nil) }
+    var lastFetch: LateDescriptions.LastFetch {
+        .init(get: { [last] in last.date.withLock { $0 } }, set: { [last] date in last.date.withLock { $0 = date } })
+    }
     func event(_ text: String?, ago: TimeInterval, detection: String = "people") -> MotionEvent {
         MotionEvent(cameraID: UUID(), channel: 0, detection: detection, timestamp: now.addingTimeInterval(-ago), aiDescription: text)
     }
     func fetcher(_ pages: [[MotionEvent]], fails: Bool = false, isOn: @escaping @Sendable () -> Bool = { true }) -> LateDescriptions {
-        LateDescriptions(store: store, isOn: isOn, defaults: defaults) { [asked] since, page in
+        LateDescriptions(store: store, isOn: isOn, lastFetch: lastFetch) { [asked] since, page in
             asked.dates.withLock { $0.append(since) }
             for events in pages { await page(events) }
             if fails { throw Offline() }
@@ -49,7 +53,7 @@ import Testing
     @Test("turned off and on again halfway, it asks for all 30 days the next time") func startsOver() async {
         let (reached, atPage) = AsyncStream<Void>.makeStream()
         let (deleted, release) = AsyncStream<Void>.makeStream()
-        let slow = LateDescriptions(store: store, isOn: { true }, defaults: defaults) { [asked] since, _ in
+        let slow = LateDescriptions(store: store, isOn: { true }, lastFetch: lastFetch) { [asked] since, _ in
             asked.dates.withLock { $0.append(since) }
             atPage.finish()
             for await _ in deleted {}
