@@ -2,16 +2,19 @@ import Foundation
 import Observation
 import ReolinkAPI
 
-/// The copy of the camera passwords for Apple TV, **encrypted** in the user's private
-/// CloudKit database, because iCloud Keychain doesn't reach a TV (AGENTS.md §4).
+/// The copy of the cameras for Apple TV: how to reach each one, and its password,
+/// **encrypted** in the user's private CloudKit database. iCloud Drive and iCloud
+/// Keychain don't reach a TV (AGENTS.md §4).
 /// `PasswordSharing` turns it on and off. Off by default.
 ///
 /// The saved setting has three values. A saved `false` means that a copy may still be
 /// in iCloud. Version 0.10 deleted it at launch, also what other devices had shared
-/// there. Now only the user's press on Remove does.
+/// there. Now only the user does: with Remove, or by removing a camera.
 @MainActor
 public enum TVCredentialSync {
     nonisolated public static let enabledKey = "com.reolens.tvOSCredentialSync"
+    /// The ids of removed cameras whose record may still be in iCloud. Device-local.
+    nonisolated package static let removalsKey = "com.reolens.tvOSCredentialRemovals"
 
     /// What this device has in iCloud for Apple TV, as far as it knows.
     package enum Copy: Sendable {
@@ -41,6 +44,7 @@ public enum TVCredentialSync {
     private static var publishing: Task<Bool, Never>?
     private static var removing = false
     private static var hourly: Task<Void, Never>?
+    private static var changed: Task<Void, Never>?
 
     /// Removes the passwords from iCloud, and forgets the setting only when iCloud confirms.
     package static func turnOff(
@@ -57,6 +61,7 @@ public enum TVCredentialSync {
         _ = await publishing?.value    // A running upload must not land after the removal.
         guard await remove(cameraIDs) else { return false }
         defaults.removeObject(forKey: enabledKey)
+        defaults.removeObject(forKey: removalsKey)
         return true
     }
 
@@ -67,9 +72,64 @@ public enum TVCredentialSync {
         guard hourly == nil else { return }
         hourly = Task { [weak store] in
             while !Task.isCancelled, let current = store {
+                if !current.listIsUnreadable {
+                    await retryRemovals(keeping: Set(current.cameras.map(\.id)))
+                }
                 await uploadNow(store: current)
                 try? await Task.sleep(for: .seconds(60 * 60))
             }
+        }
+    }
+
+    /// Call when the list or a password changed. Waits two seconds, so that a few
+    /// changes in a row make one upload.
+    static func camerasChanged(store: CameraStore) {
+        guard isEnabled, !removing else { return }
+        changed?.cancel()
+        changed = Task { [weak store] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let store else { return }
+            await uploadNow(store: store)
+        }
+    }
+
+    /// Deletes the records of removed cameras, now or, when iCloud can't be reached,
+    /// at a later launch or hour. Also while sharing is off here: another device may
+    /// have shared the camera.
+    package static func remove(
+        _ ids: [UUID],
+        defaults: UserDefaults = .standard,
+        delete: @MainActor ([UUID]) async -> Bool = { await CloudKitCameraCredentialPublisher().delete(cameraIDs: $0) }
+    ) async {
+        let waiting = removals(defaults)
+        let all = waiting + ids.filter { !waiting.contains($0) }
+        guard !all.isEmpty else { return }
+        save(all, defaults)
+        _ = await publishing?.value    // A running upload must not land after the removal.
+        guard await delete(all) else { return }
+        save(removals(defaults).filter { !all.contains($0) }, defaults)
+    }
+
+    /// - Parameter keeping: The cameras in the list. One that came back is no longer removed.
+    package static func retryRemovals(
+        keeping: Set<UUID>,
+        defaults: UserDefaults = .standard,
+        delete: @MainActor ([UUID]) async -> Bool = { await CloudKitCameraCredentialPublisher().delete(cameraIDs: $0) }
+    ) async {
+        save(removals(defaults).filter { !keeping.contains($0) }, defaults)
+        await remove([], defaults: defaults, delete: delete)
+    }
+
+    private static func removals(_ defaults: UserDefaults) -> [UUID] {
+        (defaults.stringArray(forKey: removalsKey) ?? []).compactMap(UUID.init(uuidString:))
+    }
+
+    private static func save(_ removals: [UUID], _ defaults: UserDefaults) {
+        guard removals != self.removals(defaults) else { return }
+        if removals.isEmpty {
+            defaults.removeObject(forKey: removalsKey)
+        } else {
+            defaults.set(removals.map(\.uuidString), forKey: removalsKey)
         }
     }
 
@@ -90,17 +150,24 @@ public enum TVCredentialSync {
         return await upload()
     }
 
-    private static func publish(store: CameraStore) async -> Bool {
-        // Only cameras whose password is on THIS device. The passwords never
-        // touch a log or a file here.
-        let credentials = store.cameras.compactMap { entry -> CameraCredential? in
-            guard let password = store.keychainStore.password(for: entry.id) else { return nil }
-            return CameraCredential(cameraID: entry.id, password: password)
+    /// Only cameras whose password is on this device. None of it touches a log or a file.
+    package static func credentials(for cameras: [CameraEntry], password: (UUID) -> String?) -> [CameraCredential] {
+        cameras.compactMap { entry in
+            guard let password = password(entry.id) else { return nil }
+            return CameraCredential(cameraID: entry.id, password: password, camera: .init(
+                displayName: entry.displayName, host: entry.host, port: entry.port, username: entry.username,
+                useHTTPS: entry.useHTTPS, tlsFingerprint: entry.tlsFingerprint, preferredCodec: entry.preferredCodec,
+                channelOrder: entry.channelOrder))
         }
+    }
+
+    private static func publish(store: CameraStore) async -> Bool {
         let previous = publishing
         let upload = Task {
             _ = await previous?.value
-            return await CloudKitCameraCredentialPublisher().publish(credentials)
+            // Read here and not before the wait, so that a camera removed meanwhile stays out.
+            return await CloudKitCameraCredentialPublisher().publish(
+                credentials(for: store.cameras) { store.keychainStore.password(for: $0) })
         }
         publishing = upload
         return await upload.value

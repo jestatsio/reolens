@@ -1,4 +1,5 @@
 import Foundation
+import ReolinkAPI
 import Testing
 @testable import AppShared
 
@@ -20,5 +21,67 @@ import Testing
             await TVCredentialSync.uploadIfOn(defaults: defaults) { uploads += 1; return true }
         }
         #expect(uploads == 0)
+    }
+}
+
+@Suite("What Apple TV gets")
+@MainActor
+struct AppleTVSharingTests {
+    @Test("Each camera with a password on this device, with what the TV needs to connect")
+    func credentials() throws {
+        var porch = CameraEntry(displayName: "Porch", host: "10.0.0.5", port: 443, username: "admin", useHTTPS: true, preferredCodec: .h265)
+        porch.tlsFingerprint = "abc="
+        porch.channelOrder = [2, 0]
+        let yard = CameraEntry(displayName: "Yard", host: "10.0.0.6", username: "admin")
+
+        let shared = TVCredentialSync.credentials(for: [porch, yard]) { $0 == porch.id ? "pw" : nil }
+
+        #expect(shared == [CameraCredential(cameraID: porch.id, password: "pw", camera: .init(
+            displayName: "Porch", host: "10.0.0.5", port: 443, username: "admin", useHTTPS: true,
+            tlsFingerprint: "abc=", preferredCodec: .h265, channelOrder: [2, 0]))])
+    }
+
+    @Test("A camera removed while offline is removed from iCloud later")
+    func removalIsRetried() async throws {
+        let defaults = MemoryDefaults()
+        var asked: [[UUID]] = []
+        func remove(_ ids: [UUID], online: Bool) async {
+            await TVCredentialSync.remove(ids, defaults: defaults) {
+                asked.append($0)
+                return online
+            }
+        }
+        let porch = UUID()
+
+        await remove([], online: true)
+        #expect(asked.isEmpty, "nothing to remove")
+
+        await remove([porch], online: false)
+        await remove([], online: true)
+        await remove([], online: true)
+        #expect(asked == [[porch], [porch]], "retried once, then done")
+    }
+
+    @Test("A camera that came back keeps its record")
+    func cameBack() async {
+        let defaults = MemoryDefaults()
+        let porch = UUID(), yard = UUID()
+        await TVCredentialSync.remove([porch, yard], defaults: defaults) { _ in false }
+        var asked: [[UUID]] = []
+        await TVCredentialSync.retryRemovals(keeping: [porch], defaults: defaults) { asked.append($0); return true }
+        await TVCredentialSync.retryRemovals(keeping: [porch], defaults: defaults) { asked.append($0); return true }
+        #expect(asked == [[yard]])
+        #expect(defaults.object(forKey: TVCredentialSync.removalsKey) == nil)
+    }
+
+    @Test("A camera removed while another one is being deleted isn't forgotten")
+    func removedMeanwhile() async {
+        let defaults = MemoryDefaults()
+        let porch = UUID(), yard = UUID()
+        await TVCredentialSync.remove([porch], defaults: defaults) { _ in
+            await TVCredentialSync.remove([yard], defaults: defaults) { _ in false }
+            return true
+        }
+        #expect(defaults.stringArray(forKey: TVCredentialSync.removalsKey) == [yard.uuidString])
     }
 }

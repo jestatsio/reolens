@@ -387,6 +387,9 @@ public final class CameraStore {
     }
     /// Removes the saved live and clip pictures of cameras that aren't in the list.
     private let purgePictures: @Sendable (Set<UUID>) async -> Void
+    /// The user's own cameras, which Apple TV and the Watch show too. Not the demo's
+    /// and not those of a test.
+    private let isUsersHome: Bool
     /// The cameras whose pictures were last kept.
     @ObservationIgnored private var picturesKeptFor: Set<UUID>?
     /// The last removal, so that tests can wait for it.
@@ -412,6 +415,7 @@ public final class CameraStore {
             self.purgePictures = { _ in }
         }
         self.listPersistence = listPersistence
+        isUsersHome = places.sample == nil && listPersistence === CameraListPersistence.shared
         self.preferences = preferences
         var places = places
         if let keychainStore { places.keychain = keychainStore }
@@ -605,6 +609,7 @@ public final class CameraStore {
     public func remove(_ id: CameraEntry.ID) {
         cameras.removeAll { $0.id == id }
         guard save() else { return }
+        if isUsersHome { Task { await TVCredentialSync.remove([id]) } }
         if let session = sessions.removeValue(forKey: id) {
             Task { await session.disconnect() }
         }
@@ -640,6 +645,7 @@ public final class CameraStore {
             return false
         }
         rebuildSession(for: id)
+        if isUsersHome { TVCredentialSync.camerasChanged(store: self) }
         return true
     }
 
@@ -1072,7 +1078,7 @@ public final class CameraStore {
             session.entry.displayName = entry.displayName
         }
         #if os(iOS)
-        if places.sample == nil { WatchLink.shared.sendSoon() }
+        if isUsersHome { WatchLink.shared.sendSoon() }
         #endif
         removeStrayPictures()
     }
@@ -1161,6 +1167,7 @@ public final class CameraStore {
     private func save() -> Bool {
         do {
             try write()
+            if isUsersHome { TVCredentialSync.camerasChanged(store: self) }
             return true
         } catch {
             cameras = committed
@@ -1204,7 +1211,13 @@ public final class CameraStore {
         // The first list read after launch can be our own, so it proves nothing.
         if saved != nil { startedList = false }
         if hasNoList { reopenLastCamera(in: stored) }
+        // A list that may be missing some doesn't say which were removed.
+        let removed = listPersistence.lastReadWasComplete
+            ? cameras.map(\.id).filter { id in !stored.contains { $0.id == id } } : []
         show(stored)
+        guard isUsersHome else { return }
+        if !removed.isEmpty { Task { await TVCredentialSync.remove(removed) } }
+        TVCredentialSync.camerasChanged(store: self)
     }
 }
 

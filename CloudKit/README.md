@@ -77,16 +77,17 @@ iCloud Drive.
 |---|---|---|
 | `cameraID` | String | plaintext UUID |
 | `password` | String — **ENCRYPTED** ⚠️ | written via `record.encryptedValues`; must be an encrypted field |
+| `camera` | Bytes — **ENCRYPTED** ⚠️ | (0.11) JSON of `CameraCredential.Camera`: name, address, user name and connection settings. Add it in the Console with "Encrypt" ticked, and deploy it to Production **before** a build with it reaches anyone: Production refuses the whole record otherwise, the password too |
 
 - **Index:** `recordName` → **Queryable** (the tvOS reader fetches all
   records via a true-predicate query).
 - ⚠️ A field's **encrypted attribute is fixed at creation** — it can't be
-  flipped later. `password` must be encrypted the first time the field
-  exists.
+  flipped later. `password` and `camera` must be encrypted the first time the
+  field exists.
 
 The release workflow uploads the Apple TV app to TestFlight, so it reads
 **Production** too. It finds no cameras until `CameraCredential` and its
-`camera` field are there. A later change adds that field: see
+`camera` field are there. What the app reads is described in
 [`Sources/AppTVOS/README.md`](../Sources/AppTVOS/README.md).
 
 ## Materialize + promote the snapshot

@@ -3,9 +3,9 @@ import CloudKit
 import OSLog
 import ReolinkAPI
 
-/// Publishes / removes encrypted camera credentials in the user's private
+/// Publishes / removes what Apple TV needs for each camera, encrypted, in the user's private
 /// CloudKit database. Mirrors `CloudKitMotionEventPublisher`'s entitlement
-/// + account guards. Never logs the password.
+/// + account guards. Never logs a password, address or user name.
 public actor CloudKitCameraCredentialPublisher {
     private let containerID: String
     private let log = Logger(subsystem: "com.reolens.Reolens", category: "CredentialSync")
@@ -58,18 +58,35 @@ public actor CloudKitCameraCredentialPublisher {
                 page = try await db.records(continuingMatchFrom: cursor, desiredKeys: [])
                 ids.formUnion(page.matchResults.map { $0.0 })
             }
-            guard !ids.isEmpty else { return true }
-            let (_, deleted) = try await db.modifyRecords(saving: [], deleting: Array(ids), savePolicy: .allKeys, atomically: false)
-            // Non-atomic, so one refused record doesn't throw by itself.
-            for case .failure(let error) in deleted.values where (error as? CKError)?.code != .unknownItem {
-                throw error
-            }
-            log.info("Removed \(ids.count, privacy: .public) camera credential(s) from CloudKit")
+            try await delete(ids, from: db)
             return true
         } catch {
             log.warning("Credential delete failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
+    }
+
+    /// Deletes these cameras' records. True when none of them is left.
+    public func delete(cameraIDs: [UUID]) async -> Bool {
+        guard let db = await authorizedDatabase() else { return false }
+        do {
+            try await delete(Set(cameraIDs.map { CKRecord.ID(recordName: CameraCredential.recordName(for: $0)) }), from: db)
+            return true
+        } catch {
+            log.warning("Credential delete failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    /// Throws unless every record is gone. One that was never there counts as gone.
+    private func delete(_ ids: Set<CKRecord.ID>, from db: CKDatabase) async throws {
+        guard !ids.isEmpty else { return }
+        let (_, deleted) = try await db.modifyRecords(saving: [], deleting: Array(ids), savePolicy: .allKeys, atomically: false)
+        // Non-atomic, so one refused record doesn't throw by itself.
+        for case .failure(let error) in deleted.values where (error as? CKError)?.code != .unknownItem {
+            throw error
+        }
+        log.info("Removed \(ids.count, privacy: .public) camera credential(s) from CloudKit")
     }
 
     /// Shared availability + iCloud-account guard, returning the private
