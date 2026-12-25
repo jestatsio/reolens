@@ -259,7 +259,7 @@ public final class CameraStore {
     /// `NSUbiquitousKeyValueStore`. The default is "everything
     /// expanded" (empty `collapsedHubs` set) so newly-paired hubs
     /// surface their channels without an extra click.
-    public let hubExpansion = HubExpansionStore.shared
+    public var hubExpansion: HubExpansionStore { places.hubExpansion }
     /// Per-device preferred order for the top-level camera list.
     /// **Not synced via iCloud** — different platforms (sidebar / tab /
     /// single column) have different optimal orderings, and avoiding a
@@ -288,8 +288,11 @@ public final class CameraStore {
     /// (`setPassword`, `passwordSaveError`, `iCloudKeychainSync
     /// Enabled`, `migrateKeychainSync`) so existing consumers don't
     /// have to change.
+    public var keychainStore: CameraKeychainStore { places.keychain }
+
+    /// Where this home keeps what its screens show.
     @ObservationIgnored
-    public let keychainStore: CameraKeychainStore
+    public let places: HomePlaces
 
     /// Developer mode. Surfaces diagnostic UI (Raw JSON popovers,
     /// verbose log buttons, etc.). Now backed by `AppPreferences`;
@@ -353,6 +356,11 @@ public final class CameraStore {
 
     /// There is a saved list, but it can't be read right now.
     public private(set) var listIsUnreadable = false
+    /// Whether any camera has a password on this device. Nil when that can't be
+    /// told, because the list or the Keychain can't be read.
+    var hasAnyPassword: Bool? {
+        listIsUnreadable ? nil : keychainStore.hasAnyPassword(for: cameras.map(\.id))
+    }
     /// No cameras to show, only because the list can't be read.
     public var camerasAreMissing: Bool { listIsUnreadable && cameras.isEmpty }
     /// Drives the alert for a change that couldn't be saved and was undone.
@@ -387,7 +395,8 @@ public final class CameraStore {
     public init(
         listPersistence: CameraListPersistence = .shared,
         preferences: AppPreferences = AppPreferences(),
-        keychainStore: CameraKeychainStore = CameraKeychainStore(),
+        places: HomePlaces = .user,
+        keychainStore: CameraKeychainStore? = nil,
         purgePictures: (@Sendable (Set<UUID>) async -> Void)? = nil
     ) {
         // The saved pictures go with the app's own list. A store over another
@@ -404,7 +413,9 @@ public final class CameraStore {
         }
         self.listPersistence = listPersistence
         self.preferences = preferences
-        self.keychainStore = keychainStore
+        var places = places
+        if let keychainStore { places.keychain = keychainStore }
+        self.places = places
         // Restore the device-local sidebar order (UUID strings). Filter to
         // valid UUIDs defensively in case anything was corrupted.
         if let raw = preferences.defaults.array(forKey: Self.cameraOrderKey) as? [String] {
@@ -498,23 +509,27 @@ public final class CameraStore {
     /// app's scene on launch and on foreground. Idempotent — consumes
     /// the pending key so it doesn't re-apply across background/
     /// foreground cycles.
-    public func applyPendingIntentFocus() {
-        guard let target = AppIntentFocus.consumePending() else { return }
+    ///
+    /// Returns whether it opened something: false without a request, or for a
+    /// camera that isn't in the list.
+    @discardableResult
+    public func applyPendingIntentFocus() -> Bool {
+        guard let target = AppIntentFocus.consumePending() else { return false }
         // The digest is a sheet, so it opens over the current section.
         if case .digest = target {} else { section = .live }
         switch target {
         case .liveCamera(let id):
-            guard cameras.contains(where: { $0.id == id }) else { return }
+            guard cameras.contains(where: { $0.id == id }) else { return false }
             selection = .device(id)
             liveAlertCount += 1
         case .liveChannel(let id, let channelID):
             // Hub-nested notification tap: surface the specific channel
             // rather than the device-level grid.
-            guard cameras.contains(where: { $0.id == id }) else { return }
+            guard cameras.contains(where: { $0.id == id }) else { return false }
             selection = .channel(deviceID: id, channel: channelID)
             liveAlertCount += 1
         case .recording(let id, let channelID, let at):
-            guard cameras.contains(where: { $0.id == id }) else { return }
+            guard cameras.contains(where: { $0.id == id }) else { return false }
             // Surface the user straight into the channel's Recordings
             // tab + auto-play the closest clip. `pendingRecordingScroll`
             // is consumed by `RecordingsView` on appear; `selection`
@@ -531,6 +546,7 @@ public final class CameraStore {
             // `DigestDetailView` as a sheet.
             pendingDigestDay = day
         }
+        return true
     }
 
     /// 0.5.0 Theme A5 — set by `applyPendingIntentFocus` when the
@@ -593,11 +609,13 @@ public final class CameraStore {
             Task { await session.disconnect() }
         }
         keychainStore.deletePassword(for: id)
-        Task { [purgePreviews] in await purgePreviews(id) }
         if selection?.deviceID == id { selection = nil }
         // 0.5.1 — prune the cross-device collapse state for the
         // removed hub so the iCloud KV index stays bounded.
         hubExpansion.forget(deviceID: id)
+        // The demo has no saved pictures and no muted cameras of its own.
+        guard places.sample == nil else { return }
+        Task { [purgePreviews] in await purgePreviews(id) }
         // 0.5.1 — prune the per-camera notification mute set so a
         // re-added camera with the same UUID doesn't inherit a
         // stranger's mute state.
@@ -882,6 +900,13 @@ public final class CameraStore {
         if let s = sessions[id] { return s }
         guard let entry = cameras.first(where: { $0.id == id }),
               let password = keychainStore.password(for: id) else { return nil }
+        // Here, so that no Reconnect or new password can make a real camera of it.
+        if let sample = places.sample {
+            let session = CameraSession(
+                entry: entry, credentials: sample.credentials, urlSession: sample.urlSession, sample: sample)
+            sessions[id] = session
+            return session
+        }
         let creds = CameraCredentials(
             host: entry.host,
             port: entry.port,

@@ -135,7 +135,7 @@ final class MenuBarController {
         }
     }
 
-    private func showMainWindow() {
+    func showMainWindow() {
         popover?.performClose(nil)
         NSApp.activate(ignoringOtherApps: true)
         if let window = MainWindow.all.allObjects.first(where: { $0.isVisible || $0.isMiniaturized }) {

@@ -77,10 +77,13 @@ public extension View {
     /// type populated. Tied to the camera's UUID — switching cameras
     /// inside the same view updates the published activity, so picking
     /// up on the other device lands on the right camera.
-    func reolensCameraActivity(cameraID: UUID, cameraName: String?, channelID: Int? = nil) -> some View {
+    /// Not active for a camera that other devices don't have, as in the demo.
+    func reolensCameraActivity(
+        cameraID: UUID, cameraName: String?, channelID: Int? = nil, isActive: Bool
+    ) -> some View {
         userActivity(
             CameraContinuity.cameraDetailActivityType,
-            isActive: true
+            isActive: isActive
         ) { activity in
             activity.title = cameraName ?? "Reolens Camera"
             activity.isEligibleForHandoff = true

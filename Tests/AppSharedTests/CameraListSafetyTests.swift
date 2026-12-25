@@ -1104,4 +1104,5 @@ final class FakeKeychain: KeychainItems {
     }
     func delete(account: String, synced: Bool) { if !synced { stored[account] = nil } }
     func modified(account: String, synced: Bool) -> Date? { nil }
+    func exists(account: String, synced: Bool) -> Bool? { !synced && stored[account] != nil }
 }

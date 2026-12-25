@@ -9,7 +9,6 @@ struct ContentView: View {
     var body: some View {
         MainSplitView()
             .task { await HubHealth.shared.refresh() }
-            .background(MainWindow())
             // ⌘1 to ⌘9. A number without a camera does nothing.
             .onReceive(NotificationCenter.default.publisher(for: .reolensSwitchToCamera)) { note in
                 let cameras = store.allCameras

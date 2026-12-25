@@ -4,7 +4,23 @@ import SwiftUI
 struct AboutSettings: View {
     static var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
 
+    @Environment(AppHome.self) private var home: AppHome?
+
     var body: some View {
+        if let home {
+            Section {
+                NavigationLink("What's New") {
+                    Form { WhatsNewList() }
+                        .formStyle(.grouped)
+                        .navigationTitle(WhatsNewScreen.title)
+                        .toolbarTitleDisplayMode(.inline)
+                }
+                Button("Run Setup Again") {
+                    home.runSetupAgain()
+                    home.showMainWindow()
+                }
+            }
+        }
         Section {
             LabeledContent("Version", value: Self.version ?? "—")
             LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")

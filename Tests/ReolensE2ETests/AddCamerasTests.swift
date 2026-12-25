@@ -36,6 +36,7 @@ extension EndToEndTests {
             }
             func delete(account: String, synced: Bool) { if !synced { stored[account] = nil } }
             func modified(account: String, synced: Bool) -> Date? { nil }
+            func exists(account: String, synced: Bool) -> Bool? { !synced && stored[account] != nil }
         }
 
         /// Removes its file, which is in the temporary folder, when the test ends.

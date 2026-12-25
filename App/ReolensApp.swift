@@ -15,12 +15,16 @@ extension Notification.Name {
 @main
 struct ReolensApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var store: CameraStore
+    @State private var home: AppHome
     @State private var alwaysOnMac: AlwaysOnMacSwitch
 
     init() {
         let store = CameraStore()
-        _store = State(initialValue: store)
+        let home = AppHome(store: store, footage: Bundle.main.url(forResource: "DemoHome", withExtension: nil))
+        home.showMainWindow = { MenuBarController.shared.showMainWindow() }
+        // Here, so the window never starts with one screen and changes to another.
+        home.refresh()
+        _home = State(initialValue: home)
         _alwaysOnMac = State(initialValue: AlwaysOnMacSwitch(actions: .init(
             watchAndRelay: { HubController.shared.setRunAsHub($0, store: store) },
             menuBar: { MenuBarController.shared.setMenuBarMode($0, store: store) },
@@ -29,10 +33,14 @@ struct ReolensApp: App {
         )))
     }
 
+    /// The user's own cameras, also while the demo is open.
+    private var store: CameraStore { home.store }
+
     var body: some Scene {
         WindowGroup("Reolens") {
-            ContentView()
+            HomeRoot { ContentView() }
                 .frame(minWidth: 900, minHeight: 600)
+                .background(MainWindow())
                 .task {
                     // Drain any pending intent the user fired before
                     // the app was running (Shortcuts/Siri or a
@@ -40,7 +48,7 @@ struct ReolensApp: App {
                     // itself is installed in AppDelegate so it's in
                     // place before iOS/macOS dispatches a launch-time
                     // notification response.
-                    store.applyPendingIntentFocus()
+                    home.followRequest()
                     // Install the menu-bar status item lazily, based on
                     // the user's persisted preference. AGENTS.md §10 —
                     // we never add a menu-bar icon without the user
@@ -92,12 +100,13 @@ struct ReolensApp: App {
                 }
                 .onContinueUserActivity(CameraContinuity.cameraDetailActivityType) { activity in
                     if CameraContinuity.handle(activity: activity) {
-                        store.applyPendingIntentFocus()
+                        home.followRequest()
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
-                    store.applyPendingIntentFocus()
+                    home.followRequest()
+                    home.refresh()
                     // 0.6.0 TD-3b — re-start the periodic loop (it
                     // was stopped on didResignActive) AND fire an
                     // immediate sweep so a user returning to the app
@@ -142,10 +151,14 @@ struct ReolensApp: App {
                 // already `.active`, so `didBecomeActiveNotification`
                 // doesn't re-fire.
                 .onReceive(NotificationCenter.default.publisher(for: AppIntentFocus.didUpdate)) { _ in
-                    store.applyPendingIntentFocus()
+                    home.followRequest()
                 }
+                // iCloud can bring the cameras after the launch.
+                .onChange(of: store.cameras) { home.refresh() }
                 .reolensAppSheets()
+                .environment(home)
                 .environment(store)
+                .environment(alwaysOnMac)
                 // A camera handed over from another device goes to the open window. Without
                 // this, each one opened a window more.
                 .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
@@ -187,6 +200,8 @@ struct ReolensApp: App {
                     NotificationCenter.default.post(name: .reolensRefreshLiveTiles, object: nil)
                 }
                 .keyboardShortcut("r", modifiers: [.command])
+                // It asks the user's own cameras.
+                .disabled(!home.showsScreens || home.demo != nil)
 
                 Divider()
 
@@ -199,6 +214,7 @@ struct ReolensApp: App {
                         )
                     }
                     .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: [.command])
+                    .disabled(!home.showsScreens)
                 }
             }
         }
@@ -207,6 +223,7 @@ struct ReolensApp: App {
             SettingsView {
                 LocalAPISettings()
             }
+            .environment(home)
             .environment(store)
             .environment(alwaysOnMac)
         }
@@ -278,26 +295,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let isSmokeTest = CommandLine.arguments.contains("--smoke-test")
 
         NSApp.activate(ignoringOtherApps: true)
-        // Auto-request notification permission once, on the very first
-        // launch where the OS hasn't yet recorded a decision. After the
-        // user picks (allow / don't allow), the status flips to
-        // `.authorized` or `.denied` and the `.notDetermined` guard
-        // makes every subsequent launch a no-op — Apple's notification
-        // center only ever prompts once anyway. Users who change their
-        // mind later go through Settings > Alerts, which uses
-        // the same `requestPermission` (when notDetermined) or deep-
-        // links to System Settings (when denied).
-        //
-        // Skipped in smoke-test mode — we don't want to leave a
-        // permission prompt hanging on a CI runner.
-        if !isSmokeTest {
-            Task { @MainActor in
-                await EventNotifier.shared.refreshPermissionStatus()
-                if EventNotifier.shared.permissionStatus == .notDetermined {
-                    await EventNotifier.shared.requestPermission()
-                }
-            }
-        }
+        // Only the wizard and Settings > Alerts ask for permission, each after a
+        // press of a button.
+        Task { @MainActor in await EventNotifier.shared.refreshPermissionStatus() }
 
         if isSmokeTest {
             // Give SwiftUI a runloop spin to construct the WindowGroup,

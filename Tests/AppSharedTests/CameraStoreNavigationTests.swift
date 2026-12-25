@@ -45,10 +45,10 @@ struct CameraStoreNavigationTests {
         preferences = AppPreferences(defaults: throwaway.defaults)
     }
 
-    func makeStore() -> CameraStore {
+    func makeStore(keychainStore: CameraKeychainStore? = nil) -> CameraStore {
         let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
         try! persistence.update { _ in [porch, yard] }
-        return CameraStore(listPersistence: persistence, preferences: preferences)
+        return CameraStore(listPersistence: persistence, preferences: preferences, keychainStore: keychainStore)
     }
 
     /// Built directly: `session(for:)` would read the Keychain.
@@ -130,6 +130,24 @@ struct CameraStoreNavigationTests {
         AppIntentFocus.request(.liveCamera(deviceID: UUID()))
         store.applyPendingIntentFocus()
         #expect(store.liveAlertCount == before)
+    }
+
+    @Test("an alert tap closes the wizard for this launch, but not for a camera that is gone")
+    func alertTapDuringSetup() {
+        let defaults = MemoryDefaults()
+        let home = AppHome(store: makeStore(keychainStore: CameraKeychainStore(items: FakeItems(), defaults: defaults)), footage: nil, defaults: defaults)
+        home.runSetupAgain()
+        AppIntentFocus.request(.liveCamera(deviceID: UUID()))
+        home.followRequest()
+        #expect(home.screen == .setup)
+        AppIntentFocus.request(.liveCamera(deviceID: porch.id))
+        home.followRequest()
+        #expect(home.screen == .app)
+        home.refresh()
+        #expect(home.screen == .app)
+        // Neither finished nor seen, so the next launch decides again.
+        #expect(defaults.string(forKey: AppHome.progressKey) == nil)
+        #expect(defaults.string(forKey: AppHome.whatsNewSeenKey) == nil)
     }
 
     @Test("rename trims, saves and ignores an empty name")

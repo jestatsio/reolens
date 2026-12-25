@@ -31,9 +31,15 @@ public final class CameraKeychainStore {
 
     private let items: any KeychainItems
 
-    public init() { items = SystemKeychainItems() }
+    /// Where the sharing switch is.
+    private let defaults: UserDefaults
 
-    package init(items: any KeychainItems) { self.items = items }
+    public convenience init() { self.init(items: SystemKeychainItems()) }
+
+    package init(items: any KeychainItems, defaults: UserDefaults = .standard) {
+        self.items = items
+        self.defaults = defaults
+    }
 
     // MARK: - Writes
 
@@ -42,7 +48,7 @@ public final class CameraKeychainStore {
     /// message); true on success.
     @discardableResult
     public func set(password: String, for id: UUID) -> Bool {
-        let saved = Keychain.set(password: password, for: id, items: items)
+        let saved = Keychain.set(password: password, for: id, preferSynced: iCloudSyncEnabled, items: items)
         if !saved {
             let message = "Couldn't save the password in Keychain. If Share camera passwords is on, turn it off in Settings > iCloud & Passwords, then enter the password again."
             passwordSaveError = PasswordSaveError(deviceID: id, message: message)
@@ -57,7 +63,12 @@ public final class CameraKeychainStore {
     /// item is present (e.g. a freshly-synced device that hasn't
     /// been given a password yet).
     public func password(for id: UUID) -> String? {
-        Keychain.password(for: id, items: items)
+        Keychain.password(for: id, preferSynced: iCloudSyncEnabled, items: items)
+    }
+
+    /// Whether any of these cameras has a password. nil when that can't be told.
+    func hasAnyPassword(for ids: [UUID]) -> Bool? {
+        Keychain.hasAnyPassword(for: ids, items: items)
     }
 
     // MARK: - Deletes
@@ -73,7 +84,7 @@ public final class CameraKeychainStore {
     /// Whether new password writes are marked synchronizable. Stored
     /// in `UserDefaults` so the next launch picks up the same side
     /// without needing to query the Keychain. `migrate` sets it.
-    public var iCloudSyncEnabled: Bool { Keychain.syncEnabled }
+    public var iCloudSyncEnabled: Bool { defaults.bool(forKey: Keychain.syncDefaultsKey) }
 
     /// Turn iCloud Keychain Sync on or off: move each known password to
     /// the requested side, then set the flag. Turning it on removes the
@@ -81,7 +92,7 @@ public final class CameraKeychainStore {
     /// they all stay. Turning it off keeps the iCloud copies.
     @discardableResult
     public func migrate(accounts: [UUID], toSync syncOn: Bool) -> MigrationResult {
-        let kcResult = Keychain.setSharing(syncOn, accounts: accounts, items: items)
+        let kcResult = Keychain.setSharing(syncOn, accounts: accounts, items: items, defaults: defaults)
         return MigrationResult(migrated: kcResult.migrated, skipped: kcResult.skipped, failed: kcResult.failed)
     }
 

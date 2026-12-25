@@ -2,7 +2,7 @@ import Testing
 import Foundation
 @testable import AppShared
 
-private final class FakeItems: KeychainItems {
+final class FakeItems: KeychainItems {
     var local: [String: String] = [:]
     var synced: [String: String] = [:]
     var localDates: [String: Date] = [:]
@@ -11,7 +11,16 @@ private final class FakeItems: KeychainItems {
     var refuseSyncedWrites = false
     /// The one account whose iCloud writes are refused.
     var refusedSyncedAccount: String?
-    func read(account: String, synced s: Bool) -> String? { s ? synced[account] : local[account] }
+    /// Accounts the Keychain can't answer for right now.
+    var locked: Set<String> = []
+    private(set) var reads = 0
+    func read(account: String, synced s: Bool) -> String? {
+        reads += 1
+        return s ? synced[account] : local[account]
+    }
+    func exists(account: String, synced s: Bool) -> Bool? {
+        locked.contains(account) ? nil : (s ? synced : local)[account] != nil
+    }
     func write(_ p: String, account: String, synced s: Bool) -> Bool {
         if refuseWrites || (s && (refuseSyncedWrites || account == refusedSyncedAccount)) { return false }
         if s { synced[account] = p } else { local[account] = p }

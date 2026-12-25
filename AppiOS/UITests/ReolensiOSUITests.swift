@@ -14,9 +14,10 @@ final class ReolensiOSUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch() -> XCUIApplication {
+    private func launch(setup: String = "finished", _ more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-ReolensUITestMode", "1"]
+        // "-key value" acts as a saved setting for this launch only.
+        app.launchArguments += ["-ReolensUITestMode", "1", "-com.reolens.setupProgress", setup] + more
         app.launch()
         return app
     }
@@ -54,6 +55,49 @@ final class ReolensiOSUITests: XCTestCase {
         app.tabBars.buttons["Live"].tap()
         app.buttons["Add Camera"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Add Camera"].waitForExistence(timeout: 8))
+    }
+
+    // MARK: - Setup and demo
+
+    @MainActor
+    func testFirstLaunchOffersSetup() throws {
+        let app = launch(setup: "never")
+        XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 15))
+        // The system's permission questions belong to the Home Screen's process. This
+        // proves something only on a simulator that never answered one.
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
+        app.buttons["Set Up"].tap()
+        XCTAssertTrue(app.staticTexts["Find Your Camera"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Sign In"].isEnabled)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Skip Setup"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testDemoIsLabeledAndCanBeLeft() throws {
+        let app = launch(setup: "never")
+        XCTAssertTrue(app.buttons["Try a Demo"].waitForExistence(timeout: 15))
+        app.buttons["Try a Demo"].tap()
+        for tab in ["Live", "Activity", "Recordings", "Settings"] {
+            XCTAssertTrue(app.tabBars.buttons[tab].waitForExistence(timeout: 5))
+            app.tabBars.buttons[tab].tap()
+            XCTAssertTrue(app.buttons["Leave Demo"].waitForExistence(timeout: 5), "\(tab) isn't labeled")
+        }
+        XCTAssertTrue(app.buttons["Set Up Reolens"].waitForExistence(timeout: 5))
+        app.buttons["Leave Demo"].tap()
+        XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSetupFitsTheLargestText() throws {
+        let app = launch(setup: "never", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 15))
+        // At this size the text goes on behind the buttons, and the check finds the text there.
+        app.swipeUp()
+        for name in ["Set Up", "Try a Demo", "Skip Setup"] {
+            XCTAssertTrue(app.buttons[name].isHittable, "\(name) is out of reach")
+        }
     }
 
     // MARK: - Settings → Alerts

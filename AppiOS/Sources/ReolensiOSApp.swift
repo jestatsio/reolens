@@ -21,12 +21,22 @@ struct ReolensiOSApp: App {
     /// up the iCloud Drive sync helper in its initializer, so cameras
     /// added on the Mac (or any other signed-in device) appear here
     /// without any explicit pull on launch.
-    @State private var store = CameraStore()
+    private var store: CameraStore { home.store }
+    /// What the main window shows. Its demo has a store of its own.
+    @State private var home: AppHome
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let home = AppHome(
+            store: CameraStore(), footage: Bundle.main.url(forResource: "DemoHome", withExtension: nil))
+        // Here, so the window never starts with one screen and changes to another.
+        home.refresh()
+        _home = State(initialValue: home)
+    }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            HomeRoot { RootView() }
                 .task {
                     // Drain any pending intent the user fired before
                     // the app was running (Shortcuts/Siri or a
@@ -35,24 +45,11 @@ struct ReolensiOSApp: App {
                     // `AppIntentFocus.request`; `CameraStore` consumes
                     // it here). The delegate itself is already
                     // installed by AppDelegate.
-                    store.applyPendingIntentFocus()
+                    home.followRequest()
 
-                    // Auto-request notification permission on first
-                    // launch — matches the macOS app's behavior. Until
-                    // 0.4.0, iOS users had to dig into Settings → "Request
-                    // permission" before any motion notification could
-                    // fire, so for the vast majority of users the rich
-                    // alarm notifications listed in the README simply
-                    // never appeared. `EventNotifier.notify` is gated by
-                    // `permissionStatus == .authorized`, which can only
-                    // reach `.authorized` after a prompt the user
-                    // accepts. The status check makes this idempotent —
-                    // subsequent launches no-op because the OS records
-                    // the user's decision permanently.
+                    // Only the wizard and Settings > Alerts ask for permission,
+                    // each after a press of a button.
                     await EventNotifier.shared.refreshPermissionStatus()
-                    if EventNotifier.shared.permissionStatus == .notDetermined {
-                        await EventNotifier.shared.requestPermission()
-                    }
 
                     // 0.5.0 Theme A5 — reconcile the daily overnight
                     // digest with the user's current settings. The
@@ -81,14 +78,15 @@ struct ReolensiOSApp: App {
                 }
                 .onContinueUserActivity(CameraContinuity.cameraDetailActivityType) { activity in
                     if CameraContinuity.handle(activity: activity) {
-                        store.applyPendingIntentFocus()
+                        home.followRequest()
                     }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
                         if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
-                        store.applyPendingIntentFocus()
+                        home.followRequest()
+                        home.refresh()
                         // 0.5.1 — start (or resume) the background
                         // snapshot prefetcher. Idempotent. Battery
                         // cameras are skipped inside the prefetcher
@@ -137,9 +135,12 @@ struct ReolensiOSApp: App {
                 // the scene is already `.active`, so the scenePhase
                 // observer doesn't catch the transition.
                 .onReceive(NotificationCenter.default.publisher(for: AppIntentFocus.didUpdate)) { _ in
-                    store.applyPendingIntentFocus()
+                    home.followRequest()
                 }
+                // iCloud can bring the cameras after the launch.
+                .onChange(of: store.cameras) { home.refresh() }
                 .reolensAppSheets()
+                .environment(home)
                 .environment(store)
                 // An alert opens in this window, even if a camera's own window was
                 // used last.
