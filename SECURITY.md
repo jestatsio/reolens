@@ -158,9 +158,9 @@ report alleging any of them is broken is automatically in scope:
    App Store. While it looks for cameras, it also asks each address on
    the local network, without a login. That's it.
 4. **Drag and intent payloads carry IDs, never credentials.** The
-   `com.reolens.channelDrag`, `com.reolens.deviceDrag`, and App
-   Intents `OpenCameraIntent` and `OpenControlCameraIntent` paths all
-   transport only UUIDs / channel integers.
+   `com.reolens.channelDrag` type and the App Intents
+   `OpenCameraIntent` and `OpenControlCameraIntent` transport only
+   UUIDs / channel integers.
 5. **Widget / Live Activity extensions are filesystem-only.** They
    have no `com.apple.security.network.client` entitlement and no
    Keychain access. Their only data source is the
