@@ -27,6 +27,8 @@ struct WatchCameraListView: View {
                         } label: {
                             WatchCameraRow(camera: camera)
                         }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
                     .listStyle(.carousel)
                 }
@@ -44,48 +46,53 @@ struct WatchCameraListView: View {
                 NavigationLink {
                     WatchRecordingsView()
                 } label: {
-                    Label("Recent Events", systemImage: "clock.arrow.circlepath")
+                    Label("Recent Events", systemImage: "bell")
                 }
             }
         }
     }
 }
 
-/// One row in the camera list: picture + camera/channel name + time
-/// since the last motion.
+/// A camera's picture with its name on it, and what it saw last.
 private struct WatchCameraRow: View {
     let camera: WatchPayload.Camera
 
+    @Environment(WatchModel.self) private var model
+
     var body: some View {
-        HStack(spacing: 8) {
-            thumbnail
-                .frame(width: 50, height: 32)
-                .background(Color.gray.opacity(0.2))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(camera.name)
-                    .font(.headline)
-                    .lineLimit(2)
-                if let motion = camera.lastMotionAt {
-                    Text("Motion \(motion, style: .relative) ago")
-                        .font(.caption2)
+        Rectangle()
+            .fill(.quaternary)
+            .aspectRatio(16.0 / 9, contentMode: .fit)
+            .overlay {
+                if let image = Image(jpeg: camera.picture) {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: "video.fill")
+                        .font(.title3)
                         .foregroundStyle(.secondary)
                 }
             }
-        }
+            // So that the name can be read on a bright picture.
+            .overlay { LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .init(x: 0.5, y: 0.3), endPoint: .bottom) }
+            .accessibilityHidden(true)
+            .overlay(alignment: .bottomLeading) { labels.padding(10) }
+            .clipShape(.rect(cornerRadius: 16))
+            .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
-    private var thumbnail: some View {
-        if let image = Image(jpeg: camera.picture) {
-            image
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } else {
-            Image(systemName: "video.fill")
-                .foregroundStyle(.secondary)
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(camera.name)
+                .font(.headline)
+                .lineLimit(2)
+            // Keeps "2 min ago" true while the list stays open.
+            TimelineView(.everyMinute) { context in
+                if let seen = model.lastSeen(by: camera, now: context.date) {
+                    Text(seen).font(.caption2)
+                }
+            }
         }
+        .foregroundStyle(.white)
     }
 }
 

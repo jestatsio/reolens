@@ -15,7 +15,7 @@ public struct WatchRootView: View {
     public var body: some View {
         NavigationStack {
             WatchCameraListView()
-                .navigationTitle("Reolens")
+                .navigationTitle("Cameras")
         }
         .environment(model)
         #if os(watchOS)

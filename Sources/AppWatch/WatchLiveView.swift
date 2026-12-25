@@ -29,10 +29,10 @@ struct WatchLiveView: View {
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)
+                        // Before the frame, which is higher than the picture.
+                        .clipShape(.rect(cornerRadius: 12))
                         .accessibilityLabel("Picture from \(camera.name)")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
                     if let updated = camera.lastUpdated {
                         Text("Taken \(updated, style: .relative) ago")
                             .font(.caption2)
