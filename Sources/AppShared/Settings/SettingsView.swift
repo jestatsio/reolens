@@ -46,13 +46,17 @@ public struct SettingsView<MacTools: View>: View {
             }
             .searchable(text: $search, placement: .sidebar, prompt: "Search")
             .overlay { if found.isEmpty { ContentUnavailableView.search(text: search) } }
-            .navigationSplitViewColumnWidth(260)
             .toolbar(removing: .sidebarToggle)
+            // Last, or it has no effect.
+            .navigationSplitViewColumnWidth(260)
         } detail: {
             NavigationStack { page(for: selection) }
                 .id(selection)
         }
         .frame(minWidth: 720, minHeight: 480)
+        // A Settings window can't be resized otherwise.
+        .windowResizeBehavior(.enabled)
+        .background(UnifiedToolbar())
         // Settings has a window of its own here, so the main window's alerts don't reach it.
         .passwordSaveAlert(for: store)
         .cameraListSaveAlert(for: store)
@@ -192,3 +196,16 @@ private struct SettingsGroupRow: View {
         }
     }
 }
+
+#if os(macOS)
+/// A Settings window shows the back button in a row of its own, below the title.
+/// `windowToolbarStyle` doesn't change that there.
+private struct UnifiedToolbar: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Marker() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Marker: NSView {
+        override func viewDidMoveToWindow() { window?.toolbarStyle = .unified }
+    }
+}
+#endif

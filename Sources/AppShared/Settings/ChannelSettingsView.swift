@@ -29,6 +29,8 @@ public struct ChannelSettingsView: View {
     /// the camera through the existing `SetOsd` privacy-mask param.
     @State private var privacyZones = PrivacyZoneEditorModel()
     @State private var privacyZonesDirty = false
+    /// A swipe on the picture draws a zone instead of scrolling the page, so only on request.
+    @State private var isEditingZones = false
     /// 0.5.1 — backdrop image rendered behind the privacy-zone
     /// editor so the user is drawing on top of the actual camera
     /// frame rather than a black rectangle. Loaded from
@@ -81,6 +83,7 @@ public struct ChannelSettingsView: View {
             privacyZonesDirty = false
             privacyBackground = nil
             zonesError = nil
+            isEditingZones = false
             loadPrivacyZones()                       // local cache
             // Kick the snapshot load in parallel with the OSD / AI
             // fetches; it's an independent network call so there's
@@ -144,7 +147,8 @@ public struct ChannelSettingsView: View {
                         privacyZones = newValue
                         privacyZonesDirty = true
                     }),
-                    backgroundImage: privacyBackground
+                    backgroundImage: privacyBackground,
+                    isEditing: isEditingZones
                 )
                 .frame(maxWidth: .infinity)
                 if isLoadingPrivacyBackground, privacyBackground == nil {
@@ -156,6 +160,10 @@ public struct ChannelSettingsView: View {
                 }
             }
             LabeledContent("Zones", value: "\(privacyZones.zones.count) of \(PrivacyZoneEditorModel.maxZones)")
+            Toggle(isOn: $isEditingZones) {
+                Text("Edit Zones")
+                if isEditingZones { Text("Drag on the picture to draw a zone, or drag a zone to move it.") }
+            }
             HStack {
                 Button("Reset") {
                     privacyZones = PrivacyZoneEditorModel()
@@ -344,18 +352,22 @@ public struct ChannelSettingsView: View {
             }
         ))
         if let name = osd?.osdChannel?.name {
-            TextField("Name on the Picture", text: Binding(
-                get: { name },
-                set: { newValue in
-                    var copy = binding.wrappedValue
-                    var item = copy.osdChannel ?? OsdSettings.OsdItem(enable: 1)
-                    item.name = newValue
-                    copy.osdChannel = item
-                    binding.wrappedValue = copy
-                }
-            ), onCommit: {
-                Task { await persist(binding.wrappedValue) }
-            })
+            LabeledContent("Name on the Picture") {
+                TextField("Name on the Picture", text: Binding(
+                    get: { name },
+                    set: { newValue in
+                        var copy = binding.wrappedValue
+                        var item = copy.osdChannel ?? OsdSettings.OsdItem(enable: 1)
+                        item.name = newValue
+                        copy.osdChannel = item
+                        binding.wrappedValue = copy
+                    }
+                ), onCommit: {
+                    Task { await persist(binding.wrappedValue) }
+                })
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+            }
         }
         Toggle(isOn: Binding(
             get: { binding.wrappedValue.osdTime?.isEnabled ?? false },

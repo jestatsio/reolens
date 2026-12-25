@@ -162,13 +162,18 @@ struct CameraSection: View {
                     LabeledContent("Name", value: channel.title)
                     LabeledContent("Status", value: channel.statusText)
                 } else {
-                    TextField("Name", text: $name)
-                        .focused($isNaming)
-                        .onSubmit(saveName)
-                        .onChange(of: entry.displayName, initial: true) { _, saved in name = saved }
-                        .onChange(of: isNaming) { if !isNaming { saveName() } }
-                        // Closing the page doesn't always end the editing first.
-                        .onDisappear(perform: saveName)
+                    // An iPhone form shows no label for a field by itself.
+                    LabeledContent("Name") {
+                        TextField("Name", text: $name)
+                            .focused($isNaming)
+                            .onSubmit(saveName)
+                            .onChange(of: entry.displayName, initial: true) { _, saved in name = saved }
+                            .onChange(of: isNaming) { if !isNaming { saveName() } }
+                            // Closing the page doesn't always end the editing first.
+                            .onDisappear(perform: saveName)
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                    }
                     LabeledContent("Status", value: store.reach(of: cameraID).text)
                     Button(session == nil ? "Enter Password…" : "Change Password…") {
                         (enteringPasswordOutside ?? $enteringPassword).wrappedValue = entry
