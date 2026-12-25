@@ -93,6 +93,8 @@ final class ReolensiOSUITests: XCTestCase {
     func testSetupFitsTheLargestText() throws {
         let app = launch(setup: "never", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 15))
+        // At this size the text goes on behind the buttons, and the check finds the text there.
+        app.swipeUp()
         for name in ["Set Up", "Try a Demo", "Skip Setup"] {
             XCTAssertTrue(app.buttons[name].isHittable, "\(name) is out of reach")
         }

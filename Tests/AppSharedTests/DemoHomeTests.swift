@@ -52,7 +52,9 @@ struct DemoHomeTests {
     }
     @Test("The recordings screens get its clips, and an alert opens its clip")
     func recordings() async throws {
-        let (store, session, sample, _) = try await makeHome()
+        let (store, session, sample, folder) = try await makeHome()
+        // Its last use would delete the files.
+        defer { withExtendedLifetime(folder) {} }
         let loader = RecordingsLoader(
             source: session, channel: 0, channelUID: nil, initialDate: Self.noon,
             cameraID: DemoHome.cameraID, cameraName: "Demo Home", index: store.places.recordings)
