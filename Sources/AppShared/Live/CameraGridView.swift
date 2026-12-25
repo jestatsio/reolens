@@ -9,8 +9,7 @@ import ReolinkAPI
 /// Platform differences: a tile opens in a sheet on the Mac, and in a cover on
 /// iPhone and iPad, where a push froze the app (see `OpenedCameraPresenter`).
 /// Only the Mac has a fullscreen grid, whose window has no toolbar, so the
-/// controls sit above the tiles there. Only the Mac needs the All Recordings
-/// button, because iPhone and iPad have a Recordings section.
+/// controls sit above the tiles there.
 struct CameraGridView: View {
     let session: CameraSession
 
@@ -24,7 +23,6 @@ struct CameraGridView: View {
     @State private var isCovered = false
     @State private var isRearranging = false
     @State private var draggedChannel: Int?
-    @State private var showsAllRecordings = false
 
     private var channels: [ChannelStatus] {
         store.orderedChannels(for: session.entry.id, channels: session.liveChannels)
@@ -78,10 +76,6 @@ struct CameraGridView: View {
             CameraGridView(session: session)
                 .cameraListSaveAlert(for: store)
         }
-        .sheet(isPresented: $showsAllRecordings) {
-            AllRecordingsView(sessions: store.orderedCameras().compactMap { store.session(for: $0.id) })
-                .frame(minWidth: 720, minHeight: 480)
-        }
         #endif
     }
 
@@ -117,8 +111,6 @@ struct CameraGridView: View {
             }
             layoutMenu
             #if os(macOS)
-            Button("All Recordings", systemImage: "clock.arrow.circlepath") { showsAllRecordings = true }
-                .help("Browse the recordings of every camera.")
             if !isInFullscreenWindow {
                 Button("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") { isFullscreen = true }
                     .help("Show the whole grid fullscreen. Press Esc to exit.")

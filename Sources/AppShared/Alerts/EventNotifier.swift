@@ -129,6 +129,10 @@ public final class EventNotifier {
     nonisolated public static let userInfoChannelKey = "channelID"
     nonisolated public static let userInfoEventTimeKey = "eventTime"
 
+    /// Which window opens an alert or a summary: not a window with only one camera.
+    /// The iPhone app's `NotificationService` has a copy.
+    nonisolated public static let mainWindowID = "main"
+
     // `UNUserNotificationCenter.current()` requires a real app or
     // extension bundle. In a Swift Package test process `Bundle.main`
     // is the toolchain's `swift-pm` helper, which has no bundle
@@ -641,6 +645,7 @@ public final class EventNotifier {
         content.sound = .default
         content.threadIdentifier = Self.threadIdentifier(cameraID: cameraID, channel: Int(event.channelID))
         content.categoryIdentifier = "reolens.alarm"
+        content.targetContentIdentifier = Self.mainWindowID
         // userInfo lets the tap handler route to live view (when fresh)
         // or the recording browser (when older). Stored as primitives —
         // UNUserNotificationCenter requires the dictionary to be plist-

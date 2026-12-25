@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// 0.5.0 Theme A5 — read-only sheet showing yesterday's overnight
-/// digest. Cross-platform: hosted from `ReolensApp` on macOS via the
-/// `pendingIntentNavigation == .digest(day:)` path, from
-/// `ReolensiOSApp` via the same. Source data is the most-recent
+/// digest. `reolensAppSheets()` shows it after a tap on the digest's
+/// notification. Source data is the most-recent
 /// `DailyDigestRecord` in `<AppGroup>/digests/` — written by
 /// `DigestScheduler.runDigest(...)`.
 public struct DigestDetailView: View {

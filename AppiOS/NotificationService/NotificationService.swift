@@ -115,6 +115,8 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         // the NSE itself isn't being invoked (extension wiring problem,
         // not a fetch problem).
         bestAttempt.title = "Reolens"
+        // `EventNotifier.mainWindowID`
+        bestAttempt.targetContentIdentifier = "main"
 
         // CloudKit subscription pushes arrive as plist-encoded
         // dictionaries in `UNNotificationContent.userInfo`. Anything

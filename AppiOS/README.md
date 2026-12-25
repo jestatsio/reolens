@@ -43,12 +43,7 @@ AppiOS/
 ├── Sources/
 │   ├── ReolensiOSApp.swift         # @main, primary + secondary WindowGroups
 │   ├── Views/
-│   │   ├── RootView.swift          # size-class branch
-│   │   ├── iPhoneTabShell.swift    # compact: TabView
-│   │   ├── iPadSplitShell.swift    # regular: NavigationSplitView
-│   │   ├── Placeholders.swift      # camera, device and recordings lists
-│   │   ├── SettingsView.swift
-│   │   └── …
+│   │   └── RootView.swift          # tabs, or MainSplitView from AppShared
 │   └── LiveActivities/             # 0.5.0
 │       └── MotionEventActivityController.swift
 ├── Widgets/                        # iOS and macOS widget extensions
@@ -96,9 +91,9 @@ AppiOS/
   overlay" second tap). Grid tiles still skip the wake to avoid
   burning battery cams on every Live-grid render.
 - ✅ **Last-camera-on-launch** — `AppPreferences.lastViewedCameraID`
-  round-trips through `UserDefaults`; both `iPhoneTabShell` and
-  `iPadSplitShell` restore the previous camera on cold launch
-  (App-Intent navigation wins over restoration).
+  round-trips through `UserDefaults`; `CameraStore` reopens the
+  previous camera on cold launch (App-Intent navigation wins over
+  restoration).
 - ✅ **XCUITest harness** — `AppiOS/UITests/ReolensiOSUITests.swift`
   with 3 baseline navigation journeys. Wired into CI as a best-
   effort step.
@@ -179,9 +174,9 @@ that stay platform-specific are called out below.
   Shortcuts.
 - ✅ **Whole-row click targets + iPad layout fix (0.5.1)** —
   sidebar rows apply `.contentShape(.rect)` so clicking anywhere
-  selects. `iPadSplitShell` collapsed from 3-column to 2-column
-  NavigationSplitView; `.id(selectedSection)` on the detail
-  NavigationStack hard-resets navigation on any sidebar tap.
+  selects. The iPad layout is a 2-column NavigationSplitView, and an
+  `.id` on the detail NavigationStack hard-resets navigation on any
+  sidebar tap.
 - ✅ **Battery cameras: one-tap auto-wake (0.5.1)** — tapping a
   sleeping tile triggers the Baichuan wake call directly; the
   separate Connect button is gone. Duplicate taps debounced via
@@ -221,7 +216,7 @@ that stay platform-specific are called out below.
   sidebar device / channel row for "Open in New Window".
   Powered by `WindowGroup(for: ReolensScene.self)` in
   `ReolensiOSApp.swift`. macOS gets the same via the matching
-  context menu in `App/Views/CameraListView.swift`.
+  context menu in `CameraList`.
 
 ### Carve-outs (macOS-only)
 
@@ -236,8 +231,8 @@ that stay platform-specific are called out below.
 
 - SPM libraries (`ReolinkAPI`, `ReolinkStreaming`, `ReolinkBaichuan`,
   `AppShared`) consumed via `..` package path. All build for iOS 27.
-- Size-class-adaptive shell (iPhone tab bar vs iPad three-column
-  NavigationSplitView).
+- `RootView`: four tabs on iPhone and in a narrow iPad window, otherwise
+  the shared `MainSplitView`.
 - Camera list + grid prefs pulled from `CameraStore`, iCloud-synced.
 - Local Network usage description for the LAN scan; microphone for
   talkback; `NSUserActivityTypes` for Continuity / Handoff.

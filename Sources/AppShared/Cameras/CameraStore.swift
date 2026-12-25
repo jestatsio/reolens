@@ -20,10 +20,7 @@ public struct PasswordSaveError: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Snapshot of a notification-tap routing destination that points at
-/// a specific recording. Held briefly on `CameraStore` between the
-/// shell's selection-change handler and the RecordingsView's appear,
-/// then cleared.
+/// The recording an alert is about, from the tap until `RecordingsView` has it.
 public struct PendingRecordingScroll: Sendable, Equatable {
     public let deviceID: UUID
     public let channel: Int
@@ -243,7 +240,17 @@ public struct CameraEntry: Identifiable, Hashable, Sendable, Codable {
 @Observable
 public final class CameraStore {
     public var cameras: [CameraEntry] = []
-    public var selection: SidebarSelection?
+    /// The open camera. The last one opens again at the next launch.
+    public var selection: SidebarSelection? {
+        didSet {
+            if let id = selection?.deviceID { preferences.lastViewedCameraID = id }
+            // Kept, an alert's clip would play when the person comes back later.
+            if let alert = pendingRecordingScroll,
+               selection != .channel(deviceID: alert.deviceID, channel: alert.channel) {
+                pendingRecordingScroll = nil
+            }
+        }
+    }
     public var section: AppSection = .live
     private let listPersistence: CameraListPersistence
     public var sessions: [CameraEntry.ID: CameraSession] = [:]
@@ -452,22 +459,6 @@ public final class CameraStore {
         }
     }
 
-    /// Move the device identified by `sourceID` to the slot immediately
-    /// before `targetID`. Used by the sidebar/device-list drag-and-drop.
-    /// No-op if either ID is unknown or source == target.
-    @discardableResult
-    public func reorderCamera(source sourceID: UUID, before targetID: UUID) -> Bool {
-        // Seed `cameraOrder` from natural order on first reorder so the
-        // user's gesture moves the correct tile from the correct starting
-        // position rather than from "empty + appended-at-end".
-        var working = ReorderList.reconciled(order: cameraOrder, natural: cameras.map(\.id))
-        let moved = ReorderList.move(sourceID: sourceID, before: targetID, in: &working)
-        if moved {
-            cameraOrder = working
-        }
-        return moved
-    }
-
     /// `List.onMove`: offsets are into `orderedCameras()`.
     public func moveCameras(fromOffsets source: IndexSet, toOffset target: Int) {
         var order = orderedCameras().map(\.id)
@@ -475,21 +466,18 @@ public final class CameraStore {
         cameraOrder = order
     }
 
+    /// One camera up (-1) or down (1). Does nothing at the end of the list.
+    public func move(_ id: CameraEntry.ID, by step: Int) {
+        var order = orderedCameras().map(\.id)
+        guard let old = order.firstIndex(of: id), order.indices.contains(old + step) else { return }
+        order.swapAt(old, old + step)
+        cameraOrder = order
+    }
+
     private func persistCameraOrder() {
         let strings = cameraOrder.map { $0.uuidString }
         preferences.defaults.set(strings, forKey: Self.cameraOrderKey)
     }
-
-    /// One-shot navigation request. Set by `applyPendingIntentFocus()`
-    /// when an App Intent or notification tap fires; observed by
-    /// platform-specific shells (`iPadSplitShell`, `iPhoneTabShell`) to
-    /// update their own `selectedSection` / tab state without creating
-    /// a feedback loop with the user's `selection` choices in the
-    /// sidebar.
-    ///
-    /// Consumers should reset this to nil after handling so a single
-    /// intent fires exactly one navigation.
-    public var pendingIntentNavigation: AppIntentFocus.Target?
 
     /// "Open the recordings tab and scroll-to-and-play this clip"
     /// hint, set by `applyPendingIntentFocus` whenever a recording-
@@ -518,8 +506,7 @@ public final class CameraStore {
             liveAlertCount += 1
         case .liveChannel(let id, let channelID):
             // Hub-nested notification tap: surface the specific channel
-            // rather than the device-level grid. `pendingIntentNavigation`
-            // is set below so the platform shells route accordingly.
+            // rather than the device-level grid.
             guard cameras.contains(where: { $0.id == id }) else { return }
             selection = .channel(deviceID: id, channel: channelID)
             liveAlertCount += 1
@@ -528,8 +515,7 @@ public final class CameraStore {
             // Surface the user straight into the channel's Recordings
             // tab + auto-play the closest clip. `pendingRecordingScroll`
             // is consumed by `RecordingsView` on appear; `selection`
-            // points to the specific channel so the shell's
-            // sidebar/tab routing lands the user on the right view.
+            // points to the specific channel.
             selection = .channel(deviceID: id, channel: channelID)
             pendingRecordingScroll = PendingRecordingScroll(
                 deviceID: id,
@@ -542,7 +528,6 @@ public final class CameraStore {
             // `DigestDetailView` as a sheet.
             pendingDigestDay = day
         }
-        pendingIntentNavigation = target
     }
 
     /// 0.5.0 Theme A5 — set by `applyPendingIntentFocus` when the
@@ -574,6 +559,7 @@ public final class CameraStore {
             Task { await withoutPassword.disconnect() }
         }
         keychainStore.set(password: password, for: id)
+        section = .live
         selection = .device(id)
         return true
     }
@@ -605,9 +591,7 @@ public final class CameraStore {
         }
         keychainStore.deletePassword(for: id)
         Task { [purgePreviews] in await purgePreviews(id) }
-        if selection?.deviceID == id {
-            selection = cameras.first.map { .device($0.id) }
-        }
+        if selection?.deviceID == id { selection = nil }
         // 0.5.1 — prune the cross-device collapse state for the
         // removed hub so the iCloud KV index stays bounded.
         hubExpansion.forget(deviceID: id)
@@ -1023,13 +1007,30 @@ public final class CameraStore {
         } catch {
             listIsUnreadable = true
         }
-        if selection == nil {
-            selection = cameras.first.map { .device($0.id) }
-        }
+        reopenLastCamera(in: cameras)
+    }
+
+    private func reopenLastCamera(in list: [CameraEntry]) {
+        guard selection == nil, let id = preferences.lastViewedCameraID,
+              list.contains(where: { $0.id == id }) else { return }
+        selection = .device(id)
+    }
+
+    /// For a layout with room for a camera beside the list. Not remembered as the
+    /// last camera, because the person didn't choose it.
+    func openFirstCamera() {
+        let last = preferences.lastViewedCameraID
+        selection = orderedCameras().first.map { .device($0.id) }
+        preferences.lastViewedCameraID = last
     }
 
     /// Takes over a list that was just read or saved.
     private func show(_ entries: [CameraEntry]) {
+        // Removed on another device. A list that may be missing some doesn't say that.
+        if listPersistence.lastReadWasComplete, let open = selection?.deviceID,
+           cameras.contains(where: { $0.id == open }), !entries.contains(where: { $0.id == open }) {
+            selection = nil
+        }
         cameras = entries
         saved = entries
         committed = entries
@@ -1162,9 +1163,7 @@ public final class CameraStore {
         }
         // The first list read after launch can be our own, so it proves nothing.
         if saved != nil { startedList = false }
-        if hasNoList, selection == nil {
-            selection = stored.first.map { .device($0.id) }
-        }
+        if hasNoList { reopenLastCamera(in: stored) }
         show(stored)
     }
 }

@@ -28,12 +28,13 @@ public struct AllRecordingsView: View {
     public let initiallySelectedCameras: Set<CameraFilterBar.CameraChannelKey>
 
     @Environment(CameraStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var selectedDate: Date = Date()
     @State private var rows: [ScopedRecording] = []
     @State private var bookmarks: [RecordingBookmark] = []
     @State private var isLoading = false
     @State private var isStreaming = false
+    /// The day that `rows` belong to.
+    @State private var shownDay: Date?
     @State private var errorMessage: String?
     @State private var aiFilter: Set<DetectionType> = []
     @State private var cameraFilter: Set<CameraFilterBar.CameraChannelKey> = []
@@ -167,6 +168,14 @@ public struct AllRecordingsView: View {
             }
         }
         .task(id: reloadKey) {
+            // The same day again: a camera has connected. More may follow at once.
+            if shownDay == Calendar.current.startOfDay(for: selectedDate) {
+                loadGeneration += 1
+                let generation = loadGeneration
+                isLoading = true
+                try? await Task.sleep(for: .milliseconds(500))
+                if Task.isCancelled || generation != loadGeneration { return }
+            }
             await reload()
         }
         .searchable(
@@ -188,7 +197,7 @@ public struct AllRecordingsView: View {
         HStack(spacing: 12) {
             DatePicker("Day", selection: $selectedDate, in: ...Date(), displayedComponents: .date)
                 .labelsHidden()
-            if isStreaming || isLoading {
+            if isBusy {
                 ProgressView().controlSize(.small)
                 if cachedAt != nil {
                     Text("Refreshing…")
@@ -222,17 +231,6 @@ public struct AllRecordingsView: View {
             Text("\(filteredItems.count) item\(filteredItems.count == 1 ? "" : "s")")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-            // 0.5.1 — Close button so the All Recordings sheet (used
-            // on macOS) always has a discoverable dismiss path
-            // alongside the system's `.cancelAction` keyboard
-            // shortcut. iPad / iPhone (where the view is pushed in a
-            // NavigationStack) get the standard back button on top —
-            // the explicit Close stays visible there too so the
-            // affordance is uniform.
-            Button("Close") { dismiss() }
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close All Recordings")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -250,19 +248,19 @@ public struct AllRecordingsView: View {
             } actions: {
                 Button("Retry") { Task { await reload(force: true) } }
             }
-        } else if showBookmarks, bookmarks.isEmpty, !isLoading, !isStreaming {
+        } else if showBookmarks, bookmarks.isEmpty, !isBusy {
             ContentUnavailableView(
                 "No bookmarks",
                 systemImage: "bookmark.slash",
                 description: Text("\(Pointer.openMenu) a recording and choose Bookmark this clip to save it for later. Toggle Bookmarks off to see recordings instead.")
             )
-        } else if !showBookmarks, rows.isEmpty, !isLoading, !isStreaming {
+        } else if !showBookmarks, rows.isEmpty, !isBusy {
             ContentUnavailableView(
                 "No recordings",
                 systemImage: "tray",
                 description: Text("No recordings on this hub for \(selectedDate, format: .dateTime.day().month().year()).")
             )
-        } else if filteredItems.isEmpty, !isLoading, !isStreaming {
+        } else if filteredItems.isEmpty, !isBusy {
             ContentUnavailableView(
                 "No matching items",
                 systemImage: "line.3.horizontal.decrease.circle",
@@ -458,6 +456,10 @@ public struct AllRecordingsView: View {
 
     // MARK: - Derived state
 
+    private var isBusy: Bool {
+        isLoading || isStreaming || sessions.contains { if case .connecting = $0.status { true } else { false } }
+    }
+
     /// 0.5.1 — Build the camera filter bar's chip list across every
     /// session. Multi-hub setups still get a flat list, which keeps
     /// the UI consistent with the single-hub case. Labels prefix the
@@ -530,6 +532,10 @@ public struct AllRecordingsView: View {
         Set(sessions.map(\.entry.id))
     }
 
+    private var cameraIdentities: Set<String> {
+        Set(availableCameras.map(Self.cameraIdentity))
+    }
+
     private var reloadKey: String {
         let day = ISO8601DateFormatter.string(
             from: Calendar.current.startOfDay(for: selectedDate),
@@ -537,7 +543,9 @@ public struct AllRecordingsView: View {
             formatOptions: [.withFullDate]
         )
         let sessionIDs = sessionIDSet.map { $0.uuidString }.sorted().joined(separator: ",")
-        return "\(sessionIDs)|\(day)"
+        // A camera that connects later brings its recordings.
+        let cameras = cameraIdentities.sorted().joined(separator: ",")
+        return "\(sessionIDs)|\(cameras)|\(day)"
     }
 
     // MARK: - Actions
@@ -551,19 +559,29 @@ public struct AllRecordingsView: View {
         let generation = loadGeneration
         errorMessage = nil
         isLoading = true
-        defer { isLoading = false }
+        isStreaming = false
+        // Not from an older reload, whose place a newer one has taken.
+        defer { if generation == loadGeneration { isLoading = false } }
         let day = selectedDate
+        let dayStart = Calendar.current.startOfDay(for: day)
         let sessionIDs = sessionIDSet
+        let cameras = availableCameras
+        let identities = cameraIdentities
         // Bookmarks load synchronously off-disk (small JSON files).
         // No day filter — the Bookmarks toggle is the "show All
         // Bookmarks" gate; day filtering would defeat the feature.
-        bookmarks = await loadAllBookmarks()
+        let loaded = await loadAllBookmarks()
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        bookmarks = loaded
 
         // Cache phase — paint immediately when available, otherwise
         // clear the previous day's rows so the list doesn't show
         // stale content while the fresh stream is in flight.
-        if !force, let cached = await RecordingsCache.shared.get(sessionIDs: sessionIDs, day: day) {
+        let cached = force ? nil : await RecordingsCache.shared.get(sessionIDs: sessionIDs, cameras: identities, day: day)
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        if let cached {
             rows = cached.rows
+            shownDay = dayStart
             cachedAt = cached.cachedAt
             // Stale cache still gets refreshed in the background;
             // fresh cache short-circuits the network entirely so the
@@ -573,12 +591,12 @@ public struct AllRecordingsView: View {
                 refreshDigest(for: rows)
                 return
             }
-        } else {
+        } else if force || shownDay != dayStart {
             rows = []
+            shownDay = dayStart
             cachedAt = nil
         }
 
-        let cameras = availableCameras
         let sessionByID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.entry.id, $0) })
         let tasks: [AllRecordingsLoader.ChannelTask] = cameras.compactMap { cam in
             guard let session = sessionByID[cam.deviceID] else { return nil }
@@ -586,22 +604,26 @@ public struct AllRecordingsView: View {
         }
 
         isStreaming = true
-        defer { isStreaming = false }
+        defer { if generation == loadGeneration { isStreaming = false } }
         var freshRows: [ScopedRecording] = []
         for await batch in AllRecordingsLoader.loadStreaming(tasks: tasks, day: day) {
             // Bail out if a newer reload has started while we were
             // streaming so we don't write stale results.
-            guard generation == loadGeneration else { return }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             freshRows.append(contentsOf: batch)
             freshRows.sort { lhs, rhs in
                 (lhs.file.startDate ?? .distantPast) > (rhs.file.startDate ?? .distantPast)
             }
             rows = freshRows
         }
-        guard generation == loadGeneration else { return }
-        await RecordingsCache.shared.set(sessionIDs: sessionIDs, day: day, rows: freshRows)
+        // A cancelled load ends the loop, too, with only a part of the rows.
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        rows = freshRows
         cachedAt = Date()
         refreshDigest(for: freshRows)
+        // Nothing was asked yet, so "no recordings" isn't an answer.
+        guard !tasks.isEmpty else { return }
+        await RecordingsCache.shared.set(sessionIDs: sessionIDs, cameras: identities, day: day, rows: freshRows)
         // 0.6.0 Slice 11 — feed the cross-day index. Group rows by
         // (camera, channel) so each `ingest` call is camera-scoped
         // and idempotent. Side-effect only; never blocks the UI.
