@@ -41,6 +41,11 @@ public struct CameraCredentials: Sendable, Hashable, Codable {
         }
     }
 
+    /// `host` for a connection without a URL: no port, path or brackets.
+    public var hostName: String {
+        address.name.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    }
+
     /// For an address that no URL can hold. Nothing answers there, so the
     /// camera shows as not reachable.
     static let nowhere = URL(string: "http://127.0.0.1:1")!
