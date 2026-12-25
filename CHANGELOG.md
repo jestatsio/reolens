@@ -111,6 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   opens the hub's grid.
 - **Activity says so when its log can't be read,** instead of claiming there
   are no alerts.
+- **The daily summary opens on the right day.** A tap on its reminder could
+  count an older day again.
+- **A hub you closed in the list stays closed.**
 - **Fullscreen video stays when you turn a large iPhone.**
 - **"Open in New Window" works on iPad.**
 - **Handoff to the Mac opens the camera in the open window** instead of a new one.

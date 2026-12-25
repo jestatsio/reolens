@@ -16,9 +16,7 @@ import UIKit
 /// out or unreachable (no crashes, just no cross-device sync).
 ///
 /// Threading: MainActor-isolated to keep SwiftUI bindings simple.
-/// Writes coalesce on a short debounce so a series of expand/collapse
-/// toggles doesn't burn the `NSUbiquitousKeyValueStore` 1024-key /
-/// 1 MB quota.
+/// A change is saved at once, because the app can end right after it.
 @MainActor
 @Observable
 public final class HubExpansionStore {
@@ -27,25 +25,19 @@ public final class HubExpansionStore {
     private(set) public var collapsedHubs: Set<UUID> = []
 
     private static let storeKey = "com.reolens.collapsedHubs"
-    private static let debounceNanos: UInt64 = 750_000_000
 
     /// Nil: other devices aren't told, and don't tell this one.
     private let kv: NSUbiquitousKeyValueStore?
     private let defaults: UserDefaults
-    private var pendingWrite: Task<Void, Never>?
     private var externalObserver: (any NSObjectProtocol)?
 
     public init(kv: NSUbiquitousKeyValueStore? = .default, defaults: UserDefaults = .standard) {
         self.kv = kv
         self.defaults = defaults
-        // Local mirror first — it's authoritative until iCloud KV
-        // delivers an `didChangeExternally` callback. Falling back to
-        // local when KV is empty preserves state across reinstalls on
-        // devices not signed into iCloud.
-        let cloud = (kv?.array(forKey: Self.storeKey) as? [String]) ?? []
-        let local = (defaults.stringArray(forKey: Self.storeKey)) ?? []
-        let raw = cloud.isEmpty ? local : cloud
-        self.collapsedHubs = Set(raw.compactMap(UUID.init(uuidString:)))
+        self.collapsedHubs = Self.hubs(
+            cloud: kv?.array(forKey: Self.storeKey) as? [String],
+            local: defaults.stringArray(forKey: Self.storeKey)
+        )
 
         guard let kv else { return }
         externalObserver = NotificationCenter.default.addObserver(
@@ -77,7 +69,7 @@ public final class HubExpansionStore {
             let (inserted, _) = collapsedHubs.insert(deviceID)
             guard inserted else { return }
         }
-        scheduleWrite()
+        save()
     }
 
     /// Forget collapse state for a removed device so the index stays
@@ -85,26 +77,30 @@ public final class HubExpansionStore {
     public func forget(deviceID: UUID) {
         guard collapsedHubs.contains(deviceID) else { return }
         collapsedHubs.remove(deviceID)
-        scheduleWrite()
+        save()
+    }
+
+    /// iCloud has no list before its first sync, without an account and after a change of
+    /// account. That says nothing about the hubs, so this device keeps its own.
+    static func hubs(cloud: [String]?, local: [String]?) -> Set<UUID> {
+        Set((cloud ?? local ?? []).compactMap(UUID.init(uuidString:)))
     }
 
     private func reloadFromCloud() {
-        let raw = (kv?.array(forKey: Self.storeKey) as? [String]) ?? []
-        let updated = Set(raw.compactMap(UUID.init(uuidString:)))
+        let cloud = kv?.array(forKey: Self.storeKey) as? [String]
+        let updated = Self.hubs(cloud: cloud, local: collapsedHubs.map(\.uuidString))
         guard updated != collapsedHubs else { return }
         collapsedHubs = updated
-        defaults.set(raw, forKey: Self.storeKey)
+        saveOnThisDevice()
     }
 
-    private func scheduleWrite() {
-        pendingWrite?.cancel()
-        let snapshot = collapsedHubs.map(\.uuidString).sorted()
-        pendingWrite = Task { @MainActor [snapshot] in
-            try? await Task.sleep(nanoseconds: Self.debounceNanos)
-            guard !Task.isCancelled else { return }
-            kv?.set(snapshot, forKey: Self.storeKey)
-            defaults.set(snapshot, forKey: Self.storeKey)
-            kv?.synchronize()
-        }
+    private func saveOnThisDevice() {
+        defaults.set(collapsedHubs.map(\.uuidString).sorted(), forKey: Self.storeKey)
+    }
+
+    private func save() {
+        saveOnThisDevice()
+        kv?.set(collapsedHubs.map(\.uuidString).sorted(), forKey: Self.storeKey)
+        kv?.synchronize()
     }
 }

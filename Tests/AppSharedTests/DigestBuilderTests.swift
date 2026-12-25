@@ -107,4 +107,23 @@ struct OvernightDigestSettingsTests {
         let again = OvernightDigestSettings(defaults: defaults)
         #expect(again.hourOfDay == 9)
     }
+
+    @Test("The scheduler counts the day before, however long ago it was set up")
+    func countsYesterday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        // Tuesday, November 14, 2023, 7:00.
+        let now = Date(timeIntervalSince1970: 1_699_945_200)
+        func alert(hoursAgo: Double) -> SharedContainer.RecentMotionEvent {
+            .init(
+                id: UUID(), cameraID: UUID(), channel: 0, cameraName: "Porch",
+                timestamp: now.addingTimeInterval(-hoursAgo * 3600), aiTags: [], triggerFrameRelativePath: nil)
+        }
+        // Today, twice on Monday, and Sunday.
+        let alerts = [alert(hoursAgo: 1), alert(hoursAgo: 8), alert(hoursAgo: 30), alert(hoursAgo: 32)]
+        let digest = try #require(DigestScheduler.digest(of: alerts, before: now, calendar: calendar))
+        #expect(digest.day == now.addingTimeInterval(-31 * 3600))
+        #expect(digest.totalEvents == 2)
+        #expect(digest.perTagCounts == ["motion": 2])
+    }
 }

@@ -122,7 +122,7 @@ struct TVCameraStoreTests {
     @Test("A Home Hub shows one tile per camera, in the user's order, without empty slots")
     func hub() async {
         fake.shared = .success([shared(porch, "Porch"), shared(hub, "Home Hub", order: [2, 0])])
-        fake.channels[hub] = [channel(0, "Garage"), channel(1, "", type: ""), channel(2, "Yard"), channel(3, nil, type: "Argus")]
+        fake.channels[hub] = [channel(0, "Garage"), channel(1, "", type: ""), channel(2, "Yard"), channel(3, nil, type: "Argus"), channel(.max, "Not a slot")]
         let store = makeStore()
         await store.load()
         #expect(store.state == .ready)

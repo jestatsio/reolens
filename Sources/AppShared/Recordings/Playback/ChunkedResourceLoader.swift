@@ -607,8 +607,8 @@ public actor StreamingEngine {
         guard let header else { return nil }
         guard let slash = header.lastIndex(of: "/") else { return nil }
         let totalPart = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        // The scratch file can't have a negative size; asking for one ends the app.
-        return Int64(totalPart).flatMap { $0 > 0 ? $0 : nil }
+        // The scratch file is made at this size, so only one a clip can have.
+        return Int64(totalPart).flatMap { (1...100_000_000_000).contains($0) ? $0 : nil }
     }
 
     private func parseContentRangeTotal(http: HTTPURLResponse) -> Int64? {

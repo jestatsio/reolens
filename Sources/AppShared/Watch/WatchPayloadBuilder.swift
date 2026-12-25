@@ -61,6 +61,8 @@ enum WatchPayloadBuilder {
         let recent = events
             .filter { listed.contains($0.cameraID) && now.timeIntervalSince($0.timestamp) < 86_400 }
             .sorted { $0.timestamp > $1.timestamp }
+            // The package has a size limit, and a busy day has hundreds.
+            .prefix(50)
             .map { event in
                 WatchPayload.Event(
                     id: event.id,

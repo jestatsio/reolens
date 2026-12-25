@@ -106,6 +106,7 @@ struct StreamingEngineHeaderTests {
         #expect(StreamingEngine.parseContentRangeTotal(header: "completely wrong") == nil)
         #expect(StreamingEngine.parseContentRangeTotal(header: "bytes 0-1023/-5") == nil)
         #expect(StreamingEngine.parseContentRangeTotal(header: "bytes 0-1023/0") == nil)
+        #expect(StreamingEngine.parseContentRangeTotal(header: "bytes 0-1023/\(Int64.max)") == nil)
     }
 }
 

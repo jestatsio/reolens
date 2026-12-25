@@ -31,7 +31,6 @@ public actor DigestScheduler {
     /// Notification category — the system pairs the tap-handling
     /// routine in `NotificationTapDelegate` with this string.
     public static let notificationCategory = "reolens.digest"
-    public static let userInfoDigestDayKey = "digestDay"
     public static let scheduledRequestID = "com.reolens.overnightDigest.daily"
 
     private init() {}
@@ -54,35 +53,14 @@ public actor DigestScheduler {
         await scheduleDailyNotification(hour: settings.hourOfDay)
     }
 
-    /// Run the digest pipeline NOW for `referenceDate` (the moment the
-    /// scheduler fired). Pulls events from the App-Group container
-    /// covering the previous local-midnight → reference window,
-    /// writes the digest, posts the notification.
-    ///
-    /// Public so the iOS notification handler (a `UNNotificationServiceExtension`
-    /// or — for now — the foreground app's `NotificationTapDelegate`)
-    /// can invoke it without going through the scheduler's actor
-    /// state. Idempotent: re-running for the same `day` overwrites.
-    public func runDigest(now referenceDate: Date = Date(), calendar: Calendar = .autoupdatingCurrent) async {
-        let todayStart = calendar.startOfDay(for: referenceDate)
-        guard let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: todayStart) else {
+    /// Counts yesterday's alerts and saves the summary. Doing it again on the same day
+    /// replaces it.
+    /// - Parameter posts: Also sends a notification with the count.
+    public func runDigest(posts: Bool = true) async {
+        guard let digest = Self.digest(of: SharedContainer.readRecentMotionEvents(), before: .now) else {
             log.error("Couldn't compute yesterday for digest fire")
             return
         }
-
-        let recent = SharedContainer.readRecentMotionEvents()
-        let inputs: [DigestBuilder.InputEvent] = recent.compactMap { record in
-            guard record.timestamp >= yesterdayStart, record.timestamp < todayStart else { return nil }
-            let detection = record.aiTags.first ?? "motion"
-            return DigestBuilder.InputEvent(
-                cameraID: record.cameraID,
-                cameraName: record.cameraName,
-                detection: detection,
-                timestamp: record.timestamp
-            )
-        }
-
-        let digest = DigestBuilder.build(day: yesterdayStart, events: inputs, calendar: calendar)
         do {
             try SharedContainer.writeDailyDigest(digest)
             #if canImport(WidgetKit)
@@ -90,11 +68,23 @@ public actor DigestScheduler {
                 WidgetCenter.shared.reloadAllTimelines()
             }
             #endif
-            log.info("Digest written: day=\(yesterdayStart, privacy: .public) total=\(digest.totalEvents) cameras=\(digest.perCameraCounts.count)")
-            await postDigestNotification(digest: digest)
+            log.info("Digest written: day=\(digest.day, privacy: .public) total=\(digest.totalEvents) cameras=\(digest.perCameraCounts.count)")
+            if posts { await postDigestNotification(digest: digest) }
         } catch {
             log.error("Couldn't write digest: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// The summary of the day before `now`.
+    static func digest(
+        of events: [SharedContainer.RecentMotionEvent], before now: Date, calendar: Calendar = .autoupdatingCurrent
+    ) -> SharedContainer.DailyDigestRecord? {
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) else { return nil }
+        let inputs = events.map {
+            DigestBuilder.InputEvent(
+                cameraID: $0.cameraID, cameraName: $0.cameraName, detection: $0.aiTags.first ?? "motion", timestamp: $0.timestamp)
+        }
+        return DigestBuilder.build(day: yesterday, events: inputs, calendar: calendar)
     }
 
     // MARK: - Scheduling
@@ -128,7 +118,6 @@ public actor DigestScheduler {
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategory
         content.targetContentIdentifier = EventNotifier.mainWindowID
-        content.userInfo = [Self.userInfoDigestDayKey: Date().timeIntervalSince1970]
 
         let request = UNNotificationRequest(
             identifier: Self.scheduledRequestID,
@@ -167,7 +156,6 @@ public actor DigestScheduler {
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategory
         content.targetContentIdentifier = EventNotifier.mainWindowID
-        content.userInfo = [Self.userInfoDigestDayKey: digest.day.timeIntervalSince1970]
 
         let request = UNNotificationRequest(
             identifier: "com.reolens.overnightDigest.fire-\(Int(digest.day.timeIntervalSince1970))",

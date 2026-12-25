@@ -191,7 +191,8 @@ final class TVCameraStore {
                     failedLogins[id] = nil
                     guard !channels.isEmpty else { continue }
                     // Hubs report empty slots too, with no name and no type.
-                    hubChannels[id] = channels.filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
+                    hubChannels[id] = channels.filter { UInt8(exactly: $0.channel) != nil }
+                        .filter { $0.name?.isEmpty == false || $0.typeInfo?.isEmpty == false }
                 case .failure(let error) where isRefusal(error, of: credential):
                     answered[id] = (credential.connection, now())
                 case .failure:
