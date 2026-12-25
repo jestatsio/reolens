@@ -210,8 +210,23 @@ struct ClipPlaybackTests {
         var all: [String] = []
     }
 
-    private func playback(_ calls: Calls) -> ClipPlayback {
-        ClipPlayback { id, isPlaying in calls.all.append("\(id) \(isPlaying ? "on" : "off")") }
+    private func playback(_ calls: Calls, pauseHasLasted: @escaping @MainActor () async -> Void = {}) -> ClipPlayback {
+        ClipPlayback(
+            setPlaying: { id, isPlaying in calls.all.append("\(id) \(isPlaying ? "on" : "off")") },
+            pauseHasLasted: pauseHasLasted
+        )
+    }
+
+    /// Starts to play it from a camera that is there.
+    private func openLongClip(in playback: ClipPlayback) async throws -> LoopbackCamera {
+        let (camera, _) = try LoopbackCamera.serve(await MiddleOfARecordingTests.tenMinutes.value)
+        let url = try #require(await camera.start())
+        playback.open(PlayableRecording(
+            id: "one", displayName: "", cameraID: UUID(), cameraName: "", channel: 0, startDate: nil, endDate: nil,
+            highQuality: .init(url: url, file: nil), lowQuality: nil, initialQuality: .high
+        ))
+        await waitUntil { playback.engine?.status == .ready }
+        return camera
     }
 
     @Test("every clip counts once and ends once, also when the strip changes it")
@@ -244,23 +259,42 @@ struct ClipPlaybackTests {
 
     @Test("a pause ends the counting and playing on starts it, and closing a paused clip ends nothing twice")
     func pause() async throws {
-        let (camera, _) = try LoopbackCamera.serve(await MiddleOfARecordingTests.tenMinutes.value)
+        // Every pause counts at once here, also one that AVPlayer only reports in passing. So
+        // this waits for what counts in the end, and not for how often that has changed.
+        let calls = Calls(), playback = playback(calls), camera = try await openLongClip(in: playback)
         defer { camera.listener.cancel() }
-        let calls = Calls(), playback = playback(calls), url = try #require(await camera.start())
-        playback.open(PlayableRecording(
-            id: "one", displayName: "", cameraID: UUID(), cameraName: "", channel: 0, startDate: nil, endDate: nil,
-            highQuality: .init(url: url, file: nil), lowQuality: nil, initialQuality: .high
-        ))
-        await waitUntil { playback.engine?.status == .ready }
-        #expect(calls.all == ["one on"])
         playback.engine?.player?.pause()
-        await waitUntil { calls.all.count == 2 }
+        await waitUntil { calls.all.last == "one off" }
         playback.engine?.player?.play()
-        await waitUntil { calls.all.count == 3 }
+        await waitUntil { calls.all.last == "one on" }
         playback.engine?.player?.pause()
-        await waitUntil { calls.all.count == 4 }
+        await waitUntil { calls.all.last == "one off" && playback.engine?.loadsFromCamera == false }
+        let before = calls.all
         playback.close()
-        #expect(calls.all == ["one on", "one off", "one on", "one off"])
+        #expect(calls.all == before)
+        #expect(before.enumerated().allSatisfy { $1 == ($0.isMultiple(of: 2) ? "one on" : "one off") })
+    }
+
+    @Test("a pause that is over at once ends no counting, so no picture loads beside the clip")
+    func shortPause() async throws {
+        var begun = 0, ended = 0
+        let calls = Calls(), playback = playback(calls) {
+            begun += 1
+            // Until the clip plays on.
+            try? await Task.sleep(for: .seconds(3600))
+            ended += 1
+        }
+        let camera = try await openLongClip(in: playback)
+        defer { camera.listener.cancel() }
+        for pauses in 1...3 {
+            playback.engine?.player?.pause()
+            await waitUntil { begun >= pauses && begun > ended }
+            playback.engine?.player?.play()
+            await waitUntil { begun == ended }
+        }
+        #expect(calls.all == ["one on"])
+        playback.close()
+        #expect(calls.all == ["one on", "one off"])
     }
 
     /// Plays from this device, until the file is gone.

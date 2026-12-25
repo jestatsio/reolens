@@ -55,7 +55,7 @@ public final class RecordingPlaybackEngine {
     /// Unlocks Export-from-cache paths.
     public private(set) var isFullyCached: Bool = false
 
-    /// False while it is paused, and once it has ended. True while it waits for more video.
+    /// False once it has been paused for a moment, or has ended. True while it waits for more video.
     private(set) var isPlaying = false
 
     /// Whether video comes from the camera now, or would if more were needed.
@@ -91,6 +91,9 @@ public final class RecordingPlaybackEngine {
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
     private var playingObservation: NSKeyValueObservation?
+    /// Runs while the player is paused, until that counts.
+    private var pauseTask: Task<Void, Never>?
+    private let pauseHasLasted: @MainActor () async -> Void
     private var hasShownPicture = false
     /// Poll task that mirrors the loader's actor state into our
     /// observable properties. Cheap (timer-driven) and only runs
@@ -99,12 +102,17 @@ public final class RecordingPlaybackEngine {
 
     /// `startsAt` is in seconds from the start of the recording. With `playsAtOnce: false` the
     /// player waits, paused, on its first picture. With `keepsClip: false` `stop()`
-    /// deletes what was loaded, and nothing is added to the clip cache.
-    public init(recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true) {
+    /// deletes what was loaded, and nothing is added to the clip cache. `pauseHasLasted`
+    /// returns when a pause is long enough for something else to use the camera.
+    public init(
+        recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true,
+        pauseHasLasted: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
+    ) {
         self.recording = recording
         self.startsAt = startsAt
         self.playsAtOnce = playsAtOnce
         self.keepsClip = keepsClip
+        self.pauseHasLasted = pauseHasLasted
     }
 
     // MARK: - Lifecycle
@@ -237,7 +245,7 @@ public final class RecordingPlaybackEngine {
         playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player === player else { return }
-                self.isPlaying = player.timeControlStatus != .paused
+                self.playingChanged(isPaused: player.timeControlStatus == .paused)
             }
         }
         durationObservation = item.observe(\.duration, options: [.new, .initial]) { [weak self] item, _ in
@@ -246,6 +254,25 @@ public final class RecordingPlaybackEngine {
             Task { @MainActor [weak self] in
                 self?.duration = secs
             }
+        }
+    }
+
+    /// AVPlayer reports a pause also in passing: `pause()` and `play()` take effect later, so
+    /// the report of the one before can come after the next, and its controls pause while the
+    /// person moves through the clip. Pictures would start to load beside the clip each time.
+    private func playingChanged(isPaused: Bool) {
+        guard isPaused else {
+            pauseTask?.cancel()
+            pauseTask = nil
+            isPlaying = true
+            return
+        }
+        guard isPlaying, pauseTask == nil else { return }
+        pauseTask = Task { [weak self, pauseHasLasted] in
+            await pauseHasLasted()
+            guard !Task.isCancelled, let self else { return }
+            pauseTask = nil
+            isPlaying = false
         }
     }
 
@@ -343,6 +370,8 @@ public final class RecordingPlaybackEngine {
         durationObservation = nil
         playingObservation?.invalidate()
         playingObservation = nil
+        pauseTask?.cancel()
+        pauseTask = nil
         isPlaying = false
         player?.pause()
         loader?.cancel()
