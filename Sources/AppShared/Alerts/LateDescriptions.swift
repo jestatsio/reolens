@@ -13,8 +13,19 @@ public actor LateDescriptions {
 
     struct NoICloud: Error {}
 
+    /// The date of the last fetch, wherever it is kept.
+    struct LastFetch: Sendable {
+        let get: @Sendable () -> Date?
+        let set: @Sendable (Date?) -> Void
+
+        static let onDevice = LastFetch(
+            get: { UserDefaults.standard.object(forKey: LateDescriptions.lastFetchKey) as? Date },
+            set: { UserDefaults.standard.set($0, forKey: LateDescriptions.lastFetchKey) }
+        )
+    }
+
     public static let shared = LateDescriptions(
-        store: EventDescriptions.shared, isOn: { DescriptionSwitch.isOnNow }, defaults: .standard
+        store: EventDescriptions.shared, isOn: { DescriptionSwitch.isOnNow }, lastFetch: .onDevice
     ) { since, page in
         guard ICloudState.current == .ready else { throw NoICloud() }
         typealias Key = MotionEvent.RecordKey
@@ -27,16 +38,16 @@ public actor LateDescriptions {
 
     private let store: EventDescriptions
     private let isOn: @Sendable () -> Bool
-    private let defaults: UserDefaults
+    private let lastFetch: LastFetch
     private let pages: Pages
     private var running: Task<Void, Never>?
     /// Goes up each time the saved text is deleted.
     private var generation = 0
 
-    init(store: EventDescriptions, isOn: @escaping @Sendable () -> Bool, defaults: UserDefaults, pages: @escaping Pages) {
+    init(store: EventDescriptions, isOn: @escaping @Sendable () -> Bool, lastFetch: LastFetch, pages: @escaping Pages) {
         self.store = store
         self.isOn = isOn
-        self.defaults = defaults
+        self.lastFetch = lastFetch
         self.pages = pages
     }
 
@@ -53,15 +64,14 @@ public actor LateDescriptions {
     /// The next fetch asks for all 30 days. For when the saved text is deleted.
     func startOver() {
         generation += 1
-        defaults.removeObject(forKey: Self.lastFetchKey)
+        lastFetch.set(nil)
     }
 
     private func run(now: Date) async {
         guard isOn() else { return }
         let started = generation
         let oldest = now.addingTimeInterval(-EventDescriptions.kept)
-        let last = defaults.object(forKey: Self.lastFetchKey) as? Date
-        let since = max(oldest, last?.addingTimeInterval(-Self.overlap) ?? oldest)
+        let since = max(oldest, lastFetch.get()?.addingTimeInterval(-Self.overlap) ?? oldest)
         do {
             try await pages(since) { [store] events in
                 await store.add(events.compactMap { EventDescription($0) }, now: now)
@@ -71,6 +81,6 @@ public actor LateDescriptions {
         }
         // Turned off on the way, some of the text is gone or was never saved.
         guard isOn(), generation == started else { return }
-        defaults.set(now, forKey: Self.lastFetchKey)
+        lastFetch.set(now)
     }
 }
