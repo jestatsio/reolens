@@ -61,7 +61,7 @@ public struct EnterPasswordSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Enter Password")
+            .navigationTitle(store.session(for: entry.id) == nil ? "Enter Password" : "Change Password")
             #if !os(macOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
