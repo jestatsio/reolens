@@ -111,6 +111,27 @@ enum CameraReach: Equatable {
     }
 }
 
+extension CameraReach {
+    /// How many cameras can't be reached. One that is still connecting doesn't count.
+    var offlineCount: Int {
+        switch self {
+        case .needsPassword, .connecting: 0
+        case .failed: 1
+        case .connected(let online, let count): count - online
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .needsPassword: "Needs a password"
+        case .connecting: "Connecting"
+        case .failed: "Offline"
+        case .connected(let online, let count):
+            count > 1 ? "\(online) of \(count) online" : online == 1 ? "Online" : "Offline"
+        }
+    }
+}
+
 extension CameraStore {
     func reach(of id: UUID) -> CameraReach {
         let session = session(for: id)

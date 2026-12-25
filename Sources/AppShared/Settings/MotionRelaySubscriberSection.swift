@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// iOS Settings section gating the CloudKit motion-event subscriber.
-/// Symmetric to the macOS-side `MotionRelayPublisherSection`. Added
+/// Added
 /// in 0.6.0 — until now the toggle (`subscriberEnabled`, default ON)
 /// was effectively invisible, leaving users with no surface to
 /// confirm or change the relay reception state on iOS.

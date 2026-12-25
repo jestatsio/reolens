@@ -10,6 +10,7 @@ public struct SettingsView<MacTools: View>: View {
     private let macTools: MacTools
 
     @Environment(CameraStore.self) private var store
+    @Environment(AlwaysOnMacSwitch.self) private var alwaysOnMac: AlwaysOnMacSwitch?
     @State private var iCloud = ICloudState.ready
     @State private var refreshes = 0
     #if os(macOS)
@@ -29,6 +30,7 @@ public struct SettingsView<MacTools: View>: View {
     /// Saved settings and iCloud don't tell SwiftUI when they change, so the statuses are read again.
     private func refresh() {
         iCloud = .current
+        alwaysOnMac?.refresh()
         refreshes += 1
     }
 
@@ -76,7 +78,7 @@ public struct SettingsView<MacTools: View>: View {
         case .alerts: return AlertsSettings.status(store: store)
         case .alwaysOnMac:
             #if os(macOS)
-            return nil
+            return AlwaysOnMacSettings.status(store: store, alwaysOn: alwaysOnMac, iCloud: iCloud)
             #else
             return MacStatusSettings.status()
             #endif
