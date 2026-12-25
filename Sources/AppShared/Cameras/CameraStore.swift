@@ -1012,6 +1012,11 @@ public final class CameraStore {
         let ids = Set(saved.map(\.id))
         guard ids != picturesKeptFor else { return }
         picturesKeptFor = ids
+        // Left open, one would take a new picture of a camera that was removed.
+        for (id, session) in sessions where !ids.contains(id) {
+            sessions[id] = nil
+            Task { await session.disconnect() }
+        }
         pictureCleanup = Task { [purgePictures, previous = pictureCleanup] in
             await previous?.value
             // The list can have changed meanwhile. This would remove a new camera's pictures.
