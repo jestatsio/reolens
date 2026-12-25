@@ -204,6 +204,12 @@ public actor LANTransport: BcMessageTransport {
             readBuffer.append(data)
             while !readBuffer.isEmpty {
                 guard let (msg, consumed) = BcMessage.decode(from: readBuffer, cipher: cipher) else {
+                    if BcHeader.isBroken(readBuffer) {
+                        log.warning("Not a Baichuan message. Closing.")
+                        readBuffer = Data()
+                        close()
+                        return
+                    }
                     log.info("Partial frame, waiting for more bytes (have \(self.readBuffer.count))")
                     break
                 }
