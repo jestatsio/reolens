@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import AppShared
 
-/// Settings > Advanced on the Mac, in Developer mode: the HTTP API (`docs/api/`), off
+/// Settings > Advanced on the Mac, in Developer Mode or while it's on: the HTTP API (`docs/api/`), off
 /// by default and protected with tokens. iPhone and iPad can't keep a server running.
 struct LocalAPISettings: View {
     @AppStorage(AppPreferences.runLocalAPIKey) private var runLocalAPI: Bool = false
@@ -13,41 +13,42 @@ struct LocalAPISettings: View {
     @Environment(CameraStore.self) private var store
 
     var body: some View {
-        if store.developerMode {
-            Section("Local API") {
-                Toggle("Enable the Local HTTP API", isOn: $runLocalAPI)
-                    .onChange(of: runLocalAPI) { _, newValue in
-                        LocalAPIController.shared.setEnabled(newValue, store: store)
-                        loadAPITokens()
-                    }
-                Text("Serves a read/control REST API for your cameras, secured with a bearer token. Off by default. For Home Assistant, scripts, other local integrations, and the reolens-cli command-line tool (docs/cli-mcp.md) — never the public internet. macOS only; see docs/api/.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        // Never hidden while it's on.
+        if AppPreferences.showsLocalAPI(developerMode: store.developerMode, isOn: runLocalAPI) {
+            Section {
+                Toggle(isOn: $runLocalAPI) {
+                    Text("Local API")
+                    Text("Lets other apps on your network use your cameras with a token.")
+                }
+                .onChange(of: runLocalAPI) { _, newValue in
+                    LocalAPIController.shared.setEnabled(newValue, store: store)
+                    loadAPITokens()
+                }
                 if runLocalAPI {
-                    Toggle("This Mac only", isOn: $apiThisMacOnly)
+                    if LocalAPIController.shared.startFailed {
+                        Label(
+                            "Couldn't start. Another app may be using port \(String(store.preferences.localAPIPort)).",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                    }
+                    Toggle("This Mac Only", isOn: $apiThisMacOnly)
                         .onChange(of: apiThisMacOnly) { _, newValue in
                             LocalAPIController.shared.setThisMacOnly(newValue, store: store)
                         }
-                    Text("Closes the API to the rest of your network. Turn off if another device, such as Home Assistant, uses it.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    LabeledContent("URL") {
-                        Text("http://\(apiThisMacOnly ? "127.0.0.1" : Self.lanHost):\(store.preferences.localAPIPort)/v1")
-                            .font(.caption.monospaced())
+                    LabeledContent("Address") {
+                        Text("http://\(apiThisMacOnly ? "127.0.0.1" : Self.lanHost):\(String(store.preferences.localAPIPort))/v1")
+                            .font(.callout.monospaced())
                             .textSelection(.enabled)
                     }
                     apiTokenRow("Full access token", token: apiToken, kind: .full)
                     apiTokenRow("Snapshot-only token", token: apiSnapshotToken, kind: .snapshotOnly)
-                    Text("The snapshot-only token can list cameras and take snapshots. It can't move or restart a camera, change settings, or see camera addresses. Use it for AI agents.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Toggle("Also allow recordings", isOn: $apiSnapshotTokenRecordings)
-                        .onChange(of: apiSnapshotTokenRecordings) { _, newValue in
-                            LocalAPIController.shared.setSnapshotTokenRecordings(newValue, store: store)
-                        }
-                    Text("Lets the snapshot-only token find and download every camera's recordings and read their descriptions.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Toggle(isOn: $apiSnapshotTokenRecordings) {
+                        Text("Also Allow Recordings")
+                        Text("Lets the snapshot-only token find and download recordings.")
+                    }
+                    .onChange(of: apiSnapshotTokenRecordings) { _, newValue in
+                        LocalAPIController.shared.setSnapshotTokenRecordings(newValue, store: store)
+                    }
                 }
             }
             .onAppear { loadAPITokens() }

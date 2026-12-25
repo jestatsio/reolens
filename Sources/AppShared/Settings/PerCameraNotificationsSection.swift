@@ -1,20 +1,8 @@
 import SwiftUI
 import ReolinkAPI
 
-/// 0.5.1 — Settings → Notifications section listing every configured
-/// camera with a per-camera Notify toggle. Defaults to on. State syncs
-/// across the user's Apple devices via
-/// `CameraNotificationPreferences` (NSUbiquitousKeyValueStore).
-///
-/// Shared between the macOS Settings TabView and the iOS Settings form
-/// because the layout is identical: one row per camera, a toggle, a
-/// short subtitle showing the host.
-///
-/// 0.6.3 — Multi-channel hubs expand into a `DisclosureGroup` with a
-/// row per nested camera. The hub-level toggle still mutes all of its
-/// channels at once; the per-channel toggles let the user silence
-/// just one camera under a hub. Single-channel devices keep the flat
-/// toggle they had before.
+/// Settings > Alerts > Cameras: a switch for each camera. A hub opens to show its
+/// cameras, and its own switch mutes them all. The switches sync between devices.
 public struct PerCameraNotificationsSection: View {
     @Environment(CameraStore.self) private var store
     @State private var prefs = CameraNotificationPreferences.shared
@@ -26,7 +14,7 @@ public struct PerCameraNotificationsSection: View {
             if store.cameras.isEmpty {
                 Text(store.camerasAreMissing
                     ? UnreadableCameraListView.message
-                    : "No cameras yet. Once you add one, you can turn its notifications on and off here.")
+                    : "Add a camera in Live.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -35,9 +23,11 @@ public struct PerCameraNotificationsSection: View {
                 }
             }
         } header: {
-            Text("Per-camera notifications")
+            Text("Cameras")
         } footer: {
-            Text("All cameras notify by default. Turn one off to silence its motion and AI events without affecting the others. Multi-channel hubs expand to a row per camera so a single nested camera can be silenced. Syncs across your Apple devices.")
+            if !store.cameras.isEmpty {
+                Text("Turning a camera off here turns it off on all your devices.")
+            }
         }
     }
 
@@ -58,17 +48,10 @@ public struct PerCameraNotificationsSection: View {
     /// Single-camera device — same flat toggle as before.
     @ViewBuilder
     private func deviceToggleRow(for entry: CameraEntry) -> some View {
-        Toggle(isOn: Binding(
+        Toggle(entry.displayName, isOn: Binding(
             get: { prefs.isNotificationsEnabled(for: entry.id) },
             set: { prefs.setNotificationsEnabled($0, for: entry.id) }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.displayName)
-                Text(entry.host)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
+        ))
     }
 
     /// Multi-channel hub — a disclosure group with the hub-level
@@ -94,11 +77,9 @@ public struct PerCameraNotificationsSection: View {
                 get: { deviceEnabled },
                 set: { prefs.setNotificationsEnabled($0, for: entry.id) }
             )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.displayName)
-                    Text(hubSubtitle(entry: entry, channels: channels, deviceEnabled: deviceEnabled))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Text(entry.displayName)
+                if let muted = mutedText(entry: entry, channels: channels, deviceEnabled: deviceEnabled) {
+                    Text(muted)
                 }
             }
         }
@@ -112,22 +93,10 @@ public struct PerCameraNotificationsSection: View {
         return trimmed
     }
 
-    /// Subtitle that summarizes how many of the hub's channels are
-    /// currently silenced, so the user can see the state of the
-    /// nested toggles without expanding the disclosure.
-    private func hubSubtitle(
-        entry: CameraEntry,
-        channels: [ChannelStatus],
-        deviceEnabled: Bool
-    ) -> String {
-        if !deviceEnabled { return "Hub silenced — every camera muted" }
-        let mutedCount = channels.reduce(into: 0) { acc, ch in
-            if !prefs.isNotificationsEnabled(for: entry.id, channel: ch.channel) {
-                acc += 1
-            }
-        }
-        if mutedCount == 0 { return entry.host }
-        if mutedCount == channels.count { return "All cameras silenced" }
-        return "\(mutedCount) of \(channels.count) cameras silenced"
+    /// How many of the hub's cameras are muted, so that it shows without opening the hub.
+    private func mutedText(entry: CameraEntry, channels: [ChannelStatus], deviceEnabled: Bool) -> String? {
+        let muted = channels.count { !prefs.isNotificationsEnabled(for: entry.id, channel: $0.channel) }
+        if !deviceEnabled || muted == channels.count { return "All muted" }
+        return muted == 0 ? nil : "\(muted) of \(channels.count) muted"
     }
 }

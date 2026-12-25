@@ -199,4 +199,9 @@ public final class AppPreferences {
     public static var runLocalAPIIsOn: Bool {
         UserDefaults.standard.bool(forKey: runLocalAPIKey)
     }
+
+    /// The Local API is for developers, but it's never hidden while it's on.
+    nonisolated public static func showsLocalAPI(developerMode: Bool, isOn: Bool) -> Bool {
+        developerMode || isOn
+    }
 }

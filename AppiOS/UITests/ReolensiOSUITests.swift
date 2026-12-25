@@ -73,7 +73,7 @@ final class ReolensiOSUITests: XCTestCase {
         alerts.tap()
 
         XCTAssertTrue(
-            app.staticTexts["Event types"].waitForExistence(timeout: 8),
+            app.staticTexts["Event Types"].waitForExistence(timeout: 8),
             "Alerts should show the event types"
         )
     }

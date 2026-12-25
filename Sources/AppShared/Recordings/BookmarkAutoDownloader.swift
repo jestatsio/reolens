@@ -30,7 +30,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
 
     /// 0.5.1 — Post this when the cellular preference flips so the
     /// downloader can invalidate its session and pick up the new
-    /// config. Posted by `BackgroundDownloadsSection`.
+    /// config. Posted by `ViewingSettings`.
     public static let preferencesDidChange = Notification.Name("com.reolens.bookmarkDL.preferencesDidChange")
 
     private static let backgroundIdentifier = "com.reolens.bookmarkDL"

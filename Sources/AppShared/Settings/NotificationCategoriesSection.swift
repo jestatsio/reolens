@@ -23,17 +23,19 @@ public struct NotificationCategoriesSection: View {
     }
 
     public var body: some View {
-        Section("Event types") {
+        Section {
             ForEach(categories, id: \.self) { tag in
                 Toggle(isOn: binding(for: tag)) {
                     Label(tag.label, systemImage: tag.systemImage)
                 }
             }
-            Text("Pick which detections fire notifications — each is independent. Motion is off by default: it can flood when sustained. The AI categories (person, vehicle, pet, …) only fire when the camera classifies the trigger.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        } header: {
+            Text("Event Types")
+        } footer: {
+            #if os(macOS)
+            Text("On an always-on Mac, this also decides what your other devices get.")
+            #endif
         }
-        .disabled(!notifier.enabled)
     }
 
     private func binding(for tag: DetectionType) -> Binding<Bool> {

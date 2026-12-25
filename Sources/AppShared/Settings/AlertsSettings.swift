@@ -3,69 +3,97 @@ import UserNotifications
 
 /// Settings > Alerts. Only iPhone and iPad have a test alert here. On the Mac it's
 /// in Always-on Mac, and goes to the other devices.
+///
+/// When Alerts is off, the other switches still work: an always-on Mac sends by
+/// event type and camera, also when it shows no alerts itself.
 struct AlertsSettings: View {
     @State private var notifier = EventNotifier.shared
 
-    @MainActor static func status(store: CameraStore) -> GroupStatus? { nil }
+    static func status(store: CameraStore) -> GroupStatus? {
+        let cameras = store.orderedCameras()
+        let muting = CameraNotificationPreferences.shared
+        return status(
+            enabled: EventNotifier.shared.enabled,
+            permission: EventNotifier.shared.permissionStatus,
+            anyEventType: EventNotifier.shared.hasEventTypeOn,
+            allCamerasMuted: !cameras.isEmpty && cameras.allSatisfy { !muting.isNotificationsEnabled(for: $0.id) }
+        )
+    }
+
+    nonisolated static func status(
+        enabled: Bool, permission: UNAuthorizationStatus, anyEventType: Bool, allCamerasMuted: Bool
+    ) -> GroupStatus {
+        if !enabled { return GroupStatus("Off") }
+        if permission == .denied { return GroupStatus("Blocked in system settings", needsAttention: true) }
+        if permission == .notDetermined { return GroupStatus("Not allowed yet", needsAttention: true) }
+        if !anyEventType { return GroupStatus("No event types on", needsAttention: true) }
+        if allCamerasMuted { return GroupStatus("All cameras muted", needsAttention: true) }
+        return GroupStatus("On")
+    }
 
     var body: some View {
-        Section("Notifications") {
-            Toggle("Enable notifications", isOn: $notifier.enabled)
-            Text("Post a notification with a snapshot whenever the hub reports motion or AI events on one of your cameras.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-
-        // "Event types" — per-category toggles (Motion, Person,
-        // Vehicle, Pet, …). 0.8.2 replaced the old AI-master + Motion
-        // toggle pair with this single independent-category list.
-        NotificationCategoriesSection(notifier: notifier)
-        PerCameraNotificationsSection()
-        OvernightDigestSettingsSection()
-
-        Section("System permission") {
-            NotificationPermissionRow(notifier: notifier)
+        permission
+        Section {
+            Toggle("Alerts", isOn: $notifier.enabled)
+            #if os(iOS)
+            TestAlertRows()
+            #endif
         }
         .onActive { Task { await notifier.refreshPermissionStatus() } }
-        #if os(iOS)
-        TestAlertSection()
-        #endif
+        NotificationCategoriesSection(notifier: notifier)
+        PerCameraNotificationsSection()
+        DailySummarySection()
+    }
+
+    /// Shown only when the system doesn't let alerts through.
+    @ViewBuilder
+    private var permission: some View {
+        switch notifier.permissionStatus {
+        case .denied:
+            Section {
+                Label("Alerts are blocked in system settings.", systemImage: "exclamationmark.triangle.fill")
+                Button("Open System Settings") { notifier.openSystemSettings() }
+            }
+        case .notDetermined:
+            Section {
+                Label("Reolens needs your permission to show alerts.", systemImage: "exclamationmark.triangle.fill")
+                Button("Allow Alerts") { Task { await notifier.requestPermission() } }
+            }
+        default:
+            EmptyView()
+        }
     }
 }
 
 #if os(iOS)
-private struct TestAlertSection: View {
+/// A button, and under it what came of it.
+private struct TestAlertRows: View {
     @State private var sendingTest: Bool = false
     @State private var testFeedback: String?
 
     var body: some View {
-        Section {
-            Button {
-                Task { await postTestLocalNotification() }
-            } label: {
-                if sendingTest {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Sending…")
-                    }
-                } else {
-                    Label("Send test notification on this device", systemImage: "paperplane")
+        Button {
+            Task { await postTestLocalNotification() }
+        } label: {
+            if sendingTest {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Sending…")
                 }
+            } else {
+                Label("Send a Test Alert", systemImage: "paperplane")
             }
-            .disabled(sendingTest)
+        }
+        .disabled(sendingTest)
 
-            if let testFeedback {
-                Text(testFeedback)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+        if let testFeedback {
+            Text(testFeedback)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
-    /// Posts a local `UNUserNotificationCenter` notification immediately.
-    /// Verifies the post-delivery half of the pipeline (system permission,
-    /// notification center, sound + badge) without needing a publisher
-    /// device or a real camera event.
+    /// Shows an alert on this device, without a camera or a Mac.
     private func postTestLocalNotification() async {
         sendingTest = true
         defer { sendingTest = false }
@@ -75,13 +103,13 @@ private struct TestAlertSection: View {
         guard settings.authorizationStatus == .authorized
                 || settings.authorizationStatus == .provisional
                 || settings.authorizationStatus == .ephemeral else {
-            testFeedback = "System permission for notifications isn't granted on this device."
+            testFeedback = "Reolens isn't allowed to show alerts on this device."
             return
         }
 
         let content = UNMutableNotificationContent()
-        content.title = "Reolens test notification"
-        content.body = "\(Pointer.tap) this to confirm push delivery works on this device."
+        content.title = "Test alert"
+        content.body = "Alerts from Reolens look like this."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: "reolens.diagnostics.test.\(UUID().uuidString)",
@@ -90,97 +118,45 @@ private struct TestAlertSection: View {
         )
         do {
             try await center.add(request)
-            testFeedback = "Test notification posted. If it doesn't appear in Notification Center, check iOS Settings → Reolens → Notifications."
+            testFeedback = "Sent. If you don't see it, open the Settings app and look at Notifications for Reolens."
         } catch {
-            testFeedback = "Failed to post test notification: \(error.localizedDescription)"
+            testFeedback = "Couldn't send the test alert. Try again."
         }
     }
 }
 #endif
 
-struct NotificationPermissionRow: View {
-    let notifier: EventNotifier
-
-    var body: some View {
-        switch notifier.permissionStatus {
-        case .authorized, .provisional, .ephemeral:
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
-                Text("Granted").foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-        case .denied:
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "xmark.seal.fill").foregroundStyle(.red)
-                    Text("Denied — re-enable in System Settings.")
-                        .foregroundStyle(.secondary)
-                }
-                Button("Open Notification Settings") {
-                    notifier.openSystemSettings()
-                }
-                #if os(macOS)
-                .controlSize(.small)
-                #endif
-            }
-        case .notDetermined:
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Permission not requested yet.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Button("Request permission") {
-                    Task { await notifier.requestPermission() }
-                }
-                #if os(macOS)
-                .controlSize(.small)
-                #endif
-            }
-        @unknown default:
-            Text(String(describing: notifier.permissionStatus))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct OvernightDigestSettingsSection: View {
+private struct DailySummarySection: View {
     @State private var enabled: Bool = OvernightDigestSettings.enabled
     @State private var hour: Int = OvernightDigestSettings.hourOfDay
-    @State private var showingPreview: Bool = false
+    @State private var showingLast: Bool = false
 
     var body: some View {
-        Section("Overnight digest") {
-            Toggle("Daily summary notification", isOn: $enabled)
+        Section("Daily Summary") {
+            Toggle("Daily Summary", isOn: $enabled)
                 .onChange(of: enabled) { _, value in
                     OvernightDigestSettings.setEnabled(value)
                     Task { await DigestScheduler.shared.reconcileSchedule() }
                 }
-            Picker("Time of day", selection: $hour) {
-                ForEach(0..<24, id: \.self) { h in
-                    Text(String(format: "%02d:00", h)).tag(h)
-                }
+            Picker("Time", selection: $hour) {
+                ForEach(0..<24, id: \.self) { Text(Self.name(ofHour: $0)).tag($0) }
             }
-            #if os(iOS)
             .pickerStyle(.menu)
-            #endif
             .disabled(!enabled)
             .onChange(of: hour) { _, value in
                 OvernightDigestSettings.setHourOfDay(value)
                 Task { await DigestScheduler.shared.reconcileSchedule() }
             }
-            Text("Bundles last night's motion events into a single notification at the configured time. Default 07:00 local.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Button("Preview last digest…") { showingPreview = true }
-                .sheet(isPresented: $showingPreview) {
-                    DigestDetailView()
-                }
-            Button("Build a digest now") {
-                Task { await DigestScheduler.shared.runDigest() }
-            }
-            #if os(macOS)
-            .help("Useful for verifying the pipeline without waiting for the scheduled time.")
-            #endif
+            Button("Show Last Summary") { showingLast = true }
+                .sheet(isPresented: $showingLast) { DigestDetailView() }
+            Button("Make One Now") { Task { await DigestScheduler.shared.runDigest() } }
         }
+    }
+
+    /// "7:00 AM" or "07:00", as set on the device.
+    private static func name(ofHour hour: Int) -> String {
+        // A fixed day without a clock change, so that every hour exists.
+        let day = DateComponents(year: 2026, month: 1, day: 15, hour: hour)
+        return Calendar.current.date(from: day)?.formatted(date: .omitted, time: .shortened) ?? "\(hour):00"
     }
 }

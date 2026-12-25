@@ -7,25 +7,27 @@ struct AdvancedSettings<MacTools: View>: View {
 
     var body: some View {
         @Bindable var store = store
-        Section("Developer") {
-            Toggle("Developer mode", isOn: $store.developerMode)
-            Text("Surfaces diagnostic UI for debugging: raw JSON popovers in the recordings view and other low-level inspection tools. Off by default.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        Section {
+            Toggle(isOn: $store.developerMode) {
+                Text("Developer Mode")
+                Text("Shows extra tools and details for troubleshooting.")
+            }
         }
-
-        Section("Diagnostics") {
+        Section {
             NavigationLink {
                 DiagnosticsCenterView()
             } label: {
-                Label("Diagnostics Center", systemImage: "stethoscope")
+                Label("Diagnostics", systemImage: "stethoscope")
             }
-            Text("Browse the local error log. Captures network, playback, schedule, and notification failures so support threads can be specific. Nothing is uploaded — the log stays on this device.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            NavigationLink {
+                Form { RelayDiagnosticsSection() }
+                    .formStyle(.grouped)
+                    .navigationTitle("Push Diagnostics")
+                    .toolbarTitleDisplayMode(.inline)
+            } label: {
+                Label("Push Diagnostics", systemImage: "antenna.radiowaves.left.and.right")
+            }
         }
-
-        RelayDiagnosticsSection()
         macTools
     }
 }
