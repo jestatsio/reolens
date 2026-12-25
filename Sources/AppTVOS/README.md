@@ -43,9 +43,9 @@ camera list and the passwords come from CloudKit:
    further login.
 
 The record format is shared code: `Sources/ReolinkAPI/CameraCredential.swift`.
-The iPhone and Mac apps don't write the camera details yet, only the
-password. They start once the `camera` field is in CloudKit Production
-(task 5 in `docs/0.11.0-stage-8-plan.md`). Until then the TV finds no cameras.
+The iPhone and Mac apps write the camera details since 0.11. That needs the
+encrypted `camera` field in CloudKit Production. Without it, nothing can be
+shared, not even the password.
 
 ## Testing
 
