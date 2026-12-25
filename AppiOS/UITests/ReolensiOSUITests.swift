@@ -56,7 +56,7 @@ final class ReolensiOSUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Add Camera"].waitForExistence(timeout: 8))
     }
 
-    // MARK: - Settings → Notifications
+    // MARK: - Settings → Alerts
 
     @MainActor
     func testSettingsNotificationsSectionRenders() throws {

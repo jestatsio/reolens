@@ -119,6 +119,7 @@ public struct SettingsView<MacTools: View>: View {
 private struct SettingsGroupRow: View {
     let group: SettingsGroup
     let status: GroupStatus?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric private var iconSize: CGFloat
     @ScaledMetric private var symbolSize: CGFloat
 
@@ -135,7 +136,11 @@ private struct SettingsGroupRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        // At the largest sizes the icon would leave too little room for the words.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        layout {
             Image(systemName: group.systemImage)
                 .font(.system(size: symbolSize, weight: .medium))
                 .foregroundStyle(.white)

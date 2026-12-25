@@ -23,7 +23,7 @@ public struct MotionRelayPublisherSection: View {
                 Text("New in 0.4.1. When on, this Mac uses your iCloud account to push motion events to your other Apple devices — so Reolens on iPhone/iPad can post notifications even when the app is closed.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("Only the event types you've enabled above are relayed — so a category you mute on this Mac (Motion is off by default) won't push to your other devices.")
+                Text("Only the event types you've turned on in Alerts are relayed — so a category you mute on this Mac (Motion is off by default) won't push to your other devices.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("This works without any Reolens server — events ride through Apple's CloudKit under your own iCloud account. Apple throttles silent push delivery for free iCloud tiers, so busy cameras may not get every event. For round-the-clock delivery, turn on Reolens Hub (Settings → Advanced) so this Mac keeps listening even when closed.")
@@ -90,9 +90,9 @@ public struct MotionRelayPublisherSection: View {
         if snapshot.lastPublisherSaveSucceeded == true {
             testEventFeedback = "Test event published. Open Reolens on your iPhone or iPad within ~30 s to confirm the notification arrived."
         } else if let outcome = snapshot.lastPublisherSaveOutcome {
-            testEventFeedback = "Publish reported: \(outcome). See the diagnostics row below for context."
+            testEventFeedback = "Publish reported: \(outcome). See the push diagnostics in Advanced for context."
         } else {
-            testEventFeedback = "Publish attempted; check the diagnostics row below for the recorded outcome."
+            testEventFeedback = "Publish attempted; check the push diagnostics in Advanced for the recorded outcome."
         }
     }
 }
