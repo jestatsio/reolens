@@ -48,7 +48,7 @@ targets:
       path: Resources/Info.plist
       properties:
         CFBundleDisplayName: Reolens
-        CFBundleShortVersionString: "0.10.3"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         # iOS 11+ requires apps using asset-catalog icons to also
         # declare CFBundleIconName so the OS / App Store knows which
@@ -154,7 +154,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens
         PRODUCT_NAME: Reolens
-        MARKETING_VERSION: "0.10.3"
+        MARKETING_VERSION: "0.11.0"
         CURRENT_PROJECT_VERSION: "19"
         # Same Apple Developer team as the macOS app. Xcode's automatic
         # signing uses this to fetch / create the Apple Distribution
@@ -208,7 +208,7 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: Reolens Widgets
-        CFBundleShortVersionString: "0.10.3"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -221,7 +221,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.Widgets
         PRODUCT_NAME: ReolensiOSWidgets
-        MARKETING_VERSION: "0.10.3"
+        MARKETING_VERSION: "0.11.0"
         CURRENT_PROJECT_VERSION: "19"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
         CODE_SIGN_STYLE: Automatic
@@ -279,7 +279,7 @@ targets:
       path: NotificationService/Info.plist
       properties:
         CFBundleDisplayName: Reolens Notification Service
-        CFBundleShortVersionString: "0.10.3"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
@@ -297,7 +297,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.NotificationService
         PRODUCT_NAME: ReolensiOSNotificationService
-        MARKETING_VERSION: "0.10.3"
+        MARKETING_VERSION: "0.11.0"
         CURRENT_PROJECT_VERSION: "19"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
         CODE_SIGN_STYLE: Automatic
@@ -356,7 +356,7 @@ targets:
       path: TVOS/Info.plist
       properties:
         CFBundleDisplayName: Reolens
-        CFBundleShortVersionString: "0.10.3"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         NSLocalNetworkUsageDescription: "Reolens connects to your Reolink cameras on your home network to show live video."
@@ -375,7 +375,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens
         PRODUCT_NAME: Reolens
-        MARKETING_VERSION: "0.10.3"
+        MARKETING_VERSION: "0.11.0"
         CURRENT_PROJECT_VERSION: "19"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
         CODE_SIGN_STYLE: Automatic
@@ -405,7 +405,7 @@ targets:
       path: Watch/Info.plist
       properties:
         CFBundleDisplayName: Reolens
-        CFBundleShortVersionString: "0.10.3"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.reolens.Reolens
@@ -414,7 +414,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.watchkitapp
         PRODUCT_NAME: Reolens
-        MARKETING_VERSION: "0.10.3"
+        MARKETING_VERSION: "0.11.0"
         CURRENT_PROJECT_VERSION: "19"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
         CODE_SIGN_STYLE: Automatic
@@ -489,7 +489,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens
         PRODUCT_NAME: Reolens
-        MARKETING_VERSION: "0.10.3"
+        MARKETING_VERSION: "0.11.0"
         CURRENT_PROJECT_VERSION: "19"
         MACOSX_DEPLOYMENT_TARGET: "27.0"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
@@ -550,7 +550,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.Widgets
         PRODUCT_NAME: ReolensMacWidgets
-        MARKETING_VERSION: "0.10.3"      # same value as ReolensMac
+        MARKETING_VERSION: "0.11.0"      # same value as ReolensMac
         CURRENT_PROJECT_VERSION: "19"    # same value as ReolensMac
         MACOSX_DEPLOYMENT_TARGET: "27.0"
         DEVELOPMENT_TEAM: 5M9UT7VQ8Q
