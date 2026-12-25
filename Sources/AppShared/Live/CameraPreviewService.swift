@@ -179,6 +179,9 @@ public actor CameraPreviewService {
             ))
             try SharedContainer.writeLatestSnapshots(snapshots)
             await reloadWidgetTimelines()
+            #if os(iOS)
+            await WatchLink.shared.sendSoon()
+            #endif
         } catch {
             Self.publishLogger.debug("Skipping widget publish (likely no App Group entitlement): \(error.localizedDescription, privacy: .public)")
         }

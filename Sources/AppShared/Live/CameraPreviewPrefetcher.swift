@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "preview-prefetch")
 
@@ -128,6 +129,7 @@ public final class CameraPreviewPrefetcher {
         let session: CameraSession
         let cameraID: UUID
         let channel: Int
+        let name: String
     }
 
     private func collectWork(store: CameraStore) -> [WorkItem] {
@@ -156,17 +158,23 @@ public final class CameraPreviewPrefetcher {
                 items.append(WorkItem(
                     session: session,
                     cameraID: session.entry.id,
-                    channel: channel.channel
+                    channel: channel.channel,
+                    // One camera of a hub, not the hub.
+                    name: Self.name(of: channel, on: session.entry)
                 ))
             }
         }
         return items
     }
 
+    static func name(of channel: ChannelStatus, on entry: CameraEntry) -> String {
+        let name = (channel.name ?? "").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? entry.displayName : name
+    }
+
     private static func fetch(_ item: WorkItem) async {
         let snapURL = await item.session.snapshotURL(channel: item.channel)
         guard let snapURL else { return }
-        let cameraName = await MainActor.run { item.session.entry.displayName }
         let bytes = await CameraPreviewService.shared.refresh(
             snapshotURL: snapURL,
             cameraID: item.cameraID,
@@ -181,7 +189,7 @@ public final class CameraPreviewPrefetcher {
             data: bytes,
             cameraID: item.cameraID,
             channel: item.channel,
-            cameraName: cameraName
+            cameraName: item.name
         )
     }
 }

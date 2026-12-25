@@ -1083,6 +1083,9 @@ public final class CameraStore {
             }
             session.entry.displayName = entry.displayName
         }
+        #if os(iOS)
+        if places.sample == nil { WatchLink.shared.sendSoon() }
+        #endif
         removeStrayPictures()
     }
 
