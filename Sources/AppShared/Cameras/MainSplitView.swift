@@ -65,7 +65,11 @@ public struct AppSectionView: View {
                 .toolbarTitleDisplayMode(.inline)
         case .settings:
             #if os(iOS)
-            SettingsView()
+            if store.places.sample == nil {
+                SettingsView()
+            } else {
+                DemoNotice("Settings are for your own cameras.")
+            }
             #else
             EmptyView()
             #endif

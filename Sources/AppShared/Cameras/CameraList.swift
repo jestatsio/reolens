@@ -79,13 +79,15 @@ public struct CameraList: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { store.rename(entry.id, to: newName) }
         } message: { _ in
-            Text("Your other devices show the new name, too.")
+            Text(isDemo ? "Changes to the demo aren't kept." : "Your other devices show the new name, too.")
         }
         .alert("Remove “\(removing?.displayName ?? "")”?", isPresented: isRemoving, presenting: removing) { entry in
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { store.remove(entry.id) }
         } message: { _ in
-            Text("It is also removed from your other devices. Recordings stay on the camera or hub.")
+            Text(isDemo
+                ? "It is back when you open the demo again."
+                : "It is also removed from your other devices. Recordings stay on the camera or hub.")
         }
     }
 
@@ -121,7 +123,8 @@ public struct CameraList: View {
                 Text("Cameras")
             } footer: {
                 // "New", because turning sync off leaves synced passwords in iCloud.
-                Text(passwordsAreShared
+                Text(isDemo ? "These cameras are a demo. Changes to them aren't kept."
+                    : passwordsAreShared
                     ? "The camera list and passwords sync through iCloud."
                     : "The camera list syncs through iCloud. New passwords are saved only on this device.")
             }
@@ -138,7 +141,10 @@ public struct CameraList: View {
                     link(to: .channel(deviceID: entry.id, channel: channel.channel)) {
                         ChannelRow(channel: channel, session: session)
                     }
-                    .contextMenu { OpenInNewWindowButton(scene: .camera(id: entry.id, channel: channel.channel)) }
+                    .contextMenu {
+                        // That window belongs to the user's own home.
+                        if !isDemo { OpenInNewWindowButton(scene: .camera(id: entry.id, channel: channel.channel)) }
+                    }
                 }
             } label: {
                 deviceRow(entry, session: session)
@@ -173,12 +179,15 @@ public struct CameraList: View {
     @ViewBuilder
     private func menu(for entry: CameraEntry, session: CameraSession?) -> some View {
         Button("Rename…", systemImage: "pencil") { rename(entry) }
-        Button(session == nil ? "Enter Password…" : "Update Password…", systemImage: "key.fill") {
-            enteringPassword = entry
+        // Would ask a camera whether the password is right.
+        if !isDemo {
+            Button(session == nil ? "Enter Password…" : "Update Password…", systemImage: "key.fill") {
+                enteringPassword = entry
+            }
         }
         if let session {
             Button("Reconnect", systemImage: "arrow.clockwise.circle") { store.reconnect(entry.id) }
-            OpenInNewWindowButton(scene: .camera(id: entry.id, channel: session.liveChannels.first?.channel ?? 0))
+            if !isDemo { OpenInNewWindowButton(scene: .camera(id: entry.id, channel: session.liveChannels.first?.channel ?? 0)) }
         }
         if !isSearching, store.cameras.count > 1 {
             let order = store.orderedCameras().map(\.id)
@@ -198,6 +207,8 @@ public struct CameraList: View {
     }
 
     // MARK: - State
+
+    private var isDemo: Bool { store.places.sample != nil }
 
     private func updatePasswordsAreShared() {
         let areShared = store.iCloudKeychainSyncEnabled || TVCredentialSync.isEnabled
@@ -307,7 +318,9 @@ private struct DeviceRow: View {
     private var detail: String {
         if let stage = session?.connectionStage, stage.isWorking { return stage.shortLabel }
         let count = session?.liveChannels.count ?? 0
-        return count > 1 ? "\(entry.host) · \(count) cameras" : entry.host
+        // The demo's address is made up.
+        let parts = [session?.sample == nil ? entry.host : nil, count > 1 ? "\(count) cameras" : nil]
+        return parts.compactMap(\.self).joined(separator: " · ")
     }
 }
 

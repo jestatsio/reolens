@@ -22,7 +22,7 @@ public struct ActivityView: View {
     /// A new value starts the list anew, at its top. `ScrollPosition` can't do that on the Mac.
     @State private var listID = UUID()
 
-    private let history = NotificationHistory.shared
+    private var history: NotificationHistory { store.places.alerts }
 
     public init() {}
 

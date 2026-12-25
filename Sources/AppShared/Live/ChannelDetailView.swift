@@ -76,7 +76,12 @@ struct ChannelDetailView: View {
                         }
                     }
             case .settings:
-                ChannelSettingsView(session: session, channel: channel)
+                if session.sample == nil {
+                    ChannelSettingsView(session: session, channel: channel)
+                } else {
+                    DemoNotice("This camera is part of the demo, so it has no settings.")
+                        .frame(maxHeight: .infinity)
+                }
             }
         }
         .navigationTitle(channel.title)
@@ -113,7 +118,8 @@ struct ChannelDetailView: View {
         .reolensCameraActivity(
             cameraID: session.entry.id,
             cameraName: session.entry.displayName,
-            channelID: channel.channel
+            channelID: channel.channel,
+            isActive: session.sample == nil
         )
     }
 
@@ -226,7 +232,25 @@ struct ChannelDetailView: View {
     }
 
     private func controls(_ place: CameraControls.Place) -> some View {
-        CameraControls(session: session, channel: channel.channel, place: place, fade: fade)
+        VStack(spacing: 8) {
+            CameraControls(session: session, channel: channel.channel, place: place, fade: fade)
+                .disabled(session.sample != nil)
+            if session.sample != nil { demoNote(isOverVideo: place != .belowVideo) }
+        }
+    }
+
+    @ViewBuilder
+    private func demoNote(isOverVideo: Bool) -> some View {
+        let note = Text("Talk, pan and tilt need a real camera.").font(.footnote)
+        if isOverVideo {
+            note.padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .reolensCameraControl(isOverVideo: true, in: .capsule)
+                .environment(\.colorScheme, .dark)
+                .padding(.bottom, 8)
+        } else {
+            note.foregroundStyle(.secondary)
+        }
     }
 
     private var rotation: Int {

@@ -13,12 +13,14 @@ import SwiftUI
 /// outage. Pairs the warning color with an icon + text (AGENTS.md §9 —
 /// never color alone) and uses the shared glass token (§2).
 public struct HubOfflineBanner: View {
+    @Environment(CameraStore.self) private var store
     @State private var health = HubHealth.shared
 
     public init() {}
 
     public var body: some View {
-        if case .offline(let name, let lastSeen) = health.state {
+        // The demo has nothing to do with the user's Mac.
+        if store.places.sample == nil, case .offline(let name, let lastSeen) = health.state {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.icloud.fill")
                     .foregroundStyle(.orange)
