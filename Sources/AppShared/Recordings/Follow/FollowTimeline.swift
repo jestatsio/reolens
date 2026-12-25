@@ -90,6 +90,9 @@ struct FollowTimeline: View {
         }
         .font(.caption)
         .monospacedDigit()
+        // Beside the picture of an iPhone on its side there is little room.
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .foregroundStyle(.secondary)
         .padding(.leading, typeSize.isAccessibilitySize ? 0 : Self.nameWidth)
         .padding(.bottom, 4)
