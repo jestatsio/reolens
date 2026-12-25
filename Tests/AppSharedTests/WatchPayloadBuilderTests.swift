@@ -92,6 +92,12 @@ struct WatchPayloadBuilderTests {
         #expect(payload.events.map(\.labels) == [["Person", "Animal"]])
     }
 
+    @Test("A busy day sends only the newest 50 events")
+    func busyDay() {
+        let day = (1...60).map { event(hub.id, "Busy", tags: ["people"], hoursAgo: Double($0) / 10) }
+        #expect(make(events: day.reversed()).events.map(\.id) == day.prefix(50).map(\.id))
+    }
+
     @Test("An event has the same camera name as the list")
     func oneName() {
         let payload = make(

@@ -1174,14 +1174,12 @@ public final class NotificationTapDelegate: NSObject, UNUserNotificationCenterDe
         // the digest path doesn't share the cameraID/channel
         // contract of the alarm notifications.
         if response.notification.request.content.categoryIdentifier == DigestScheduler.notificationCategory {
-            let dayEpoch = userInfo[DigestScheduler.userInfoDigestDayKey] as? TimeInterval
-            let day = dayEpoch.map { Date(timeIntervalSince1970: $0) } ?? Date()
-            AppIntentFocus.request(.digest(day: day))
-            // Also re-build the digest in case the user tapped the
-            // scheduled placeholder before the app had a chance to
-            // run the pipeline (cold-launch tap).
+            // The daily reminder comes before anything was counted. The other notification
+            // already has the count.
+            let isReminder = response.notification.request.identifier == DigestScheduler.scheduledRequestID
             Task {
-                await DigestScheduler.shared.runDigest(now: day)
+                if isReminder { await DigestScheduler.shared.runDigest(posts: false) }
+                AppIntentFocus.request(.digest(day: .now))
             }
             return
         }
