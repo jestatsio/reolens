@@ -29,14 +29,12 @@ final class ClipExport {
         prepare: @escaping @MainActor () async throws -> Void
     ) {
         task?.cancel()
-        state = .preparing("Preparing \(destination.label.lowercased())…")
+        state = .preparing("Preparing clip…")
         let recording = engine.recording, quality = engine.currentQuality
         task = Task {
             do {
                 try await prepare()
-                let clip = try await RecordingExportRouter.prepareStagedFile(
-                    recording: recording, quality: quality, trim: recording.initialTrim, engine: engine
-                )
+                let clip = try await engine.prepareFullDownload(quality: quality)
                 try Task.checkCancellation()
                 if destination == .photos {
                     let result = await ClipPhotosSaver.save(videoFileURL: clip)
@@ -45,9 +43,7 @@ final class ClipExport {
                     let text = ClipMessage.text(for: result)
                     if case .saved = result { state = .succeeded(text) } else { state = .failed(text) }
                 } else {
-                    let name = RecordingExportRouter.suggestedFilename(
-                        for: recording, quality: quality, trimmed: recording.initialTrim != nil
-                    )
+                    let name = RecordingExportRouter.suggestedFilename(for: recording, quality: quality)
                     let data = try await Self.read(clip)
                     try Task.checkCancellation()
                     document = ExportedClipDocument(data: data, suggestedFilename: name)
@@ -55,7 +51,7 @@ final class ClipExport {
                     showsSavePanel = true
                 }
             } catch {
-                // Checked on the task, because cutting a clip reports a cancellation as its own error.
+                // Checked on the task, because a request reports a cancellation as its own error.
                 if Task.isCancelled { return }
                 log.error("Couldn't save a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 if let problem = error as? ClipProblem {

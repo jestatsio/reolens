@@ -127,7 +127,7 @@ struct ClipView: View {
 
     private var shareable: PlayableRecordingTransferable {
         let clip = playing, quality = quality
-        return PlayableRecordingTransferable(recording: clip, quality: quality, trim: clip.initialTrim) {
+        return PlayableRecordingTransferable(recording: clip, quality: quality) {
             // The person can pick where to share it after the clip was closed.
             guard playback.engine?.recording.id == clip.id else { return clip }
             return try await playback.prepare(quality) { try await address(of: $0) }

@@ -87,9 +87,6 @@ public final class RecordingPlaybackEngine {
     /// Active resource loader for the streaming path. Nil when the
     /// active variant is a `file://` URL (already-cached bookmark).
     private var loader: ChunkedResourceLoader?
-    /// Time observer added to the player; removed on swap / teardown
-    /// so we don't leak observation handlers.
-    private var timeObserver: Any?
     /// AVPlayerItem KVO for status + duration.
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
@@ -340,10 +337,6 @@ public final class RecordingPlaybackEngine {
     private func teardown() {
         loaderPollTask?.cancel()
         loaderPollTask = nil
-        if let observer = timeObserver, let player {
-            player.removeTimeObserver(observer)
-        }
-        timeObserver = nil
         statusObservation?.invalidate()
         statusObservation = nil
         durationObservation?.invalidate()

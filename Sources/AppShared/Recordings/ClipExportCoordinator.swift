@@ -28,13 +28,6 @@ public enum ClipExportDestination: String, Sendable, CaseIterable {
     /// library. Requires `NSPhotoLibraryAddUsageDescription` and
     /// `PHAuthorizationStatus.authorized` (or `.limited`).
     case photos
-    /// Both platforms: hand the staged URL to the system share-sheet
-    /// (`UIActivityViewController` on iOS, `NSSharingServicePicker` on
-    /// macOS).
-    case shareSheet
-    /// macOS: hand the staged URL to a SwiftUI `.onDrag` modifier so
-    /// the user can drop the clip into Finder / another app.
-    case dragOut
     /// macOS: stage the file, then move it to a user-chosen
     /// destination obtained from `NSSavePanel`. Preserves the 0.5.0
     /// Save-As… flow.

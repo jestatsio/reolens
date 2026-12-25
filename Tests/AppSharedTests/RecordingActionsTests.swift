@@ -370,3 +370,19 @@ struct RecordingActionsTests {
         #expect(actions.bookmarks == (succeeds ? [] : [bookmark]))
     }
 }
+
+@MainActor
+@Suite("Saving the open clip")
+struct ClipExportTests {
+    @Test("says that the clip is being prepared, wherever it goes", arguments: RecordingExportDestination.allCases)
+    func preparing(destination: RecordingExportDestination) {
+        let clip = PlayableRecording(
+            id: "clip", displayName: "clip", cameraID: UUID(), cameraName: "Front Door", channel: 0, startDate: nil, endDate: nil,
+            highQuality: .init(url: URL(filePath: "/clip"), file: nil), lowQuality: nil, initialQuality: .high
+        )
+        let export = ClipExport()
+        export.start(destination, of: RecordingPlaybackEngine(recording: clip)) { throw CancellationError() }
+        #expect(export.state == .preparing("Preparing clip…"))
+        export.cancel()
+    }
+}

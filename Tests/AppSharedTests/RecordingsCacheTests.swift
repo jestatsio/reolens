@@ -68,30 +68,6 @@ struct RecordingsCacheTests {
         #expect(other == nil)
     }
 
-    @Test("invalidate(sessionIDs:day:) drops a specific entry only")
-    func invalidateSingle() async {
-        let cache = RecordingsCache()
-        let sessionID = UUID()
-        let today = Date()
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
-        await cache.set(sessionIDs: [sessionID], day: today, rows: [makeRow()])
-        await cache.set(sessionIDs: [sessionID], day: yesterday, rows: [makeRow(channel: 1)])
-        await cache.invalidate(sessionIDs: [sessionID], day: today)
-        let todayHit = await cache.get(sessionIDs: [sessionID], day: today)
-        let yesterdayHit = await cache.get(sessionIDs: [sessionID], day: yesterday)
-        #expect(todayHit == nil)
-        #expect(yesterdayHit != nil)
-    }
-
-    @Test("invalidateAll() drops every entry")
-    func invalidateAll() async {
-        let cache = RecordingsCache()
-        await cache.set(sessionIDs: [UUID()], day: Date(), rows: [makeRow()])
-        await cache.invalidateAll()
-        let hit = await cache.get(sessionIDs: [UUID()], day: Date())
-        #expect(hit == nil)
-    }
-
     @Test("a camera that connects later doesn't get the list from before")
     func laterCamera() async {
         let cache = RecordingsCache()

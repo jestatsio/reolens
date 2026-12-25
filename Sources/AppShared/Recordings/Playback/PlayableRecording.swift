@@ -5,9 +5,7 @@ import ReolinkAPI
 ///
 /// The struct is content-stable: two recordings with the same `id`
 /// represent the same clip even if their variants resolve at
-/// different times (e.g. a token refresh re-signs the URL). This is
-/// what makes `.sheet(item:)` reliable — SwiftUI uses `Identifiable`
-/// to decide whether to rebuild the sheet on a swap.
+/// different times (e.g. a token refresh re-signs the URL).
 ///
 /// Construction belongs to the entry-point views, which already hold
 /// the camera session and credentials needed to sign the Reolink
@@ -18,8 +16,7 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
     /// Stable identity. For per-camera recordings this is the source
     /// filename (`SearchFile.name`). For cross-camera rows (which can
     /// share filenames across channels) callers pass a namespaced ID
-    /// like `"<channel>:<name>"`. SwiftUI uses this to gate `.sheet(
-    /// item:)` rebuilds.
+    /// like `"<channel>:<name>"`.
     public let id: String
 
     /// Human-readable title for the sheet header. Falls back to the
@@ -64,12 +61,6 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
     /// `.low` if the chosen quality isn't available for this clip.
     public let initialQuality: RecordingQuality
 
-    /// Optional trim — when set, exports limit the output to this
-    /// range (seconds from the file's start). Playback itself isn't
-    /// trimmed; the engine just keeps the value so the export router
-    /// can honor it. Carries the bookmark-replay path.
-    public let initialTrim: ClosedRange<TimeInterval>?
-
     /// A playable variant: where to fetch the bytes from, plus a
     /// progress hint. `url` may be `file://` (already-cached
     /// bookmark clip) or `https?://` (live Reolink CGI download URL,
@@ -101,8 +92,7 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         detections: [DetectionType] = [],
         highQuality: Variant?,
         lowQuality: Variant?,
-        initialQuality: RecordingQuality,
-        initialTrim: ClosedRange<TimeInterval>? = nil
+        initialQuality: RecordingQuality
     ) {
         precondition(
             highQuality != nil || lowQuality != nil,
@@ -129,7 +119,6 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         } else {
             self.initialQuality = .low
         }
-        self.initialTrim = initialTrim
     }
 
     /// That of its picture in Bookmarks Only.
@@ -142,12 +131,12 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
     ///   - low: Its Low clip on the camera.
     ///   - detections: What was seen, if more is known by now than when it was bookmarked.
     init(
-        bookmark: RecordingBookmark, id: String? = nil, cameraName: String, url: URL, fileName: String? = nil,
+        bookmark: RecordingBookmark, id: String? = nil, cameraName: String, url: URL,
         file: SearchFile? = nil, low: SearchFile? = nil, detections: [DetectionType]? = nil
     ) {
         self.init(
             id: id ?? Self.id(of: bookmark),
-            displayName: fileName ?? bookmark.sourceFileName ?? "Bookmark",
+            displayName: bookmark.sourceFileName ?? "Bookmark",
             cameraID: bookmark.cameraID,
             cameraName: cameraName,
             channel: bookmark.channel,
@@ -159,7 +148,7 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
             initialQuality: .high
         )
         lowOnCamera = low
-        bookmarkedName = fileName ?? bookmark.sourceFileName
+        bookmarkedName = bookmark.sourceFileName
     }
 
     /// The clip whose address the camera has to be asked for before `quality` can play. Nil
@@ -223,8 +212,4 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         if highQuality != nil { qs.append(.high) }
         return qs
     }
-
-    /// `true` when the user can switch between low and high. False on
-    /// camera/firmware combinations that only record one stream.
-    public var canSwitchQuality: Bool { availableQualities.count > 1 }
 }
