@@ -147,10 +147,30 @@ public actor RecordingIndex {
         // Remove this camera+channel's prior entries for the day so
         // re-ingestion doesn't double-count.
         existing.removeAll { $0.cameraID == cameraID && $0.channel == channel }
+        existing += Self.rows(files, cameraID: cameraID, cameraName: cameraName, channel: channel)
+        byDay[dayKey] = existing
+        purgeOldDays()
+        persist()
+    }
 
-        for file in files {
-            guard let start = file.startDate, let end = file.endDate else { continue }
-            let row = IndexedRecording(
+    /// Adds only the clips that aren't in the index yet. The others keep the kinds that
+    /// `mergeAlarmVideos` has added to them.
+    func add(_ files: [SearchFile], cameraID: UUID, cameraName: String, channel: Int, day: Date) {
+        guard ensureLoaded() else { return }
+        let dayKey = Calendar.current.startOfDay(for: day)
+        let existing = byDay[dayKey] ?? []
+        let known = Set(existing.filter { $0.cameraID == cameraID && $0.channel == channel }.map(\.fileName))
+        let new = Self.rows(files.filter { !known.contains($0.name) }, cameraID: cameraID, cameraName: cameraName, channel: channel)
+        guard !new.isEmpty else { return }
+        byDay[dayKey] = existing + new
+        purgeOldDays()
+        persist()
+    }
+
+    private static func rows(_ files: [SearchFile], cameraID: UUID, cameraName: String, channel: Int) -> [IndexedRecording] {
+        files.compactMap { file in
+            guard let start = file.startDate, let end = file.endDate else { return nil }
+            return IndexedRecording(
                 cameraID: cameraID,
                 cameraName: cameraName,
                 channel: channel,
@@ -160,11 +180,7 @@ public actor RecordingIndex {
                 detectionTags: Set(file.triggers),
                 source: .cgiSearch
             )
-            existing.append(row)
         }
-        byDay[dayKey] = existing
-        purgeOldDays()
-        persist()
     }
 
     /// Merge Baichuan alarm-video AI tags into existing CGI Search

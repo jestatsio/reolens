@@ -27,11 +27,18 @@ struct RecordingPictureSource {
         case .bookmark(let bookmark):
             return bookmark.sourceFileName.flatMap(playedCopy)
         case .clip(let file, let details):
-            if let copy = playedCopy(file.name) ?? details.low.flatMap({ playedCopy($0.name) }) { return copy }
-            guard mayAsk(), let clip = ClipPictures.usesLowClip ? details.low : file else { return nil }
-            let url = await address(clip)
-            return isListed() ? url : nil
+            return await url(ofClip: file.name, high: file, low: details.low)
         }
+    }
+
+    /// Without `high` and `low`, only this device can have it.
+    /// - Parameter name: The High file's.
+    func url(ofClip name: String, high: SearchFile?, low: SearchFile?) async -> URL? {
+        guard isListed() else { return nil }
+        if let copy = playedCopy(name) ?? low.flatMap({ playedCopy($0.name) }) { return copy }
+        guard mayAsk(), let clip = ClipPictures.usesLowClip ? low : high else { return nil }
+        let url = await address(clip)
+        return isListed() ? url : nil
     }
 }
 
