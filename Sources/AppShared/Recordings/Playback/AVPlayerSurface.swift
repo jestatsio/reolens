@@ -40,6 +40,8 @@ private struct AVPlayerViewControllerRepresentable: UIViewControllerRepresentabl
         vc.showsPlaybackControls = showsControls
         vc.allowsPictureInPicturePlayback = showsControls
         vc.updatesNowPlayingInfoCenter = showsControls
+        // Its button would lie over the picture whenever the video stands still.
+        vc.allowsVideoFrameAnalysis = showsControls
         // Recordings don't use entry-from-PiP gestures yet, but
         // future deep-link support benefits from the OS knowing this
         // is a candidate.
