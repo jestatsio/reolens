@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import ReolinkAPI
 @testable import AppShared
 
 @Suite("What the camera screen shows")
