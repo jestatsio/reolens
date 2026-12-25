@@ -7,12 +7,7 @@ import Foundation
 @Suite("NLSearchHistory")
 struct NLSearchHistoryTests {
 
-    private func makeFreshDefaults() -> UserDefaults {
-        let suiteName = ThrowawayDefaults.path("nl-search-history")
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
-    }
+    private func makeFreshDefaults() -> UserDefaults { MemoryDefaults() }
 
     @Test("Empty history on a fresh install")
     func emptyOnFreshInstall() {
