@@ -9,7 +9,7 @@ struct RecordingItem: Identifiable, Hashable, Sendable {
     }
 
     let id: String
-    let camera: CameraFilterBar.CameraChannelKey
+    let camera: CameraChannelKey
     let content: Content
     let isBookmarked: Bool
 
@@ -52,7 +52,7 @@ extension RecordingItem {
         )
     }
 
-    init(_ bookmark: RecordingBookmark, camera: CameraFilterBar.CameraChannelKey) {
+    init(_ bookmark: RecordingBookmark, camera: CameraChannelKey) {
         self.init(id: "bm:\(bookmark.id.uuidString)", camera: camera, content: .bookmark(bookmark), isBookmarked: true)
     }
 
@@ -60,7 +60,7 @@ extension RecordingItem {
     /// `RecordingsAutoPlay` needs them to find the clip a bookmark was made from.
     static func clips(
         _ recordings: [ScopedRecording],
-        details: [CameraFilterBar.CameraChannelKey: [SearchFile.ID: ClipDetails]] = [:],
+        details: [CameraChannelKey: [SearchFile.ID: ClipDetails]] = [:],
         bookmarks: [RecordingBookmark] = []
     ) -> [RecordingItem] {
         let clips = Dictionary(grouping: recordings, by: \.cameraKey)
@@ -81,7 +81,7 @@ extension RecordingItem {
 /// What the person wants to see. Kinds and cameras that are empty mean all of them.
 struct RecordingFilter: Equatable {
     var kinds: Set<DetectionType> = []
-    var cameras: Set<CameraFilterBar.CameraChannelKey> = []
+    var cameras: Set<CameraChannelKey> = []
     var bookmarksOnly = false
 
     var isOn: Bool { !kinds.isEmpty || !cameras.isEmpty || bookmarksOnly }

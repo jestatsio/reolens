@@ -77,6 +77,20 @@ public struct SearchFile: Decodable, Sendable, Hashable, Identifiable {
         case trigger, Trigger      // Reolink firmware uses one or the other
     }
 
+    /// A clip that is known without a camera's reply, such as one from the search index.
+    public init(name: String, StartTime: ReolinkTime, EndTime: ReolinkTime, trigger: Int? = nil) {
+        self.name = name
+        self.StartTime = StartTime
+        self.EndTime = EndTime
+        self.trigger = trigger
+        size = nil
+        type = nil
+        frameRate = nil
+        width = nil
+        height = nil
+        PlaybackTime = nil
+    }
+
     // safe: the four `try?` sites below cover firmware-tolerance —
     // `size` arrives as int OR string depending on Reolink build,
     // and `trigger` / `Trigger` differ in capitalization across

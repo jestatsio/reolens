@@ -404,8 +404,8 @@ public struct RecordingPlayerSheet: View {
                     exportState = .failed("Saving to Photos isn't supported on this platform.")
                 case .noFile:
                     exportState = .failed("Couldn't prepare the clip file.")
-                case .failed(let msg):
-                    exportState = .failed(msg)
+                case .failed:
+                    exportState = .failed(ClipPhotosSaver.failed)
                 }
 
             case .share:

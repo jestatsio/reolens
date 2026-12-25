@@ -10,7 +10,7 @@ enum FollowSample {
     static let ten = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: day.start)!
     static let hub = UUID(), door = camera(0, "Front Door"), drive = camera(1, "Driveway"), yard = camera(2, "Backyard")
 
-    static func camera(_ channel: Int, _ name: String) -> CameraFilterBar.CameraChannelKey {
+    static func camera(_ channel: Int, _ name: String) -> CameraChannelKey {
         .init(deviceID: hub, channel: channel, label: name)
     }
 
@@ -26,7 +26,7 @@ enum FollowSample {
         .init(fileName: name, startTime: ReolinkTime(date: ten + from), endTime: ReolinkTime(date: ten + to), alarmType: type)
     }
 
-    static func span(_ camera: CameraFilterBar.CameraChannelKey, _ from: TimeInterval, _ to: TimeInterval) -> MotionSpan {
+    static func span(_ camera: CameraChannelKey, _ from: TimeInterval, _ to: TimeInterval) -> MotionSpan {
         MotionSpan(camera: camera, file: file("\(camera.label)-\(Int(from))", from, to),
                    start: ten + from, end: ten + to, detections: [])
     }
@@ -193,7 +193,7 @@ extension FollowSample {
 
     @Suite struct FollowOrderTests {
         private func next(
-            after camera: CameraFilterBar.CameraChannelKey?,
+            after camera: CameraChannelKey?,
             at time: TimeInterval,
             _ rows: [[MotionSpan]],
             without skipped: Set<MotionSpan.ID> = []
@@ -202,7 +202,7 @@ extension FollowSample {
         }
 
         private func walk(_ rows: [[MotionSpan]], from: TimeInterval = 0) -> [String] {
-            var time = from, camera: CameraFilterBar.CameraChannelKey?, seen: [String] = []
+            var time = from, camera: CameraChannelKey?, seen: [String] = []
             while let span = next(after: camera, at: time, rows) {
                 let shown = range(span)
                 seen.append("\(span.camera.label) \(max(Int(time), shown.lowerBound))-\(shown.upperBound)")
@@ -242,7 +242,7 @@ extension FollowSample {
         }
 
         @Test func sameCamera() {
-            let other = CameraFilterBar.CameraChannelKey(deviceID: UUID(), channel: 0, label: "Garage")
+            let other = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Garage")
             func after20(_ rows: [[MotionSpan]], without: Set<MotionSpan.ID> = []) -> String? {
                 next(after: door, at: 20, rows, without: without)?.file.name
             }

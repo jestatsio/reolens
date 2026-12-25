@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "clip-export")
 
@@ -107,7 +108,7 @@ public enum ClipExporter {
         } catch let error as CancellationError {
             throw ExportError.exportFailed("cancelled (\(error))")
         } catch {
-            throw ExportError.exportFailed(error.localizedDescription)
+            throw ExportError.exportFailed(ConnectErrorDetail.codes(for: error))
         }
     }
 }

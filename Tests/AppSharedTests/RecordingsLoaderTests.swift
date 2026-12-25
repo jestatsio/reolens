@@ -105,6 +105,54 @@ struct RecordingsLoaderTests {
         #expect(loader.subFiles.count == (found ? 1 : 0))
     }
 
+    @Test("a clip's details come once its Low clip was looked for, and stay over a refresh of the same day")
+    func details() async throws {
+        let source = FakeRecordingsDataSource(), gate = AsyncSignal()
+        source.alarmVideosForFindCall = [alarmVideo(name: "alarm", offset: 0, alarmType: "people")]
+        for _ in 0..<2 {
+            source.queueMainResult(.success([file(name: "m1", startOffset: 0)], rawPretty: "", statuses: []))
+            source.queueSubResult(.success([file(name: "s1", startOffset: 0)], rawPretty: "", statuses: []))
+        }
+        source.subSearchGate = gate
+        let loader = makeLoader(source: source)
+        await loader.reload()
+        #expect(loader.filesDay == Calendar.current.startOfDay(for: loader.selectedDate))
+        #expect(loader.isLoadingDetails)
+        #expect(loader.details.isEmpty)
+
+        gate.release()
+        while loader.details["m1"]?.detections != [.person] { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(loader.details["m1"]?.low?.name == "s1")
+
+        source.subSearchGate = AsyncSignal()
+        await loader.reload()
+        #expect(loader.isLoadingDetails)
+        #expect(loader.details["m1"]?.low?.name == "s1")
+        source.subSearchGate?.release()
+    }
+
+    @Test("clips and details know which day they are from")
+    func anotherDay() async throws {
+        let source = FakeRecordingsDataSource()
+        for name in ["m1", "m2"] {
+            source.queueMainResult(.success([file(name: name, startOffset: 0)], rawPretty: "", statuses: []))
+        }
+        let loader = makeLoader(source: source)
+        await loader.reload()
+        while loader.details.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        let today = Calendar.current.startOfDay(for: loader.selectedDate)
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: today))
+
+        // Picked, but not loaded yet.
+        loader.selectedDate = yesterday
+        #expect(loader.filesDay == today)
+        source.subSearchGate = AsyncSignal()
+        await loader.reload()
+        #expect(loader.filesDay == yesterday)
+        #expect(loader.details.isEmpty)
+        source.subSearchGate?.release()
+    }
+
     // MARK: - Generation guard
 
     @Test("Rapid second reload causes the first reload to drop its writes")
@@ -562,6 +610,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
     var mainSearchDelay: Duration = .zero
     var mainSearchGate: AsyncSignal?
     var subSearchGate: AsyncSignal?
+    private(set) var subSearchesStarted = 0
 
     var alarmVideosForFindCall: [BaichuanAlarmVideoFile] = []
     var findAlarmVideosError: (any Error)?
@@ -625,6 +674,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
             let outcome = subResults.isEmpty
                 ? RecordingsSearchOutcome.failure("no sub outcome queued")
                 : subResults.removeFirst()
+            subSearchesStarted += 1
             await subSearchGate?.wait()
             let finished = ProcessInfo.processInfo.systemUptime
             if recordSearchTimings {

@@ -1,0 +1,133 @@
+import Foundation
+import ReolinkAPI
+import Testing
+@testable import AppShared
+
+@MainActor
+@Suite("Playing and removing bookmarks", .ownRecordingFolder, .timeLimit(.minutes(1)))
+struct RecordingActionsTests {
+    private let door = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Front Door")
+    private let start = Date(timeIntervalSince1970: 1_763_467_200)
+
+    private func file(_ name: String) -> SearchFile {
+        SearchFile(name: name, StartTime: ReolinkTime(date: start), EndTime: ReolinkTime(date: start.addingTimeInterval(30)))
+    }
+
+    /// Saved, and named after its High clip.
+    private func savedBookmark(_ name: String? = "high") throws -> RecordingBookmark {
+        let bookmark = RecordingBookmark(
+            cameraID: door.deviceID, channel: 0, startEpoch: start.timeIntervalSince1970,
+            endEpoch: start.timeIntervalSince1970 + 30, sourceFileName: name
+        )
+        try RecordingBookmarkStore.add(bookmark)
+        return bookmark
+    }
+
+    private func saveClip(of bookmark: RecordingBookmark) throws {
+        try Data("\0\0\0 ftyp video".utf8).write(to: BookmarkAutoDownloader.localFileURL(for: bookmark))
+    }
+
+    private func loaded(_ actions: RecordingActions = RecordingActions()) async -> RecordingActions {
+        await actions.loadBookmarks(of: [door.deviceID])
+        return actions
+    }
+
+    /// It never connects, because nothing here asks it for an address.
+    private func session() -> CameraSession {
+        let entry = CameraEntry(id: door.deviceID, displayName: "Front Door", host: "127.0.0.1", username: "admin")
+        return CameraSession(entry: entry, credentials: CameraCredentials(
+            host: entry.host, port: entry.port, username: entry.username, password: "x", useHTTPS: false))
+    }
+
+    private func camera(
+        _ session: CameraSession?, files: [SearchFile] = [], day: Date? = nil, details: [SearchFile.ID: ClipDetails] = [:]
+    ) -> RecordingActions.Camera {
+        RecordingActions.Camera(session: session, files: files, loadedDay: day, details: details, name: "Front Door")
+    }
+
+    private func clip(_ file: SearchFile, _ details: ClipDetails = ClipDetails()) -> RecordingItem {
+        RecordingItem(ScopedRecording(file: file, cameraKey: door), details: details, isBookmarked: true)
+    }
+
+    // MARK: - Playing
+
+    @Test("a bookmark's copy on this device plays first, for the bookmark and for its clip")
+    func copyFirst() async throws {
+        let bookmark = try savedBookmark(), file = file("high"), session = session()
+        let actions = await loaded(), camera = camera(session, files: [file], day: start)
+        let items = [RecordingItem(bookmark, camera: door), clip(file)]
+        for item in items { #expect(actions.source(of: item, camera: camera) == .camera(file, ClipDetails())) }
+        try saveClip(of: bookmark)
+        for item in items { #expect(actions.source(of: item, camera: camera) == .copy(bookmark)) }
+    }
+
+    @Test("the copy plays without the camera")
+    func offline() async throws {
+        let bookmark = try savedBookmark()
+        try saveClip(of: bookmark)
+        let actions = await loaded()
+        actions.play(RecordingItem(bookmark, camera: door), in: .low, camera: camera(nil))
+        await waitUntil { actions.nowPlaying != nil }
+        #expect(actions.nowPlaying?.highQuality?.url == BookmarkAutoDownloader.localFileURL(for: bookmark))
+    }
+
+    @Test("Low is known from the bookmark's clip, and comes from the camera, or else the copy plays")
+    func low() async throws {
+        let bookmark = try savedBookmark(), high = file("high"), details = ClipDetails(low: file("low"))
+        try saveClip(of: bookmark)
+        let actions = await loaded(), item = RecordingItem(bookmark, camera: door), session = session()
+        let connected = camera(session, files: [high], day: start, details: [high.id: details])
+        #expect(RecordingActions.hasLow(bookmark, camera: connected))
+        #expect(!RecordingActions.hasLow(bookmark, camera: camera(session, files: [high], day: start)))
+        #expect(actions.source(of: item, camera: connected, prefersCopy: false) == .camera(high, details))
+        #expect(actions.source(of: item, camera: camera(nil), prefersCopy: false) == .copy(bookmark))
+    }
+
+    @Test("without a copy it says why nothing plays")
+    func nothing() async throws {
+        let bookmark = try savedBookmark(), item = RecordingItem(bookmark, camera: door)
+        let actions = await loaded(), session = session()
+        #expect(actions.source(of: item, camera: camera(session)) == .named("high", bookmark))
+        #expect(actions.source(of: item, camera: camera(session, files: [file("other")], day: start))
+            == .nothing("This recording is no longer on the camera."))
+        #expect(actions.source(of: item, camera: camera(nil))
+            == .nothing("Camera not connected — open it once, then try again."))
+    }
+
+    @Test("a clip can be shared once its download has ended")
+    func shareable() async throws {
+        let bookmark = try savedBookmark(), item = RecordingItem(bookmark, camera: door)
+        let actions = await loaded()
+        #expect(actions.shareable(item, in: []) == nil)
+        actions.clipSaved(bookmark.id)
+        #expect(actions.shareable(item, in: []) != nil)
+        // Also when it was there from the start.
+        try saveClip(of: bookmark)
+        #expect(await loaded().shareable(item, in: []) != nil)
+    }
+
+    // MARK: - Removing
+
+    @Test("a refresh during a removal doesn't bring the bookmark back, and after a failed one it is there once", arguments: [true, false])
+    func removing(succeeds: Bool) async throws {
+        let bookmark = try savedBookmark(), answer = AsyncSignal()
+        let actions = await loaded(RecordingActions { _ in
+            await answer.wait()
+            return succeeds
+        })
+        #expect(actions.bookmarks == [bookmark])
+        actions.remove([bookmark])
+        #expect(actions.bookmarks.isEmpty)
+        // The saved list still has it.
+        await actions.loadBookmarks(of: [door.deviceID])
+        #expect(actions.bookmarks.isEmpty)
+
+        answer.release()
+        if !succeeds {
+            await waitUntil { !actions.bookmarks.isEmpty }
+            #expect(actions.message == "Couldn't remove the bookmark.")
+        }
+        await actions.loadBookmarks(of: [door.deviceID])
+        #expect(actions.bookmarks == (succeeds ? [] : [bookmark]))
+    }
+}

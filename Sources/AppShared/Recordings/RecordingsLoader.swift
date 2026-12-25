@@ -23,8 +23,8 @@ private let log = Logger(subsystem: "com.reolens.app", category: "recordings-loa
 ///   Baichuan overlap → live aiEventLog fallback) by `SearchFile.id` so
 ///   the view doesn't re-walk the alarm-video list on every render.
 ///
-/// Stays in the view: UI-only state — `aiFilter`, `nowPlaying`,
-/// `showingBookmarks`, sheet/popover bindings. The view consumes
+/// Stays in the view: UI-only state — the filter, the alert that opened it,
+/// sheet/popover bindings. The view consumes
 /// `loader.files` etc. via `@Observable` change notifications.
 @MainActor
 @Observable
@@ -50,15 +50,21 @@ public final class RecordingsLoader {
     // MARK: - Outputs
 
     public private(set) var files: [SearchFile] = []
+    /// The day that `files` belong to. The last day's stay until the new ones are there.
+    private(set) var filesDay: Date?
+    /// Low clip and kinds of each clip, from when the Low clips were looked up. After a
+    /// reload of the same day, those from before stay until the new ones are there.
+    private(set) var details: [SearchFile.ID: ClipDetails] = [:]
     public private(set) var subFiles: [SearchFile] = []
     public private(set) var alarmVideoEntries: [BaichuanAlarmVideoFile] = []
-    public private(set) var monthStatuses: [SearchStatus] = []
     public private(set) var eventLog: [HubEvent] = []
     public private(set) var eventsUnsupported: Bool = false
     public private(set) var alarmVideoLoading: Bool = false
     public private(set) var phase: LoadPhase = .idle
     /// Whether the search for the Low clips of `files` still runs.
     private(set) var subFilesLoading = false
+    /// Whether a Low clip or a kind can still be added to `details`.
+    var isLoadingDetails: Bool { subFilesLoading || alarmVideoLoading }
     public private(set) var lastRawResponse: String?
 
     /// True iff the view should display the spinner. The main Search
@@ -97,6 +103,8 @@ public final class RecordingsLoader {
     /// publishing — a stale reload (rapid date flip) is dropped on the
     /// floor rather than overwriting the latest day's data.
     private var currentGeneration: Int = 0
+    /// Only the last of two that overlap may set `details`.
+    private var detailsRevision = 0
 
     // MARK: - Memoization
 
@@ -155,6 +163,7 @@ public final class RecordingsLoader {
         guard let (start, end) = Self.searchWindow(for: selectedDate) else {
             publish(generation: generation) {
                 self.files = []
+                self.filesDay = Calendar.current.startOfDay(for: self.selectedDate)
                 self.phase = .ready
             }
             return
@@ -184,22 +193,23 @@ public final class RecordingsLoader {
         }
 
         switch mainOutcome {
-        case .success(let mainFiles, let raw, let statuses):
+        case .success(let mainFiles, let raw, _):
             let sortedFiles = mainFiles.sorted {
                 ($0.startDate ?? .distantPast) > ($1.startDate ?? .distantPast)
             }
             publish(generation: generation) {
                 self.lastRawResponse = raw
                 self.files = sortedFiles
-                if !statuses.isEmpty {
-                    self.monthStatuses = statuses
-                }
+                // Not `selectedDate`, which can be another day by now.
+                if self.filesDay != start { self.details = [:] }
+                self.filesDay = start
                 // Sub & enrichment haven't fired yet — reset their
                 // outputs so a date flip from a busy day to a quiet
                 // day doesn't leave stale tags on rows.
                 self.subFiles = []
                 self.subFilesLoading = true
                 self.alarmVideoEntries = []
+                self.alarmVideoLoading = true
                 if !self.eventsUnsupported {
                     self.eventLog = []
                 }
@@ -210,7 +220,7 @@ public final class RecordingsLoader {
             // an actor so writes are serialized internally. Skips when
             // `cameraID` wasn't supplied (call sites that haven't
             // opted in yet).
-            ingestIntoIndex(sortedFiles, day: selectedDate)
+            ingestIntoIndex(sortedFiles, day: start)
         case .failure(let message), .busy(let message):
             publishError(message, generation: generation)
             return
@@ -278,34 +288,6 @@ public final class RecordingsLoader {
         let computed = computeDetections(for: file)
         detectionCache[file.id] = computed
         return computed
-    }
-
-    /// 0.6.0 Slice 13b — `files` filtered by the supplied AI tag set.
-    /// Empty filter returns all files. Centralized here so iOS +
-    /// macOS shells stop duplicating the identical filter loop.
-    public func filtered(by aiFilter: Set<DetectionType>) -> [SearchFile] {
-        guard !aiFilter.isEmpty else { return files }
-        return files.filter { file in
-            let detections = Set(effectiveDetections(for: file))
-            return !detections.isDisjoint(with: aiFilter)
-        }
-    }
-
-    /// 0.6.0 Slice 13b — Live AI events from this session that fell
-    /// on `selectedDate` for the loader's channel. Feeds the
-    /// timeline strip's event-tick overlay. Reads through the data
-    /// source's `currentAIEventLog` (production: `CameraSession.ai
-    /// EventLog`; tests: a scripted array on the fake) so neither
-    /// platform view has to thread `session.aiEventLog` separately.
-    public func dayEvents() -> [TimestampedAIEvent] {
-        let cal = Calendar.current
-        let startOfDay = cal.startOfDay(for: selectedDate)
-        let endOfDay = cal.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay
-        return source.currentAIEventLog.filter { ev in
-            ev.channelID == channel
-            && ev.timestamp >= startOfDay
-            && ev.timestamp < endOfDay
-        }
     }
 
     /// Returns every Baichuan alarm-video entry whose time range
@@ -400,6 +382,24 @@ public final class RecordingsLoader {
                 self.subFiles = []
             }
         }
+        await updateDetails(generation: generation)
+    }
+
+    /// Off the main actor, because it reads every clip's dates, and that is slow.
+    private func updateDetails(generation: Int) async {
+        guard generation == currentGeneration, !subFilesLoading else { return }
+        detailsRevision &+= 1
+        let revision = detailsRevision
+        var found = await ClipDetails.matched(
+            files, channel: channel, alarmVideos: alarmVideoEntries, lowClips: subFiles,
+            liveEvents: source.currentAIEventLog, eventLog: eventLog
+        )
+        guard generation == currentGeneration, revision == detailsRevision else { return }
+        if alarmVideoLoading {
+            // On a refresh, the kinds from before are better than none in the meantime.
+            for (id, old) in details where found[id]?.detections.isEmpty == true { found[id]?.detections = old.detections }
+        }
+        details = found
     }
 
     private func loadEvents(start: Date, end: Date, generation: Int) async {
@@ -426,17 +426,10 @@ public final class RecordingsLoader {
                 self.eventsUnsupported = true
             }
         }
+        await updateDetails(generation: generation)
     }
 
     private func loadAlarmVideos(start: Date, end: Date, generation: Int) async {
-        publish(generation: generation) { self.alarmVideoLoading = true }
-        defer {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.publish(generation: generation) { self.alarmVideoLoading = false }
-            }
-        }
-
         do {
             let entries = try await source.findAlarmVideos(
                 channel: channel,
@@ -451,10 +444,12 @@ public final class RecordingsLoader {
             }
             // 0.6.0 — Enrich the cross-day index with the AI tags we
             // just got back.
-            mergeAlarmVideosIntoIndex(entries, day: selectedDate)
+            mergeAlarmVideosIntoIndex(entries, day: start)
         } catch {
             log.info("findAlarmVideos for channel \(self.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
+        publish(generation: generation) { self.alarmVideoLoading = false }
+        await updateDetails(generation: generation)
     }
 
     private func ingestIntoIndex(_ files: [SearchFile], day: Date) {

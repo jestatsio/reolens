@@ -4,14 +4,25 @@ import SwiftUI
 /// picture, dimmed. The length, the bookmark and the rounded corners come from
 /// whoever shows it.
 struct ClipPictureView: View {
+    /// What a source can take the picture from, as far as that can change on screen.
+    struct Offers: Equatable {
+        var low: String?
+        var hasCopy = false
+    }
+
     private let request: ClipPictureRequest
-    private let source: ClipPictures.Source
+    private let source: ClipPictures.Source?
+    private let offers: Offers
     /// Only what this device already has. Nothing asks the camera for it.
     @State private var lastPicture: Data?
 
-    init(request: ClipPictureRequest, source: @escaping ClipPictures.Source) {
+    /// Without a `source` it waits and loads nothing. Pass one as soon as it is known
+    /// where the picture can come from.
+    /// - Parameter offers: When it changes, a clip without a picture tries again.
+    init(request: ClipPictureRequest, source: ClipPictures.Source?, offers: Offers = Offers()) {
         self.request = request
         self.source = source
+        self.offers = offers
     }
 
     var body: some View {
@@ -44,12 +55,10 @@ struct ClipPictureView: View {
             .clipped()
             // The clip's own label says what there is to know.
             .accessibilityHidden(true)
-            .onAppear { ClipPictures.shared.appeared(request, source: source) }
-            .onDisappear { ClipPictures.shared.disappeared(request) }
+            // On its own, so that this view stays the same one when a source comes.
+            .background { if let source { ClipPictureLoad(request: request, source: source, offers: offers) } }
             .onChange(of: request) { old, new in
                 if old.camera != new.camera || old.channel != new.channel { lastPicture = nil }
-                ClipPictures.shared.disappeared(old)
-                ClipPictures.shared.appeared(new, source: source)
             }
             .task(id: request) {
                 let picture = await Self.lastPicture(of: request)
@@ -61,6 +70,25 @@ struct ClipPictureView: View {
     /// Not on the main actor, so that reading files doesn't hold up scrolling.
     nonisolated private static func lastPicture(of request: ClipPictureRequest) async -> Data? {
         CameraPreviewService.shared.cachedData(cameraID: request.camera, channel: request.channel)
+    }
+}
+
+/// Says that a clip is on screen for as long as this view is.
+private struct ClipPictureLoad: View {
+    let request: ClipPictureRequest
+    let source: ClipPictures.Source
+    let offers: ClipPictureView.Offers
+
+    var body: some View {
+        Color.clear
+            .onAppear { ClipPictures.shared.appeared(request, source: source) }
+            .onDisappear { ClipPictures.shared.disappeared(request) }
+            .onChange(of: request) { old, new in
+                ClipPictures.shared.disappeared(old)
+                ClipPictures.shared.appeared(new, source: source)
+            }
+            // The clip can have changed at the same time. One that hasn't appeared yet is ignored.
+            .onChange(of: offers) { ClipPictures.shared.sourceChanged(request, source: source) }
     }
 }
 
