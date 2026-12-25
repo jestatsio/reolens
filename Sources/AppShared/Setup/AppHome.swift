@@ -119,12 +119,12 @@ public final class AppHome {
     }
 
     /// At the end, or skipped.
-    func finishSetup() {
-        progress = .finished
-        closeWhatsNew()
-    }
+    func finishSetup() { closeWhatsNew() }
 
+    /// Who gets here has cameras or skipped, so setup is finished, too. Without
+    /// that, Run Setup Again after an update would come back at every launch.
     func closeWhatsNew() {
+        progress = .finished
         defaults.set(Self.whatsNewVersion, forKey: Self.whatsNewSeenKey)
         show(.app)
     }

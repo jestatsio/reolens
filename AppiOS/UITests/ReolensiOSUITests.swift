@@ -63,7 +63,8 @@ final class ReolensiOSUITests: XCTestCase {
     func testFirstLaunchOffersSetup() throws {
         let app = launch(setup: "never")
         XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 15))
-        // The system's permission questions belong to the Home Screen's process.
+        // The system's permission questions belong to the Home Screen's process. This
+        // proves something only on a simulator that never answered one.
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
         app.buttons["Set Up"].tap()
         XCTAssertTrue(app.staticTexts["Find Your Camera"].waitForExistence(timeout: 5))
@@ -81,9 +82,9 @@ final class ReolensiOSUITests: XCTestCase {
         for tab in ["Live", "Activity", "Recordings", "Settings"] {
             XCTAssertTrue(app.tabBars.buttons[tab].waitForExistence(timeout: 5))
             app.tabBars.buttons[tab].tap()
-            XCTAssertTrue(app.buttons["Leave Demo"].exists, "\(tab) isn't labeled")
+            XCTAssertTrue(app.buttons["Leave Demo"].waitForExistence(timeout: 5), "\(tab) isn't labeled")
         }
-        XCTAssertTrue(app.buttons["Set Up Reolens"].exists)
+        XCTAssertTrue(app.buttons["Set Up Reolens"].waitForExistence(timeout: 5))
         app.buttons["Leave Demo"].tap()
         XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 5))
     }

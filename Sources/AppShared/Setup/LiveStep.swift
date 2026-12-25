@@ -49,9 +49,11 @@ struct LiveStep: View {
 
     private func proof(_ session: CameraSession?) -> SignInProof {
         .of(
-            session?.status ?? .disconnected, online: store.reach(of: id).onlineCount,
-            // The player says "playing" once the camera accepts. Only a picture has a size.
-            isPlaying: player?.naturalSize != nil)
+            session?.status ?? .disconnected,
+            // A hub without paired cameras counts as online itself, but shows nothing.
+            online: session.flatMap(Self.channel(of:)) == nil ? 0 : store.reach(of: id).onlineCount,
+            // Set once a picture is on screen, and gone when the video drops.
+            isPlaying: player?.state == .playing)
     }
 
     /// The first that is online. One on a battery only if there is no other, because

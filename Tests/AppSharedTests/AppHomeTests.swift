@@ -59,6 +59,16 @@ struct AppHomeTests {
         home.begin(home.facts())
         #expect(launch().screen == .app)
     }
+    @Test("after an update, setup that was run again doesn't come back by itself")
+    func runAgainAfterAnUpdate() throws {
+        try listHasCamera(password: true)
+        let home = launch()
+        #expect(home.screen == .whatsNew)
+        home.closeWhatsNew()
+        home.runSetupAgain()
+        home.begin(home.facts())
+        #expect(launch().screen == .app)
+    }
     @Test("closing the app in the middle isn't skipping")
     func closedInTheMiddle() {
         let home = launch()
