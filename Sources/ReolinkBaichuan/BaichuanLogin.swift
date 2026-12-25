@@ -95,7 +95,7 @@ extension BaichuanClient {
         // Try to extract a deviceName from the DeviceInfo reply for caller info.
         let replyXML = String(data: modernReply.body, encoding: .utf8) ?? ""
         let deviceName = BcXmlBody.firstTagContent(in: replyXML, tag: "name") ?? ""
-        log.info("Baichuan login OK device=\(deviceName, privacy: .public)")
+        log.info("Baichuan login OK device=\(deviceName, privacy: .private)")
 
         // Sanity probe: send a simple no-body command (Version, msg_id=80)
         // AS the first AES-encoded outbound message. If this fails, we know

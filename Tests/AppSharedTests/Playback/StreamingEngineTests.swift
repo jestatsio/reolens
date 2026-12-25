@@ -98,6 +98,11 @@ struct StreamingEngineHeaderTests {
         #expect(total == nil)
     }
 
+    @Test("Returns nil for a length no recording has", arguments: ["-5", "0", "9223372036854775807"])
+    func impossibleTotal(total: String) {
+        #expect(StreamingEngine.parseContentRangeTotal(header: "bytes 0-1/\(total)") == nil)
+    }
+
     @Test("Returns nil for malformed header")
     func malformed() {
         #expect(StreamingEngine.parseContentRangeTotal(header: "bytes 0-1023") == nil)

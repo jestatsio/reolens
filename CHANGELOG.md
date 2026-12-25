@@ -18,7 +18,8 @@ Security fixes for iPhone, iPad and Mac. Nothing else changed.
 - **Reolens asks when a camera's certificate changes while it is connected.**
   Until now it asked only if it knew the certificate when it connected, and
   "Trust new certificate" could save another one than the one it showed.
-- **Camera names no longer appear readable in the device's log.**
+- **Camera names and sign-in tokens no longer appear readable in the device's
+  log.**
 
 ## [0.10.5] — 2026-12-24
 

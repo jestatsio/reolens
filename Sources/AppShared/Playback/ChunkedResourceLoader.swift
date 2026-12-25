@@ -361,9 +361,12 @@ public actor StreamingEngine {
     /// covered, and returns the concatenated bytes.
     private func bytes(in range: Range<Int64>) async throws -> Data {
         try await ensureScratch()
-        let missing = missingRanges(within: range)
-        for sub in missing {
-            _ = try await fetch(range: sub, isProbe: false)
+        // An answer can be shorter than what was asked for. The rest of it
+        // must arrive before `readScratch` loads the whole range.
+        while let missing = missingRanges(within: range).first {
+            guard try await !fetch(range: missing, isProbe: false).isEmpty else {
+                throw URLError(.badServerResponse)
+            }
         }
         return try readScratch(range: range)
     }
@@ -542,7 +545,9 @@ public actor StreamingEngine {
         guard let header else { return nil }
         guard let slash = header.lastIndex(of: "/") else { return nil }
         let totalPart = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        return Int64(totalPart)
+        // A negative length, or one no disk can hold, ends the app when the
+        // scratch file is made.
+        return Int64(totalPart).flatMap { (1...100_000_000_000).contains($0) ? $0 : nil }
     }
 
     private func parseContentRangeTotal(http: HTTPURLResponse) -> Int64? {

@@ -280,14 +280,14 @@ public struct MotionScheduleView: View {
             // Same rationale as RecordingScheduleView — render the
             // actual case + payload instead of the opaque NSError
             // bridge string the user would otherwise see.
-            log.error("GetMdAlarm failed: \(String(describing: reolink), privacy: .public)")
+            log.error("GetMdAlarm failed: \(String(describing: reolink), privacy: .private)")
             AppErrorRecorder.recordAsync(
                 .schedule(.loadFailed(reason: String(reolink.description.prefix(120)))),
                 context: "motionSchedule.load"
             )
             loadPhase = .error(reolink.description)
         } catch {
-            log.error("GetMdAlarm failed: \(String(describing: error), privacy: .public)")
+            log.error("GetMdAlarm failed: \(String(describing: error), privacy: .private)")
             AppErrorRecorder.recordAsync(
                 .schedule(.loadFailed(reason: "\(type(of: error))")),
                 context: "motionSchedule.load"

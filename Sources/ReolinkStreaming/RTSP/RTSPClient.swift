@@ -592,7 +592,10 @@ public actor RTSPClient {
             guard readBuffer.count <= 2 * RTSPMessageParser.maxBody else {
                 readBuffer = Data()
                 failPendingResponse(with: RTSPError.connectionFailed(NWError.posix(.EMSGSIZE)))
-                close()
+                // Not `close()`: that ends the video as if it were over, and the
+                // picture would stay frozen. Without new pictures, the player
+                // connects again.
+                connection?.cancel()
                 return
             }
             // Drain the buffer until no further progress can be made. A TCP

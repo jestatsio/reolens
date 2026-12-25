@@ -179,7 +179,7 @@ public final class LiveVideoPlayer {
             } catch {
                 let detail = String(describing: error)
                 attempts.append("\(pathLabel): \(detail)")
-                log.warning("Live candidate failed path=\(pathLabel, privacy: .public): \(detail, privacy: .public)")
+                log.warning("Live candidate failed path=\(pathLabel, privacy: .public): \(detail, privacy: .private)")
                 let isLast = index == urls.count - 1
                 if isLast {
                     state = .failed("All streams failed:\n" + attempts.joined(separator: "\n"))

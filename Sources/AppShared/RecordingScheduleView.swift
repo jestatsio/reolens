@@ -146,14 +146,14 @@ public struct RecordingScheduleView: View {
             )
             degradeToUnsupported()
         } catch let reolink as ReolinkClientError {
-            log.error("GetRec failed: \(String(describing: reolink), privacy: .public)")
+            log.error("GetRec failed: \(String(describing: reolink), privacy: .private)")
             AppErrorRecorder.recordAsync(
                 .schedule(.loadFailed(reason: String(reolink.description.prefix(120)))),
                 context: "recordingSchedule.load"
             )
             loadPhase = .error(reolink.description)
         } catch {
-            log.error("GetRec failed: \(String(describing: error), privacy: .public)")
+            log.error("GetRec failed: \(String(describing: error), privacy: .private)")
             AppErrorRecorder.recordAsync(
                 .schedule(.loadFailed(reason: "\(type(of: error))")),
                 context: "recordingSchedule.load"

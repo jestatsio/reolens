@@ -109,7 +109,7 @@ public actor CGIClient {
             // user-visible. We log it so a regression that breaks logout
             // for every call doesn't disappear silently (0.5.0 hardening
             // pass: replace try? swallows with logged catches).
-            log.notice("Logout best-effort send failed: \(String(describing: error), privacy: .public)")
+            log.notice("Logout best-effort send failed: \(String(describing: error), privacy: .private)")
         }
         token = nil
     }

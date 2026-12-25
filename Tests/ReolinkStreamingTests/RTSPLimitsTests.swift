@@ -25,7 +25,7 @@ struct RTSPLimitsTests {
         defer { camera.stop() }
         let client = camera.client()
         let connecting = Task { try await client.connect() }
-        while await client.pendingResponse == nil { await Task.yield() }
+        while !Task.isCancelled, await client.pendingResponse == nil { await Task.yield() }
         await client.handleReceived(data: Data(count: 2 * RTSPMessageParser.maxBody + 1), isComplete: false, error: nil)
         let error = await #expect(throws: RTSPError.self) { try await connecting.value }
         guard case .connectionFailed = error else {

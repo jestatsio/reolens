@@ -321,7 +321,7 @@ public final class CameraSession {
                     channels = [ChannelStatus(channel: 0, name: info.DevInfo.name, online: 1, typeInfo: info.DevInfo.model, uid: nil, sleep: 0)]
                 }
                 for ch in channels {
-                    log.info("Channel \(ch.channel) name=\(ch.name ?? "<none>", privacy: .public) typeInfo=\(ch.typeInfo ?? "<nil>", privacy: .public) sleep=\(ch.sleep ?? 0) online=\(ch.online)")
+                    log.info("Channel \(ch.channel) name=\(ch.name ?? "<none>", privacy: .private) typeInfo=\(ch.typeInfo ?? "<nil>", privacy: .private) sleep=\(ch.sleep ?? 0) online=\(ch.online)")
                 }
                 connectionStage = .establishingPushChannel
                 status = .connected
@@ -607,7 +607,7 @@ public final class CameraSession {
                 do {
                     try await client.connect()
                     let deviceName = try await client.login()
-                    log.info("Baichuan login OK device=\(deviceName, privacy: .public)")
+                    log.info("Baichuan login OK device=\(deviceName, privacy: .private)")
                     backoffSeconds = 2
                     // 0.7.0 Phase 4b — opportunistically capture
                     // the camera UID for the future P2P remote-
