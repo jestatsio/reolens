@@ -202,12 +202,8 @@ struct ReolensApp: App {
             // the menu wiring decoupled from any one view's state
             // while still giving power users keyboard control.
             CommandMenu("Camera") {
-                Button("Refresh Live Tiles") {
-                    NotificationCenter.default.post(name: .reolensRefreshLiveTiles, object: nil)
-                }
-                .keyboardShortcut("r", modifiers: [.command])
                 // It asks the user's own cameras.
-                .disabled(!home.showsScreens || home.demo != nil)
+                RefreshCommand(refreshesTiles: home.showsScreens && home.demo == nil)
 
                 Divider()
 
@@ -343,5 +339,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         return true
+    }
+}
+
+/// ⌘R: the recordings while they show, or else the live tiles.
+private struct RefreshCommand: View {
+    let refreshesTiles: Bool
+    @FocusedValue(\.refreshRecordings) private var refreshRecordings
+
+    var body: some View {
+        Button(refreshRecordings == nil ? "Refresh Live Tiles" : "Refresh Recordings") {
+            if let refreshRecordings {
+                refreshRecordings()
+            } else {
+                NotificationCenter.default.post(name: .reolensRefreshLiveTiles, object: nil)
+            }
+        }
+        .keyboardShortcut("r", modifiers: [.command])
+        .disabled(refreshRecordings == nil && !refreshesTiles)
     }
 }
