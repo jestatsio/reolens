@@ -287,7 +287,7 @@ struct CameraListConflictTests {
         #expect(try device.cameras == [trusted, yard])
     }
 
-    @Test("A change made here doesn't drop a fingerprint that another device just saved, but clearing it does")
+    @Test("A change made here doesn't drop a fingerprint that another device just saved, but trusting a new one does")
     func fingerprintAndChange() throws {
         try device.replace(with: [porch])
         let store = launch()
@@ -298,8 +298,9 @@ struct CameraListConflictTests {
         #expect(store.cameras == [renamed(trusted, "Front")])
 
         try device.replace(with: [renamed(trusted, "Elsewhere")])
-        store.clearTLSFingerprint(for: porch.id)
-        #expect(store.cameras == [renamed(porch, "Front")])
+        store.trust("new", for: porch.id)
+        trusted.tlsFingerprint = "new"
+        #expect(store.cameras == [renamed(trusted, "Front")])
         #expect(try device.cameras == store.cameras)
     }
 
