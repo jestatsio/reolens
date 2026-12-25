@@ -81,6 +81,11 @@ public final class CameraListPersistence {
     private var readFailed = false
     /// The same for a joined or old local list that couldn't be saved.
     private var joinFailed = false
+    /// Whether the last read saw the whole list, as far as this device can tell:
+    /// the file, after iCloud had answered, with every kept version joined. While
+    /// iCloud keeps no other version, a file that is here counts, even if a newer
+    /// one is on its way. Only then does a camera that isn't in it count as removed.
+    private(set) var lastReadWasComplete = false
 
     public init(backend: any Backend, errors: AppErrorRecorder = .shared) {
         self.backend = backend
@@ -126,16 +131,20 @@ public final class CameraListPersistence {
     }
 
     private func read(known: [CameraEntry]) throws -> Saved {
+        lastReadWasComplete = false
         do {
             var saved = Saved()
             let data = try backend.read()
             saved.file = try data.map(decode)
             saved.list = saved.file
-            if let conflict = backend.conflict() { join(conflict, to: saved.file ?? known, data, in: &saved) }
+            let conflict = backend.conflict()
+            if let conflict { join(conflict, to: saved.file ?? known, data, in: &saved) }
             if saved.file == nil, saved.joined.isEmpty {
                 saved.list = known.isEmpty ? try legacyList() : nil
             }
             readFailed = false
+            lastReadWasComplete = backend.iCloudHasAnswered && saved.file != nil && saved.isSettled
+                && saved.joined.count == conflict?.versions.count ?? 0
             return saved
         } catch {
             log.error("Couldn't read the camera list: \(ConnectErrorDetail.codes(for: error), privacy: .public)")

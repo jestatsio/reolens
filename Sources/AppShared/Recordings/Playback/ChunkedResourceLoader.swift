@@ -161,6 +161,10 @@ public actor StreamingEngine {
     /// we coalesce by range.
     public private(set) var bytesReceived: Int64 = 0
 
+    /// What was loaded over the network, for measuring. A request that is still
+    /// running, or ended without an answer, counts in full, so this is never too low.
+    private(set) var bytesRequested: Int64 = 0
+
     /// Once true, the scratch file is on disk in its entirety and
     /// has been moved into `RecordingDownloader.cacheDirectory()`.
     /// The engine flips this to short-circuit any further upstream
@@ -202,9 +206,15 @@ public actor StreamingEngine {
     /// already covered, we serve from disk instead of re-fetching.
     private var coverage: [Range<Int64>] = []
 
-    /// Lazily-created URLSession. Configured for high-throughput
-    /// downloads with no shared cache (we manage our own).
-    private lazy var session: URLSession = {
+    /// Made for the first request. It keeps its connections until it is
+    /// invalidated, and a request on it after that ends the app.
+    private(set) var session: URLSession?
+    /// `fetch` calls that haven't returned.
+    private var fetches = 0
+
+    /// Configured for high-throughput downloads with no shared cache
+    /// (we manage our own).
+    private static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 1800
@@ -212,7 +222,7 @@ public actor StreamingEngine {
         config.urlCache = nil
         config.networkServiceType = .responsiveData
         return URLSession(configuration: config)
-    }()
+    }
 
     public init(upstreamURL: URL, camera: UUID, keepsClip: Bool = true) {
         self.upstreamURL = upstreamURL
@@ -276,6 +286,14 @@ public actor StreamingEngine {
             coverage.removeAll()
             bytesReceived = 0
         }
+        closeSession()
+    }
+
+    /// Waits for the last `fetch`: one that is just starting may not have made its request yet.
+    private func closeSession() {
+        guard isClosed, fetches == 0 else { return }
+        session?.invalidateAndCancel()
+        session = nil
     }
 
     /// Await the upstream's total size. Used by the engine to
@@ -356,18 +374,17 @@ public actor StreamingEngine {
                 }
                 for offset in stride(from: start, to: endExclusive, by: Int(Self.piece)) {
                     let bytes = try await bytes(in: offset..<min(offset + Self.piece, endExclusive))
-                    if Task.isCancelled { return }
+                    try Task.checkCancellation()
                     dataReq.respond(with: bytes)
                 }
             }
 
-            if !Task.isCancelled {
-                request.finishLoading()
-            }
+            try Task.checkCancellation()
+            request.finishLoading()
         } catch is CancellationError {
-            // Loader was torn down. AVPlayer doesn't need a finish
-            // call after a didCancel.
-            return
+            // AVFoundation needs no answer after a didCancel. After
+            // `cancelAll()` it still waits for one, and so does its caller.
+            if isClosed { request.finishLoading(with: CancellationError()) }
         } catch {
             // A canceled request ends here too, with an error of its own.
             if !Task.isCancelled { hasFailed = true }
@@ -432,13 +449,23 @@ public actor StreamingEngine {
     /// callers that need them inline (the probe path).
     @discardableResult
     private func fetch(range: Range<Int64>, isProbe: Bool) async throws -> Data {
+        if isClosed { throw CancellationError() }
+        let session = self.session ?? Self.makeSession()
+        self.session = session
+        fetches += 1
+        defer {
+            fetches -= 1
+            closeSession()
+        }
         hasFailed = false
         var req = URLRequest(url: upstreamURL)
         // RFC 7233: Range header uses inclusive end.
         req.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         req.cachePolicy = .reloadIgnoringLocalCacheData
 
+        bytesRequested += Int64(range.count)
         let (data, response) = try await session.data(for: req)
+        bytesRequested += Int64(data.count - range.count)
         try Task.checkCancellation()
         // A clip that was stored meanwhile stays as it is.
         if isComplete { return data }

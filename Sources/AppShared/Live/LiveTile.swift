@@ -252,6 +252,7 @@ public struct LiveTile: View {
         )
         // As the stills do.
         newPlayer.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
+        newPlayer.waitForTurn = { _ = await LivePlayerStartGate.shared.acquire() }
         player = newPlayer
         newPlayer.start()
     }
