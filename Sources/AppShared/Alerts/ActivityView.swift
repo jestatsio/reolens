@@ -23,7 +23,7 @@ public struct ActivityView: View {
     /// A new value starts the list anew, at its top. `ScrollPosition` can't do that on the Mac.
     @State private var listID = UUID()
     @State private var descriptions: [EventDescription] = []
-    @State private var clips = AlertClips(hasPicture: { await ThumbnailCache.shared.read(camera: $0.camera, channel: $0.channel, clip: $0.clip) != nil })
+    @State private var clips = AlertClips()
     @State private var width: CGFloat = 0
 
     /// Wider, and the time would be far from what happened.

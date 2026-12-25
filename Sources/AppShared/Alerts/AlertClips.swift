@@ -65,7 +65,7 @@ final class AlertClips {
     private let waitWhileBusy: @MainActor () async -> Void
 
     init(
-        hasPicture: @escaping @Sendable (ClipPictureRequest) async -> Bool,
+        hasPicture: @escaping @Sendable (ClipPictureRequest) async -> Bool = { await AlertClips.isSaved($0) },
         now: @escaping @MainActor () -> Date = { Date() },
         settle: Duration = .milliseconds(300),
         waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
@@ -74,6 +74,10 @@ final class AlertClips {
         self.now = now
         self.settle = settle
         self.waitWhileBusy = waitWhileBusy
+    }
+
+    nonisolated private static func isSaved(_ request: ClipPictureRequest) async -> Bool {
+        await ThumbnailCache.shared.read(camera: request.camera, channel: request.channel, clip: request.clip) != nil
     }
 
     static func isReady(_ record: NotificationRecord, now: Date = Date()) -> Bool {
