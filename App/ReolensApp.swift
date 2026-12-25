@@ -146,6 +146,9 @@ struct ReolensApp: App {
                 }
                 .reolensAppSheets()
                 .environment(store)
+                // A camera handed over from another device goes to the open window. Without
+                // this, each one opened a window more.
+                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 
@@ -158,6 +161,7 @@ struct ReolensApp: App {
             CameraSceneHost(scene: scene ?? .main)
                 .environment(store)
                 .frame(minWidth: 720, minHeight: 480)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
         .windowToolbarStyle(.unified(showsTitle: true))
 

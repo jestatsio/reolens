@@ -107,6 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   are no alerts.
 - **Fullscreen video stays when you turn a large iPhone.**
 - **"Open in New Window" works on iPad.**
+- **Handoff to the Mac opens the camera in the open window** instead of a new one.
 - **Battery cameras play in fullscreen on iPhone and iPad.**
 - **A camera in its own window connects by itself.**
 - **VoiceOver says whether a camera in the grid is offline, asleep, not
