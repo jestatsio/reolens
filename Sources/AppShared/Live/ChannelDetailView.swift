@@ -8,7 +8,8 @@ import ReolinkStreaming
 /// where the camera can change under it.
 ///
 /// The controls are over the video and fade out, or below it where the picture is
-/// small. That depends on the size alone, so it is the same on every device.
+/// small. That depends on the size alone, so it is the same on every device. On a
+/// folded iPhone, the video has one half and the controls the other.
 ///
 /// Platform differences: only iPhone and iPad have Picture in Picture, because
 /// the Mac's version can't show this kind of video. The Live, Recordings and
@@ -148,15 +149,21 @@ struct ChannelDetailView: View {
     private var live: some View {
         GeometryReader { proxy in
             let isDualLens = session.isDualLens(channel: channel.channel)
-            let isOver = Self.putsControlsOverVideo(
+            let fold = proxy.foldedScreen
+            let isOver = fold == nil && Self.putsControlsOverVideo(
                 in: proxy.size, isDualLens: isDualLens, hasNote: session.sample != nil)
             let size = Self.videoSize(
-                in: proxy.size,
-                controlsHeight: showsControls && !isOver ? controlsHeight : 0,
+                in: fold?.video.size ?? proxy.size,
+                controlsHeight: showsControls && !isOver && fold == nil ? controlsHeight : 0,
                 isDualLens: isDualLens
             )
+            // One structure for all three. A second one would make a new tile, which starts
+            // its stream again.
+            let layout = fold?.isBook == true
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: fold?.gap))
+                : AnyLayout(VStackLayout(spacing: fold?.gap ?? Self.spacing))
             ScrollView {
-                VStack(spacing: Self.spacing) {
+                layout {
                     tile
                         .frame(width: size.width, height: size.height)
                         // On top of the tile's own tap, which wakes a battery camera.
@@ -181,13 +188,18 @@ struct ChannelDetailView: View {
                                 fade.hasPointer = false
                             }
                         }
+                        .frame(width: fold?.video.width, height: fold?.video.height)
                     if showsControls, !isOver {
                         controls(.belowVideo)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                            .padding(fold == nil ? 0 : Self.spacing)
+                            .frame(width: fold?.controls.width)
+                            // Taller than its half with the largest text. Then the screen scrolls.
+                            .frame(minHeight: fold?.controls.height, alignment: .top)
                             .transition(.opacity)
                     }
                 }
-                .padding(Self.spacing)
+                .padding(fold == nil ? Self.spacing : 0)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)

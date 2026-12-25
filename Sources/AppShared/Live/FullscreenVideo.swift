@@ -10,7 +10,7 @@ import AppKit
 /// because the app's window can't be relied on to go fullscreen from a sheet.
 /// Its close button stays on screen. iPhone and iPad use a cover, and the name
 /// and close button hide after a few seconds, because they sit on a small
-/// picture.
+/// picture. On a folded iPhone they are on the other half, and stay.
 extension View {
     /// - Parameter isCovered: Turns true once the video is on screen, and false
     ///   only when it has gone. `isPresented` turns false when it starts to
@@ -60,11 +60,16 @@ struct FullscreenLiveView: View {
             // given a tap action takes itself for one in a grid, and never
             // wakes a battery camera.
             .simultaneousGesture(TapGesture().onEnded { showsControls.toggle() })
-            .overlay(alignment: .top) {
-                // Invisible, not gone: Esc on a keyboard still has to close this.
-                // A new one each time, because a button that was invisible lets
-                // taps through to the video for good.
-                controls.opacity(showsControls ? 1 : 0).id(showsControls)
+            .overlay {
+                GeometryReader { proxy in
+                    let fold = proxy.foldedScreen
+                    // Invisible, not gone: Esc on a keyboard still has to close this.
+                    // A new one each time, because a button that was invisible lets
+                    // taps through to the video for good.
+                    controls.opacity(showsControls || fold != nil ? 1 : 0).id(showsControls)
+                        .padding(.leading, fold?.isBook == true ? fold?.controls.minX : 0)
+                        .padding(.top, fold?.isBook == false ? fold?.controls.minY : 0)
+                }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsControls)
             .statusBarHidden(!showsControls)
@@ -91,11 +96,15 @@ struct FullscreenLiveView: View {
     #endif
 
     private var video: some View {
-        ZStack {
-            Color.black
+        GeometryReader { proxy in
+            let size = proxy.foldedScreen?.video.size ?? proxy.size
             LiveTile(session: session, channel: channel, stream: .main)
                 .zoomable()
+                .frame(width: size.width, height: size.height)
+                // Zoomed in, it stays on its half.
+                .clipShape(.rect)
         }
+        .background(.black)
         .ignoresSafeArea()
     }
 }
