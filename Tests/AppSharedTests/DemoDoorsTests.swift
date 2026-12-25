@@ -22,6 +22,7 @@ struct DemoDoorsTests {
             "AllRecordingsView.swift", "ClipView.swift", "FollowView.swift", // skip it in the demo
             "DigestDetailView.swift",       // the user's own digest
             "DescriptionSwitch.swift",      // the user pressed the switch
+            "EventSpotlight.swift",         // both apps give it the user's cameras only
         ],
         "LateDescriptions.shared": [
             "ActivityView.swift", "AllRecordingsView.swift", "RecordingsView.swift", // skip it in the demo
