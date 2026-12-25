@@ -143,6 +143,8 @@ public struct CameraList: View {
             } label: {
                 deviceRow(entry, session: session)
             }
+            // On iPad a tap on the row would otherwise only open and close the hub.
+            .tag(SidebarItem.camera(.device(entry.id)))
         } else {
             deviceRow(entry, session: session)
         }
