@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ReolinkAPI
 
 /// Plays one camera after another: whichever saw motion next. `tick()` does all the work,
 /// four times a second. `FollowOrder` decides what comes next.
