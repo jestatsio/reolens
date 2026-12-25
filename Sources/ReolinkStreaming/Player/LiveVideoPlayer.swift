@@ -179,7 +179,7 @@ public final class LiveVideoPlayer {
             } catch {
                 let detail = String(describing: error)
                 attempts.append("\(pathLabel): \(detail)")
-                log.warning("Live candidate failed path=\(pathLabel, privacy: .public): \(detail, privacy: .public)")
+                log.warning("Live candidate failed path=\(pathLabel, privacy: .public): \(detail, privacy: .private)")
                 let isLast = index == urls.count - 1
                 if isLast {
                     state = .failed("All streams failed:\n" + attempts.joined(separator: "\n"))
@@ -210,8 +210,8 @@ public final class LiveVideoPlayer {
             throw NSError(domain: "Reolens.LivePlayer", code: 1, userInfo: [NSLocalizedDescriptionKey: "No video track"])
         }
         let codec = video.rtpmap?.codec.uppercased() ?? ""
-        let clockRate = Int32(video.rtpmap?.clockRate ?? 90_000)
-        log.info("Codec=\(codec, privacy: .public) clockRate=\(clockRate)")
+        let clockRate = Int32(clamping: video.rtpmap?.clockRate ?? 90_000)
+        log.info("Codec=\(codec, privacy: .private) clockRate=\(clockRate)")
 
         try await client.setupVideo()
         let stream = try await client.play()

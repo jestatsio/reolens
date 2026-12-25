@@ -65,7 +65,7 @@ public actor RTSPClient {
     private var cseq = 0
     private var session: String?
     private var sdp: SessionDescription?
-    private var pendingResponse: CheckedContinuation<RTSPResponse, any Error>?
+    private(set) var pendingResponse: CheckedContinuation<RTSPResponse, any Error>?
     private var requestBusy = false
     private var requestWaiters: [CheckedContinuation<Void, Never>] = []
     private var readBuffer = Data()
@@ -74,7 +74,7 @@ public actor RTSPClient {
     private var contentBase: String?
     /// Session timeout reported by the server in the SETUP response. Used to
     /// drive the keepalive cadence. RFC 2326 default is 60s; Reolink uses 30s.
-    private var sessionTimeoutSeconds: TimeInterval = 60
+    private(set) var sessionTimeoutSeconds: TimeInterval = 60
     private var keepaliveTask: Task<Void, Never>?
 
     /// Reolink and most RTSP servers expect the client to send periodic RTCP
@@ -186,7 +186,7 @@ public actor RTSPClient {
                 "Transport": "RTP/AVP/TCP;unicast;interleaved=\(interleavedChannels.rtp)-\(interleavedChannels.rtcp)"
             ]
         )
-        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .public)")
+        log.debug("SETUP response status=\(resp.statusCode) session=\(resp.header("Session") ?? "(none)", privacy: .private)")
         guard resp.statusCode == 200 else { throw RTSPError.status(resp.statusCode, reason: resp.reason) }
         if let sess = resp.header("Session") {
             // `Session: 12345678;timeout=30` — parse both halves.
@@ -194,11 +194,11 @@ public actor RTSPClient {
             self.session = String(parts.first ?? Substring(sess))
             for part in parts.dropFirst() {
                 let kv = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                if kv.count == 2, kv[0].lowercased() == "timeout", let t = TimeInterval(kv[1]) {
-                    self.sessionTimeoutSeconds = t
+                if kv.count == 2, kv[0].lowercased() == "timeout", let t = TimeInterval(kv[1]), t.isFinite {
+                    self.sessionTimeoutSeconds = min(max(t, 3), 3600)
                 }
             }
-            log.debug("Session=\(self.session ?? "?", privacy: .public) timeout=\(self.sessionTimeoutSeconds)s")
+            log.debug("Session=\(self.session ?? "?", privacy: .private) timeout=\(self.sessionTimeoutSeconds)s")
         }
     }
 
@@ -450,7 +450,7 @@ public actor RTSPClient {
         if firstAttempt.statusCode == 401, let www = firstAttempt.header("WWW-Authenticate"),
            let challenge = DigestChallenge(headerValue: www) {
             // Cache (or refresh) the challenge for future requests.
-            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .public) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
+            log.info("RTSP \(method, privacy: .public) received Digest challenge realm=\(challenge.realm, privacy: .private) qop=\(challenge.qop ?? "<none>", privacy: .public); retrying")
             self.authChallenge = challenge
             cseq += 1
             let auth = currentAuthorization(for: method, uri: uri)
@@ -585,9 +585,19 @@ public actor RTSPClient {
         }
     }
 
-    private func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
+    func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
         if let data, !data.isEmpty {
             readBuffer.append(data)
+            // The longest answer and the longest packet together are shorter.
+            guard readBuffer.count <= 2 * RTSPMessageParser.maxBody else {
+                readBuffer = Data()
+                failPendingResponse(with: RTSPError.connectionFailed(NWError.posix(.EMSGSIZE)))
+                // Not `close()`: that ends the video as if it were over, and the
+                // picture would stay frozen. Without new pictures, the player
+                // tries the next address or shows an error.
+                connection?.cancel()
+                return
+            }
             // Drain the buffer until no further progress can be made. A TCP
             // chunk may contain a text response followed by interleaved RTP, or
             // interleaved RTP followed by more text — keep alternating until

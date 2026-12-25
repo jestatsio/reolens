@@ -130,7 +130,7 @@ public final class HomeKitBridge {
     public func setExposureEnabled(_ enabled: Bool, for entry: CameraEntry) -> CameraEntry {
         var updated = entry
         updated.homeKitEnabled = enabled
-        log.info("HomeKit exposure \(enabled ? "enabled" : "disabled", privacy: .public) for camera \(entry.displayName, privacy: .public)")
+        log.info("HomeKit exposure \(enabled ? "enabled" : "disabled", privacy: .public) for camera \(entry.displayName, privacy: .private)")
         return updated
     }
 

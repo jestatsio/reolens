@@ -49,6 +49,10 @@ public enum RTSPMessageParser {
 
         if let lenStr = headers.first(where: { $0.key.lowercased() == "content-length" })?.value,
            let len = Int(lenStr), len > 0 {
+            // No answer of a camera is this long. Go on without its text.
+            guard len <= maxBody else {
+                return (RTSPResponse(statusCode: code, reason: reason, headers: headers, body: ""), consumed: buffer.count)
+            }
             guard buffer.endIndex >= bodyStart + len else { return nil }
             bodyEnd = bodyStart + len
             let bodyData = buffer.subdata(in: bodyStart..<bodyEnd)
@@ -60,6 +64,9 @@ public enum RTSPMessageParser {
         let response = RTSPResponse(statusCode: code, reason: reason, headers: headers, body: "")
         return (response, consumed: bodyEnd - buffer.startIndex)
     }
+
+    /// A stream's description has a few hundred bytes.
+    static let maxBody = 1024 * 1024
 
     /// Returns the absolute index of the first CRLFCRLF, or nil.
     private static func findCRLFCRLF(in data: Data) -> Int? {

@@ -19,7 +19,7 @@ public struct MCPServer: Sendable {
     static let supportedProtocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let defaultProtocolVersion = "2025-06-18"
 
-    public init(api: any CameraAPI, serverVersion: String = "0.10.5", clipsFolder: URL = defaultClipsFolder) {
+    public init(api: any CameraAPI, serverVersion: String = "0.10.6", clipsFolder: URL = defaultClipsFolder) {
         self.api = api
         self.serverVersion = serverVersion
         self.clipsFolder = clipsFolder

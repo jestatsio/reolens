@@ -248,7 +248,7 @@ public enum ClipExportCoordinator {
                 try FileManager.default.removeItem(at: entry)
                 removed += 1
             } catch {
-                log.warning("Could not prune staged export \(entry.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                log.warning("Could not prune staged export \(entry.lastPathComponent, privacy: .private): \(error.localizedDescription, privacy: .private)")
             }
         }
         return removed

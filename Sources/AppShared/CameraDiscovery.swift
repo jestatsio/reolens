@@ -153,7 +153,7 @@ public actor CameraDiscovery {
                     confirmedReolink: httpResults[i].confirmedReolink,
                     controlTransport: httpResults[i].controlTransport
                 )
-                log.info("Bonjour name for \(httpResults[i].host, privacy: .public): '\(advertisedName, privacy: .public)' → '\(pretty, privacy: .public)'")
+                log.info("Bonjour name for \(httpResults[i].host, privacy: .private): '\(advertisedName, privacy: .private)' → '\(pretty, privacy: .private)'")
             }
         }
 
@@ -189,7 +189,7 @@ public actor CameraDiscovery {
                 completed += 1
                 progress?(Double(completed) / Double(total))
                 if let found {
-                    log.info("HTTP probe found \(found.host, privacy: .public) (\(found.kindHint, privacy: .public))")
+                    log.info("HTTP probe found \(found.host, privacy: .private) (\(found.kindHint, privacy: .private))")
                     results.append(found)
                 }
                 if Task.isCancelled { break }
