@@ -137,9 +137,9 @@ report alleging any of them is broken is automatically in scope:
 1. **By default, camera passwords never leave the device.** They live
    in Keychain with `kSecAttrSynchronizable: false`; they are not written to
    `cameras.json`, `UserDefaults`, logs at any level, or any network
-   payload other than signing in to the specific Reolink device. A
-   backup of the device that is encrypted with a password holds them,
-   too, so that a new device gets them. The user can opt in to one exception, off by
+   payload other than signing in to the specific Reolink device. An
+   encrypted backup or a direct transfer to a new device takes them
+   along. The user can opt in to one exception, off by
    default: "Share camera passwords". It shares them with the user's
    iPhone, iPad and Mac through iCloud Keychain, and with their Apple TV
    through encrypted fields in their private iCloud (CloudKit) database.
@@ -181,9 +181,9 @@ report alleging any of them is broken is automatically in scope:
    from an alert that the always-on Mac sent through iCloud.
 
 What the camera's own protocols can't protect: with HTTP, the web login
-sends the password unencrypted over the local network. HTTPS protects that
-login only, and Reolens checks the camera's certificate there. Live video
-(RTSP) and Reolink's own protocol on port 9000 don't use HTTPS. They send a
+sends the password unencrypted over the local network. HTTPS protects the web
+connection, and Reolens checks the camera's certificate there. It doesn't
+cover live video (RTSP) or Reolink's own protocol on port 9000. Those send a
 hash instead of the password, and a device in the camera's place could use it
 to guess a weak one. Use a long password for your cameras.
 
