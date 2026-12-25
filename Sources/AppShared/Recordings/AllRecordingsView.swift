@@ -11,9 +11,9 @@ public struct AllRecordingsView: View {
     public let sessions: [CameraSession]
 
     @Environment(CameraStore.self) private var store
-    @State private var model = AllRecordingsModel()
+    @State private var model: AllRecordingsModel
     @State private var actions = RecordingActions()
-    @State private var search = RecordingSearch()
+    @State private var search: RecordingSearch
     @State private var day = Date()
     @State private var filter = RecordingFilter()
     @State private var searchText = ""
@@ -21,6 +21,10 @@ public struct AllRecordingsView: View {
 
     public init(sessions: [CameraSession]) {
         self.sessions = sessions
+        // The only place that says where this screen keeps things. They have no default, so
+        // that another home can't end up in this one's index or searches.
+        self._model = State(wrappedValue: AllRecordingsModel(cache: .shared, index: .shared))
+        self._search = State(wrappedValue: RecordingSearch(index: .shared, history: .shared))
     }
 
     public var body: some View {

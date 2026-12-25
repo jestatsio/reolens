@@ -59,7 +59,7 @@ final class AllRecordingsModel {
 
     /// - Parameter waitForMore: Several cameras often connect in a row.
     init(
-        cache: RecordingsCache = .shared, index: RecordingIndex = .shared,
+        cache: RecordingsCache, index: RecordingIndex,
         waitForMore: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(500)) },
         waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
     ) {

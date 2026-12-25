@@ -12,14 +12,14 @@ final class RecordingSearch {
     private(set) var prompt: String?
 
     @ObservationIgnored private let index: RecordingIndex
-    @ObservationIgnored private let history: NLSearchHistory
+    let history: NLSearchHistory
     @ObservationIgnored private let waitForTyping: @MainActor () async -> Void
     /// What the person has asked for, and not only typed.
     @ObservationIgnored private var asked: String?
 
     /// - Parameter waitForTyping: Until the person pauses. Every letter starts a new search.
     init(
-        index: RecordingIndex = .shared, history: NLSearchHistory = .shared,
+        index: RecordingIndex, history: NLSearchHistory,
         waitForTyping: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(300)) }
     ) {
         self.index = index
@@ -110,7 +110,7 @@ struct RecordingSearchResults: View {
             }
         } else {
             message {
-                NothingFound(text: text) {
+                NothingFound(text: text, history: search.history) {
                     text = $0
                     search.remember($0)
                 }
@@ -129,8 +129,8 @@ struct RecordingSearchResults: View {
 
 private struct NothingFound: View {
     let text: String
+    let history: NLSearchHistory
     let choose: (String) -> Void
-    private let history = NLSearchHistory.shared
 
     /// Only what `RecordingNLSearcher` understands.
     private static let suggestions = ["packages this week", "vehicles yesterday", "people today"]
