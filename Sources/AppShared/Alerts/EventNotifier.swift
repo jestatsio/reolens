@@ -517,7 +517,7 @@ public final class EventNotifier {
         if let postError = sent.error {
             log.warning("Couldn't post notification: \(postError.localizedDescription, privacy: .public)")
         } else {
-            log.info("Notified: \(title, privacy: .public)")
+            log.info("Notified: \(title, privacy: .private)")
         }
 
         // 0.6.0 — record into the user-facing notification log so the
