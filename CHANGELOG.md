@@ -118,6 +118,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A camera removed on one device is gone from the others at once.** Reolens
   ends its connection there and deletes its last live picture from the app.
 
+## [0.10.6] — 2026-12-25
+
+Security fixes for iPhone, iPad and Mac. Nothing else changed.
+
+### Fixed
+
+- **A broken or false answer from a camera no longer ends the app.** Another
+  device on the same network could send one in the camera's place.
+- **Reolens asks when a camera's certificate changes while it is connected.**
+  Until now it asked only if it knew the certificate when it connected, and
+  "Trust new certificate" could save another one than the one it showed.
+- **Camera names and sign-in tokens no longer appear readable in the device's
+  log.**
+
 ## [0.10.5] — 2026-12-24
 
 Three fixes for the Mac app. iPhone and iPad work as in 0.10.4.
@@ -2561,6 +2575,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.10.6]: https://github.com/jestatsio/reolens/compare/v0.10.5...v0.10.6
 [0.10.5]: https://github.com/jestatsio/reolens/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/jestatsio/reolens/compare/v0.10.2...v0.10.3

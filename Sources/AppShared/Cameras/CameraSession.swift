@@ -385,7 +385,8 @@ public final class CameraSession {
                         log.debug("GetChannelstatus raw payload (first 4 KB):\n\(pretty.prefix(4096), privacy: .private)")
                     }
                     let env = try JSONDecoder().decode([CGIResponse<ChannelStatusEnvelope>].self, from: raw)
-                    channels = env.first?.value?.status ?? []
+                    // The camera's other protocol has one byte for the channel.
+                    channels = (env.first?.value?.status ?? []).filter { UInt8(exactly: $0.channel) != nil }
                 } else {
                     channels = [ChannelStatus(channel: 0, name: info.DevInfo.name, online: 1, typeInfo: info.DevInfo.model, uid: nil, sleep: 0)]
                 }
