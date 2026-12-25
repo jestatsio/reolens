@@ -148,7 +148,7 @@ public enum DetectionType: String, Codable, Sendable, CaseIterable, Hashable {
         case .motion: "Motion"
         case .person: "Person"
         case .vehicle: "Vehicle"
-        case .pet: "Pet"
+        case .pet: "Animal"
         case .face: "Face"
         case .packageDelivery: "Package"
         case .visitor: "Visitor"

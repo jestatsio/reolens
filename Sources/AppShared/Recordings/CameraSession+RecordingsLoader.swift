@@ -126,6 +126,23 @@ extension CameraSession: RecordingsDataSource {
         )
     }
 
+    public func days(withClipsIn month: Date, channel: Int) async -> Set<Int> {
+        let now = Date()
+        guard let whole = Calendar.gregorian.dateInterval(of: .month, for: month), whole.start <= now else { return [] }
+        let command = Commands.search(
+            channel: channel, onlyStatus: true, start: whole.start, end: min(whole.end.addingTimeInterval(-1), now)
+        )
+        do {
+            let envelope = try await withBackgroundPollingPaused {
+                try await self.client.send(command, as: SearchEnvelope.self)
+            }
+            return (envelope.SearchResult.Status ?? []).days(in: month)
+        } catch {
+            log.info("No days with clips for channel \(channel): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            return []
+        }
+    }
+
     public func getEvents(
         channel: Int,
         start: Date,
@@ -169,5 +186,13 @@ extension CameraSession: RecordingsDataSource {
         case .dataCorrupted(let ctx): return ctx.debugDescription
         @unknown default: return "decode failure"
         }
+    }
+}
+
+extension [SearchStatus] {
+    /// The days with recordings in the month of `date`. A camera can answer for other months too.
+    func days(in date: Date, calendar: Calendar = .gregorian) -> Set<Int> {
+        let month = calendar.dateComponents([.year, .month], from: date)
+        return Set(first { $0.year == month.year && $0.mon == month.month }?.daysWithRecordings ?? [])
     }
 }
