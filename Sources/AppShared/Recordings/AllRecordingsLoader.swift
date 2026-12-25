@@ -198,6 +198,29 @@ public enum AllRecordingsLoader {
         }
     }
 
+    // MARK: - Calendar
+
+    /// The days of a month on which any of these cameras has clips. A hub does one search
+    /// at a time, so its cameras go one after another. Devices go side by side.
+    @MainActor
+    static func daysWithClips(in month: Date, from sources: [ChannelSource]) async -> Set<Int> {
+        let devices = Array(Dictionary(grouping: sources) { ObjectIdentifier($0.source) }.values)
+        return await withTaskGroup(of: Set<Int>.self) { group in
+            for device in devices {
+                group.addTask { @MainActor in
+                    var days: Set<Int> = []
+                    for camera in device where !Task.isCancelled {
+                        days.formUnion(await camera.source.days(withClipsIn: month, channel: camera.camera.channel))
+                    }
+                    return days
+                }
+            }
+            var days: Set<Int> = []
+            for await found in group { days.formUnion(found) }
+            return days
+        }
+    }
+
     private static func fetch(
         client: CGIClient,
         camera: CameraChannelKey,

@@ -216,6 +216,23 @@ struct ClipDetailsTests {
         for await _ in stream(files.map { ScopedRecording(file: $0, cameraKey: door) }, [(hub, door)], index: index) {}
         #expect(await index.query(.init(tagFilter: [.person])).map(\.fileName) == ["a"])
     }
+
+    // MARK: - Calendar
+
+    @Test("the calendar marks the days of any camera, and asks a hub for one camera at a time")
+    func daysWithClips() async {
+        let hub = Hub(), other = Hub()
+        hub.clipDays = [0: [1, 5], 1: [5, 9]]
+        other.clipDays = [0: [20]]
+        let sources = [(hub, 0), (hub, 1), (other, 0)].map { hub, channel in
+            AllRecordingsLoader.ChannelSource(
+                source: hub, camera: Camera(deviceID: door.deviceID, channel: channel, label: "Camera"), channelUID: nil
+            )
+        }
+        #expect(await AllRecordingsLoader.daysWithClips(in: day, from: sources) == [1, 5, 9, 20])
+        #expect(hub.asked == ["days 0", "days 1"])
+        #expect(hub.mostAtOnce == 1)
+    }
 }
 
 /// A hub that notes what it is asked, and how many questions it has at a time.
@@ -224,6 +241,8 @@ private final class Hub: RecordingsDataSource {
     var isConnected = true
     var alarmVideos: [BaichuanAlarmVideoFile] = []
     var alarmError: (any Error)?
+    /// Days with clips, by channel.
+    var clipDays: [Int: Set<Int>] = [:]
     /// In order. After the last one nothing is found.
     var lowAnswers: [RecordingsSearchOutcome] = []
     /// Holds back every answer.
@@ -265,5 +284,8 @@ private final class Hub: RecordingsDataSource {
 
     func getEvents(channel: Int, start: Date, end: Date) async -> RecordingsEventsOutcome { .unsupported }
 
-    func days(withClipsIn month: Date, channel: Int) async -> Set<Int> { [] }
+    func days(withClipsIn month: Date, channel: Int) async -> Set<Int> {
+        await answer("days \(channel)")
+        return clipDays[channel] ?? []
+    }
 }

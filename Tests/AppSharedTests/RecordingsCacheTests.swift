@@ -92,6 +92,15 @@ struct RecordingsCacheTests {
         #expect(hit == nil)
     }
 
+    @Test("a camera that connects later doesn't get the list from before")
+    func laterCamera() async {
+        let cache = RecordingsCache()
+        let hub = UUID()
+        await cache.set(sessionIDs: [hub], cameras: ["a"], day: Date(), rows: [makeRow()])
+        #expect(await cache.get(sessionIDs: [hub], cameras: ["a"], day: Date()) != nil)
+        #expect(await cache.get(sessionIDs: [hub], cameras: ["a", "b"], day: Date()) == nil)
+    }
+
     @Test("Day-of-week boundaries normalize to startOfDay")
     func dayNormalization() async {
         let cache = RecordingsCache()

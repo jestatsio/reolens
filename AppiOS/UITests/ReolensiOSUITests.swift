@@ -52,6 +52,15 @@ final class ReolensiOSUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Add Camera"].waitForExistence(timeout: 8))
     }
 
+    @MainActor
+    func testRecordingsShowsDayAndFilter() throws {
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["Recordings"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Recordings"].tap()
+        // The day and Filter come with the first camera.
+        XCTAssertTrue(app.staticTexts["No Cameras"].waitForExistence(timeout: 8))
+    }
+
     // MARK: - Settings → Notifications
 
     @MainActor

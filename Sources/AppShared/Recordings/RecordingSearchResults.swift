@@ -1,0 +1,171 @@
+import Foundation
+import Observation
+import ReolinkAPI
+import SwiftUI
+
+/// Searches the clips of all days that this device knows about.
+@MainActor
+@Observable
+final class RecordingSearch {
+    private(set) var hits: [RecordingIndex.IndexedRecording] = []
+    /// What `hits` are for. Nil before the first search.
+    private(set) var prompt: String?
+
+    @ObservationIgnored private let index: RecordingIndex
+    @ObservationIgnored private let history: NLSearchHistory
+
+    init(index: RecordingIndex = .shared, history: NLSearchHistory = .shared) {
+        self.index = index
+        self.history = history
+    }
+
+    func run(_ text: String, cameras: [RecordingNLSearcher.CameraHint]) async {
+        let text = Self.trimmed(text)
+        guard !text.isEmpty else {
+            hits = []
+            prompt = nil
+            return
+        }
+        let found = await index.query(RecordingNLSearcher().plan(prompt: text, availableCameras: cameras))
+        if Task.isCancelled { return }
+        hits = found
+        prompt = text
+        // Only what found something is worth suggesting again.
+        if !found.isEmpty { history.record(text) }
+    }
+
+    /// Whether the answer to `text` isn't there yet.
+    func isSearching(_ text: String) -> Bool { prompt != Self.trimmed(text) }
+
+    /// The hits as pictures. One that is on the screen's day already is taken from
+    /// `loaded`, where its Low clip is known.
+    func items(
+        loaded: [RecordingItem], cameras: [CameraChannelKey], bookmarks: [RecordingBookmark]
+    ) -> [RecordingItem] {
+        let loaded = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var details: [CameraChannelKey: [SearchFile.ID: ClipDetails]] = [:]
+        let found = hits.map { hit in
+            let camera = cameras.first { $0.isCamera(hit.cameraID, channel: hit.channel) }
+                ?? CameraChannelKey(deviceID: hit.cameraID, channel: hit.channel, label: hit.cameraName)
+            let file = SearchFile(
+                name: hit.fileName, StartTime: ReolinkTime(date: hit.start), EndTime: ReolinkTime(date: hit.end)
+            )
+            details[camera, default: [:]][file.id] = ClipDetails(
+                detections: DetectionType.allCases.filter(hit.detectionTags.contains)
+            )
+            return ScopedRecording(file: file, cameraKey: camera)
+        }
+        return RecordingItem.clips(found, details: details, bookmarks: bookmarks).map { loaded[$0.id] ?? $0 }
+    }
+
+    private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+/// What a search found, by day, or what else to search for.
+struct RecordingSearchResults: View {
+    let search: RecordingSearch
+    @Binding var text: String
+    /// The hits that the filter lets through.
+    let sections: [RecordingShelf.Section]
+    let handlers: RecordingHandlers
+    let showAll: () -> Void
+    @State private var selection: String?
+
+    var body: some View {
+        if !sections.isEmpty {
+            RecordingGrid(sections: sections, showsCamera: true, selection: $selection, handlers: handlers) {
+                SearchPrivacyNote()
+            }
+        } else if !search.hits.isEmpty {
+            message { NoClipsMatch(showAll: showAll) }
+        } else if search.isSearching(text) {
+            message {
+                ContentUnavailableView(
+                    "Searching", systemImage: "magnifyingglass", description: Text("Looking across the last 30 days…")
+                )
+            }
+        } else {
+            message { NothingFound(text: $text) }
+        }
+    }
+
+    private func message(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+        }
+    }
+}
+
+private struct NothingFound: View {
+    @Binding var text: String
+    private let history = NLSearchHistory.shared
+
+    /// Only what `RecordingNLSearcher` understands.
+    private static let suggestions = ["packages this week", "vehicles yesterday", "people today"]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ContentUnavailableView(
+                "No matches", systemImage: "magnifyingglass",
+                description: Text("Nothing in the indexed window matches \"\(text)\". Try one of these:")
+            )
+            VStack(alignment: .leading, spacing: 12) {
+                if !history.entries.isEmpty {
+                    HStack {
+                        title("Recent")
+                        Spacer()
+                        Button("Clear") { history.clear() }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                            .accessibilityHint("Clears your recent search history on this device.")
+                    }
+                    ForEach(history.entries, id: \.self) { suggestion($0, systemImage: "clock.arrow.circlepath") }
+                    Divider()
+                }
+                title("Try")
+                ForEach(Self.suggestions, id: \.self) { suggestion($0, systemImage: "sparkle") }
+                SearchPrivacyNote().padding(.top, 8)
+            }
+            .frame(maxWidth: 480)
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private func title(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func suggestion(_ prompt: String, systemImage: String) -> some View {
+        Button { text = prompt } label: {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage).foregroundStyle(.secondary)
+                Text(prompt)
+                Spacer()
+                Image(systemName: "arrow.up.left.circle").foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .background(.quaternary, in: .rect(cornerRadius: 10))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(prompt)
+        .accessibilityHint("Replaces your search with this suggestion.")
+    }
+}
+
+private struct SearchPrivacyNote: View {
+    var body: some View {
+        Label(
+            "Matches keywords, dates and camera or hub names on this device. Recordings never leave the device.",
+            systemImage: "shield.lefthalf.filled"
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}

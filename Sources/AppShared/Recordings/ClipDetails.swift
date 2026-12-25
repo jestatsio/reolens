@@ -69,15 +69,15 @@ extension ClipDetails {
 
     /// Off the main actor: every clip looks at every entry, and reading a camera's dates is slow.
     @concurrent
-    private static func matched(
+    static func matched(
         _ files: [SearchFile], channel: Int, alarmVideos: [BaichuanAlarmVideoFile], lowClips: [SearchFile],
-        liveEvents: [TimestampedAIEvent]
+        liveEvents: [TimestampedAIEvent], eventLog: [HubEvent] = []
     ) async -> [SearchFile.ID: ClipDetails] {
         files.reduce(into: [:]) { details, file in
             details[file.id] = ClipDetails(
                 low: RecordingsLoader.subFileMatch(for: file, in: lowClips),
                 detections: RecordingsLoader.detections(
-                    for: file, channel: channel, alarmVideos: alarmVideos, liveEvents: liveEvents
+                    for: file, channel: channel, alarmVideos: alarmVideos, liveEvents: liveEvents, eventLog: eventLog
                 )
             )
         }

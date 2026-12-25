@@ -212,8 +212,7 @@ public final class BookmarkAutoDownloader: NSObject, @unchecked Sendable {
     ///
     /// Safe to call repeatedly: every enqueue is idempotent via the
     /// `tasksInFlight` set + `hasLocalClip` short-circuit. Call sites:
-    /// app cold launch and any time the user explicitly opens the
-    /// bookmarks sheet.
+    /// app cold launch.
     public func reconcile(
         across sessions: [CameraSession],
         connectionTimeout: TimeInterval = 30

@@ -14,7 +14,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "clip-photos-sa
 /// than a raw `CGImage`.
 ///
 /// macOS has no native "save to camera roll" surface — the
-/// `BookmarksSheet` menu hides the Photos destination on that platform,
+/// menu of a clip's picture offers a save panel on that platform instead,
 /// and this enum's macOS branch returns `.unsupported` so any
 /// accidental call surfaces as a no-op with diagnostics.
 public enum ClipPhotosSaver {

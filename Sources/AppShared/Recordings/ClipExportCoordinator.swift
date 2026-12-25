@@ -38,6 +38,15 @@ public enum ClipExportDestination: String, Sendable, CaseIterable {
     /// destination obtained from `NSSavePanel`. Preserves the 0.5.0
     /// Save-As… flow.
     case savePanel
+
+    /// Where a bookmark's clip is saved: in Photos, or with a save panel on the Mac.
+    static var forSaving: ClipExportDestination {
+        #if os(macOS)
+        .savePanel
+        #else
+        .photos
+        #endif
+    }
 }
 
 /// What the caller asks the coordinator to do.
@@ -199,7 +208,7 @@ public enum ClipExportCoordinator {
     /// the resulting `StagedExport` to the destination handler.
     ///
     /// Errors surface as `ClipExportCoordinatorError.exporterFailed`
-    /// so the BookmarksSheet status row can render one consistent
+    /// so the message about it can render one consistent
     /// shape regardless of which downstream layer failed.
     public static func stage(_ request: ClipExportRequest) async throws -> StagedExport {
         let output = try stagedURL(for: request)

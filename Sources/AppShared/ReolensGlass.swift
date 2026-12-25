@@ -69,9 +69,8 @@ public extension View {
         }
     }
 
-    /// Apply Liquid Glass to a capsule-shaped chip — used by AI
-    /// event filter chips, AI-capability badges in Channel Settings,
-    /// and the bookmark-tag pills on recording rows.
+    /// Apply Liquid Glass to a capsule-shaped chip — used by the
+    /// AI-capability badges in Channel Settings and the daily summary.
     ///
     /// 0.5.1: chips now adopt the interactive Liquid Glass variant so
     /// they morph subtly on press, matching system pill behavior
@@ -89,18 +88,6 @@ public extension View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .glassEffect(.regular.interactive(), in: .capsule)
-        }
-    }
-
-    /// Apply Liquid Glass to a toolbar / header bar that lives above
-    /// scrollable content. Differs from `reolensGlassPanel` in that
-    /// it doesn't ignore safe area — the bar sits inside its
-    /// parent's layout.
-    func reolensGlassToolbar() -> some View {
-        self.background {
-            Rectangle()
-                .fill(.clear)
-                .glassEffect(.regular, in: .rect(cornerRadius: 0))
         }
     }
 
@@ -135,8 +122,7 @@ public extension View {
 /// 0.5.0 — `GlassEffectContainer` wrapper for grouping multiple
 /// glass-surfaced views. Use this around clusters of small glass
 /// chips/buttons so the continuous-morph effect can blend them
-/// when they overlap (filter chip rows, the recordings toolbar, the
-/// detail-view action bar).
+/// when they overlap (the detail-view action bar).
 public struct ReolensGlassGroup<Content: View>: View {
     @ViewBuilder var content: Content
     public init(@ViewBuilder _ content: () -> Content) { self.content = content() }

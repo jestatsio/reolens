@@ -13,7 +13,7 @@ import Foundation
 ///     `.file`.
 ///   * `.share` → SwiftUI `ShareLink` driven by a `Transferable` so
 ///     the system chrome owns the "Preparing…" UI. iOS only — macOS
-///     drag-out from the bookmarks sheet already covers the same
+///     drag-out from a bookmark's picture already covers the same
 ///     workflow and we don't want to duplicate it inside the player.
 public enum RecordingExportDestination: String, Sendable, CaseIterable, Hashable, Identifiable {
     case file
