@@ -55,12 +55,18 @@ enum WatchPayloadBuilder {
         }.map(\.element)
 
         let listed = Set(cameras.map(\.id))
+        // An event has the camera's own name, the list the one the user gave it.
+        let rowNames = Dictionary(
+            rows.map { (Place(camera: $0.cameraID, channel: $0.channel), $0.name) }, uniquingKeysWith: { a, _ in a })
         let recent = events
             .filter { listed.contains($0.cameraID) && now.timeIntervalSince($0.timestamp) < 86_400 }
             .sorted { $0.timestamp > $1.timestamp }
             .map { event in
                 WatchPayload.Event(
-                    id: event.id, cameraName: names.safe(event.cameraName, channel: event.channel), date: event.timestamp,
+                    id: event.id,
+                    cameraName: rowNames[Place(camera: event.cameraID, channel: event.channel)]
+                        ?? names.safe(event.cameraName, channel: event.channel),
+                    date: event.timestamp,
                     labels: event.aiTags.map { DetectionType.fromReolinkString($0)?.label ?? $0 })
             }
         return WatchPayload(cameras: byActivity, events: recent)
