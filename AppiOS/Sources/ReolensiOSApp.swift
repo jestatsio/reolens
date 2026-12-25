@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreSpotlight
 import UIKit
 import CloudKit
 import UserNotifications
@@ -87,6 +88,12 @@ struct ReolensiOSApp: App {
                         home.followRequest()
                     }
                 }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if EventSpotlight.handle(activity: activity) {
+                        home.followRequest()
+                    }
+                }
+                .task(id: store.cameras.map(\.id)) { await EventSpotlight.shared.follow(Set(store.cameras.map(\.id))) }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:

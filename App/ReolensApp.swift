@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreSpotlight
 import AppKit
 import AppShared
 
@@ -107,6 +108,12 @@ struct ReolensApp: App {
                         home.followRequest()
                     }
                 }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if EventSpotlight.handle(activity: activity) {
+                        home.followRequest()
+                    }
+                }
+                .task(id: store.cameras.map(\.id)) { await EventSpotlight.shared.follow(Set(store.cameras.map(\.id))) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
                     home.followRequest()
