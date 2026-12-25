@@ -24,6 +24,7 @@ public struct RecordingsView: View {
     @State private var shelf = Remembered<ShelfInput, [RecordingShelf.Section]>()
     @State private var showingRawResponse = false
     @State private var measuringPictures = false
+    @State private var isOnScreen = true
 
     /// - Parameter scrollTarget: The time of the alert that opens this screen.
     public init(session: CameraSession, channel: ChannelStatus, scrollTarget: Date? = nil) {
@@ -48,7 +49,11 @@ public struct RecordingsView: View {
             .task(id: loader.selectedDate) { await reload() }
             .task { await actions.loadBookmarks(of: [camera.deviceID]) }
             // SwiftUI cancels only the load in `task`, not one from a button.
-            .onDisappear { loader.cancel() }
+            .onAppear { isOnScreen = true }
+            .onDisappear {
+                isOnScreen = false
+                loader.cancel()
+            }
             // An alert about the camera whose recordings are on screen already.
             .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
@@ -101,7 +106,9 @@ public struct RecordingsView: View {
     }
 
     private func refresh() async {
+        ClipPictures.shared.retryShown()
         await actions.loadBookmarks(of: [camera.deviceID])
+        guard isOnScreen else { return }
         await reload()
     }
 

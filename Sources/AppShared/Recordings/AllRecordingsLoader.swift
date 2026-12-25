@@ -40,95 +40,64 @@ public struct ScopedRecording: Identifiable, Sendable, Hashable {
     }
 }
 
-/// 0.5.1 — All Recordings loader. Fans out `Commands.search` across
-/// (hub, channel) pairs in parallel (bounded so large NVRs and
-/// multi-hub setups don't slam the network), merges into one sorted
-/// feed, and returns the result. Per-(hub, channel) errors surface
-/// as warnings — one bad channel doesn't fail the whole view.
+/// Asks many cameras for the same day or month.
 ///
-/// Bounded concurrency is important because Home Hub Pro caps
-/// concurrent CGI requests per device; widening the cap to 6 across
-/// all hubs gives multi-hub users reasonable parallelism without
-/// any one hub ever seeing more than ~4 in-flight calls.
+/// Devices are asked side by side, and the cameras of one hub one after another: a hub does
+/// one search at a time and refuses a second one. Within a device, `CameraSession.searchLine`
+/// also keeps these searches apart from those of other screens.
 public enum AllRecordingsLoader {
-    /// Global cap across all hubs. Each hub still self-throttles via
-    /// its own session-level concurrency primitives.
-    public static let maxConcurrentChannels = 6
-
-    /// 0.5.1 — A (session, camera) pair queued for fan-out fetch.
-    /// Public so call sites can build the work list directly (most
-    /// commonly: every channel under every session in `CameraStore`).
-    public struct ChannelTask: Sendable {
-        public let session: CameraSession
-        public let camera: CameraChannelKey
-
-        public init(session: CameraSession, camera: CameraChannelKey) {
-            self.session = session
-            self.camera = camera
-        }
+    /// A camera that can be asked. Cameras of one hub share its `source`.
+    struct ChannelSource: Sendable {
+        let source: any RecordingsDataSource
+        let camera: CameraChannelKey
+        let channelUID: String?
     }
 
-    /// Hub-scoped convenience overload (backwards compatible). Builds a
-    /// list of `ChannelTask`s from one session's `cameras`.
-    public static func load(
-        session: CameraSession,
-        cameras: [CameraChannelKey],
-        day: Date
-    ) async -> [ScopedRecording] {
-        let tasks = cameras.map { ChannelTask(session: session, camera: $0) }
-        return await load(tasks: tasks, day: day)
+    // MARK: - Clips
+
+    /// What a camera said about a day.
+    struct Answer: Sendable {
+        let camera: CameraChannelKey
+        /// Nil when the camera didn't answer, which doesn't mean that nothing was recorded.
+        let clips: [ScopedRecording]?
     }
 
-    /// Cross-hub variant. Each `ChannelTask` carries its own session,
-    /// so the loader can fan out across multiple Reolink accounts /
-    /// hubs without needing a single shared client.
-    public static func load(
-        tasks: [ChannelTask],
-        day: Date
-    ) async -> [ScopedRecording] {
-        var merged: [ScopedRecording] = []
-        for await batch in loadStreaming(tasks: tasks, day: day) {
-            merged.append(contentsOf: batch)
-        }
-        merged.sort { lhs, rhs in
-            (lhs.file.startDate ?? .distantPast) > (rhs.file.startDate ?? .distantPast)
-        }
-        return merged
-    }
-
-    /// 0.5.1 — Streaming variant. Yields a `[ScopedRecording]` batch
-    /// as each (session, channel) fetch resolves so the UI can paint
-    /// rows progressively instead of blocking on the slowest channel.
-    /// Each batch is unsorted relative to others; consumers sort on
-    /// insert.
-    public static func loadStreaming(
-        tasks: [ChannelTask],
-        day: Date
-    ) -> AsyncStream<[ScopedRecording]> {
-        AsyncStream { continuation in
+    /// Each camera's clips of a day, as they come in. Every camera yields once, unless nobody
+    /// reads the stream anymore, which stops the work.
+    static func clipsStream(
+        from sources: [ChannelSource], day: Date,
+        waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
+    ) -> AsyncStream<Answer> {
+        let (start, end) = dayBounds(for: day)
+        let devices = Array(Dictionary(grouping: sources) { ObjectIdentifier($0.source) }.values)
+        return AsyncStream { continuation in
             let task = Task {
-                guard !tasks.isEmpty else {
-                    continuation.finish()
-                    return
-                }
-                let (start, end) = dayBounds(for: day)
-                await withTaskGroup(of: [ScopedRecording].self) { group in
-                    var iterator = tasks.makeIterator()
-                    var inFlight = 0
-                    while inFlight < maxConcurrentChannels, let next = iterator.next() {
+                await withTaskGroup(of: Void.self) { group in
+                    for device in devices {
                         group.addTask {
-                            await fetch(client: next.session.client, camera: next.camera, start: start, end: end)
-                        }
-                        inFlight += 1
-                    }
-                    while let batch = await group.next() {
-                        continuation.yield(batch)
-                        if let next = iterator.next() {
-                            group.addTask {
-                                await fetch(client: next.session.client, camera: next.camera, start: start, end: end)
+                            // Once, because it waits a moment for a device that isn't connected.
+                            guard let source = device.first?.source, await source.ensureConnectedBeforeFetch() else {
+                                if Task.isCancelled { return }
+                                for channel in device { continuation.yield(Answer(camera: channel.camera, clips: nil)) }
+                                return
                             }
-                        } else {
-                            inFlight -= 1
+                            for channel in device {
+                                if Task.isCancelled { return }
+                                let answer = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
+                                    await source.search(
+                                        channel: channel.camera.channel, streamType: "main", start: start, end: end, captureRaw: false
+                                    )
+                                }
+                                // Cut short, so it would look as if the camera hadn't answered.
+                                if Task.isCancelled { return }
+                                var clips: [ScopedRecording]?
+                                if case .success(let files, _, _) = answer {
+                                    clips = files.map { ScopedRecording(file: $0, cameraKey: channel.camera) }
+                                } else {
+                                    log.warning("All Recordings: channel \(channel.camera.channel) didn't answer")
+                                }
+                                continuation.yield(Answer(camera: channel.camera, clips: clips))
+                            }
                         }
                     }
                 }
@@ -140,18 +109,11 @@ public enum AllRecordingsLoader {
 
     // MARK: - Details
 
-    /// A camera whose clips' details can be asked for. Cameras of one hub share its `source`.
-    struct ChannelSource: Sendable {
-        let source: any RecordingsDataSource
-        let camera: CameraChannelKey
-        let channelUID: String?
-    }
-
     /// What else is known about each camera's clips, as each camera is done. Start it
     /// once `recordings` are on screen and in `index`, because the kinds are added there.
     ///
-    /// A hub does one search at a time, so cameras with the same source go one after
-    /// another. Devices go side by side. A camera without a clip in `recordings` isn't
+    /// Of a hub's cameras, the one whose clip comes first in `recordings` is asked first,
+    /// because that clip is at the top of the screen. A camera without a clip there isn't
     /// asked. Every other one yields once, also when nothing was found, with its key as
     /// in `recordings`. All of it stops when nobody reads the stream anymore.
     static func detailsStream(
@@ -162,10 +124,12 @@ public enum AllRecordingsLoader {
         waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
     ) -> AsyncStream<(camera: CameraChannelKey, details: [SearchFile.ID: ClipDetails])> {
         let clips = Dictionary(grouping: recordings, by: \.cameraKey)
-        let asked = sources.compactMap { channel in
+        var seen: Set<CameraChannelKey> = []
+        let cameras = recordings.map(\.cameraKey).filter { seen.insert($0).inserted }
+        let asked = cameras.compactMap { camera in
             // By device and channel, because saved rows can have an older name.
-            clips.first { $0.key.isCamera(channel.camera.deviceID, channel: channel.camera.channel) }
-                .map { (channel: channel, camera: $0.key, files: $0.value.map(\.file)) }
+            sources.first { $0.camera.isCamera(camera.deviceID, channel: camera.channel) }
+                .map { (channel: $0, camera: camera, files: clips[camera, default: []].map(\.file)) }
         }
         let devices = Array(Dictionary(grouping: asked) { ObjectIdentifier($0.channel.source) }.values)
 
@@ -200,8 +164,7 @@ public enum AllRecordingsLoader {
 
     // MARK: - Calendar
 
-    /// The days of a month on which any of these cameras has clips. A hub does one search
-    /// at a time, so its cameras go one after another. Devices go side by side.
+    /// The days of a month on which any of these cameras has clips.
     @MainActor
     static func daysWithClips(in month: Date, from sources: [ChannelSource]) async -> Set<Int> {
         let devices = Array(Dictionary(grouping: sources) { ObjectIdentifier($0.source) }.values)
@@ -223,29 +186,6 @@ public enum AllRecordingsLoader {
             days.formUnion(await camera.source.days(withClipsIn: month, channel: camera.camera.channel))
         }
         return days
-    }
-
-    private static func fetch(
-        client: CGIClient,
-        camera: CameraChannelKey,
-        start: Date,
-        end: Date
-    ) async -> [ScopedRecording] {
-        let cmd = Commands.search(
-            channel: camera.channel,
-            onlyStatus: false,
-            streamType: "main",
-            start: start,
-            end: end
-        )
-        do {
-            let envelope = try await client.send(cmd, as: SearchEnvelope.self)
-            let files = envelope.SearchResult.File ?? []
-            return files.map { ScopedRecording(file: $0, cameraKey: camera) }
-        } catch {
-            log.warning("All Recordings: channel \(camera.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-            return []
-        }
     }
 
     private static func dayBounds(for day: Date) -> (Date, Date) {
