@@ -89,7 +89,7 @@ struct WatchPayloadBuilderTests {
             snapshots: [shot(hub.id, 0, "Quiet"), shot(hub.id, 1, "Busy", motion: 1), shot(hub.id, 2, "Earlier", motion: 3)],
             events: [event(hub.id, "Busy", channel: 1, tags: ["people", "dog_cat"], hoursAgo: 1), event(hub.id, "Busy", channel: 1, tags: ["motion"], hoursAgo: 25)])
         #expect(payload.cameras.map(\.name) == ["Busy", "Earlier", "Quiet"])
-        #expect(payload.events.map(\.labels) == [["Person", "Pet"]])
+        #expect(payload.events.map(\.labels) == [["Person", "Animal"]])
     }
 
     @Test("An event has the same camera name as the list")
