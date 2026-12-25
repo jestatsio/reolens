@@ -333,12 +333,13 @@ jobs:
       # crashes the app at launch.
       - name: Run iPhone UI tests
         run: |
-          # The first iPhone of the newest iOS.
+          # A Pro Max of the newest iOS: only the largest iPhones have room for
+          # the iPad's layout when they are turned.
           DEVICE=$(xcrun simctl list devices available \
-            | awk '/^-- /{seen=0} /iPhone [0-9]+/ && !seen {seen=1; line=$0} END {print line}' \
+            | awk '/^-- /{seen=0} /iPhone [0-9]+ Pro Max/ && !seen {seen=1; line=$0} END {print line}' \
             | sed -nE 's/.*\(([0-9A-F-]{36})\).*/\1/p')
           if [ -z "$DEVICE" ]; then
-            echo "No iPhone simulator available, so the UI tests can't run." >&2
+            echo "No iPhone Pro Max simulator available, so the UI tests can't run." >&2
             exit 1
           fi
           # A first boot can take minutes here. Finish it before the tests, or

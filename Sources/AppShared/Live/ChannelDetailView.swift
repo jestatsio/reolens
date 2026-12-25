@@ -309,7 +309,7 @@ public enum OpenedAlerts: Sendable {
     /// In a camera opened from the grid, which closes when the alert's camera
     /// is chosen, and in a camera in its own window.
     case none
-    /// Where each alert with a recording opens a new screen, as on iPhone.
+    /// In a camera without a hub, where an alert with a recording opens a new screen.
     case live
     case all
 }
