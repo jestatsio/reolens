@@ -7,6 +7,7 @@ DEFINE SCHEMA
         "___modTime"    TIMESTAMP,
         "___modifiedBy" REFERENCE,
         "___recordID"   REFERENCE QUERYABLE,
+        camera          ENCRYPTED BYTES,
         cameraID        STRING,
         password        ENCRYPTED STRING,
         GRANT WRITE TO "_creator",

@@ -7,8 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] — not released yet
+
+A new look for the whole app, in the style of Apple's own apps, with the same
+four sections on iPhone, iPad and Mac. Reolens now needs version 27.
+
 ### Added
 
+- **Setup leads you from the first launch to live video.** You can try Reolens
+  with a demo home first, without a camera. After an update, What's New shows
+  what changed.
+- **AI Descriptions (Beta).** Reolens can say in a sentence what an alert
+  shows. You also see it under an open clip and in today's summary, and can
+  search for it in Recordings and in Spotlight. It is off until you turn it on
+  in Settings, and pictures are read on your own devices.
+- **Follow the Action** plays one camera after another, wherever something
+  moved next.
+- **On a folded iPhone,** video is on one half and the controls are on the
+  other.
 - **Zoom into live video on the Mac,** up to 4x, as on iPhone and iPad.
   VoiceOver has zoom actions on every device.
 - **Move Earlier and Move Later in a camera's menu,** to rearrange the grid
@@ -64,6 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   setup stays as it is, and Settings offers to finish it.
 - **Share camera passwords is one switch.** It replaces "iCloud Keychain Sync"
   and "Stream on Apple TV". An update no longer deletes the copy for Apple TV.
+- **Apple TV gets each camera's name and address, too,** encrypted, when you
+  share camera passwords. It follows changes within seconds, and removing a
+  camera removes its copy.
+- **Reolens asks to send notifications only when you press Allow Alerts.**
 - **Search in Settings on the Mac** finds a setting's group.
 - **iPhone and iPad show how your always-on Mac is doing.** Turning off "Get
   alerts from your Mac" works right away.
@@ -79,9 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   on-device model, which could say nothing happened on a busy day.
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
-- **Mac, iPhone and iPad share one camera screen and one grid.** Live,
-  Recordings and Settings are a picker at the top. The second tab bar on
-  iPhone and iPad is gone. On the Mac, the grid's controls are in the toolbar.
+- **Mac, iPhone and iPad share one camera screen and one grid.** On the Mac,
+  the grid's controls are in the toolbar.
 - **Live, Activity, Recordings and Settings on every device.** They are tabs on
   iPhone, and in the sidebar on iPad and Mac. Devices is gone: you add, rename
   and remove cameras where you watch them. The Mac keeps its Settings window.
@@ -179,8 +198,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   cut the two at different times.
 - **The recording player shows the camera's name** and the date once.
 - **The notification history says when it can't be read.** It looked empty.
-- **VoiceOver reads Live, Recordings and Settings** instead of the names of
-  their symbols.
 - **Open Reolens in the Mac's menu bar shows the window you have.**
 - **The Camera Snapshot widget and the Open Camera control show the camera you
   chose,** also when it is on a hub or sends 4K pictures. The control opens
@@ -2654,6 +2671,7 @@ First public release.
 - All camera passwords stored in the macOS Keychain — never in plain text
 - No analytics, no telemetry, no accounts
 
+[0.11.0]: https://github.com/jestatsio/reolens/compare/v0.10.6...v0.11.0
 [0.10.6]: https://github.com/jestatsio/reolens/compare/v0.10.5...v0.10.6
 [0.10.5]: https://github.com/jestatsio/reolens/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/jestatsio/reolens/compare/v0.10.3...v0.10.4
