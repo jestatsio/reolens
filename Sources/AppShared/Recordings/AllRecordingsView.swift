@@ -525,7 +525,9 @@ public struct AllRecordingsView: View {
             formatOptions: [.withFullDate]
         )
         let sessionIDs = sessionIDSet.map { $0.uuidString }.sorted().joined(separator: ",")
-        return "\(sessionIDs)|\(day)"
+        // A camera that connects later brings its recordings.
+        let cameras = availableCameras.map(Self.cameraIdentity).sorted().joined(separator: ",")
+        return "\(sessionIDs)|\(cameras)|\(day)"
     }
 
     // MARK: - Actions
@@ -587,7 +589,10 @@ public struct AllRecordingsView: View {
             rows = freshRows
         }
         guard generation == loadGeneration else { return }
-        await RecordingsCache.shared.set(sessionIDs: sessionIDs, day: day, rows: freshRows)
+        // A camera that isn't connected yet would be missing from it.
+        if sessions.allSatisfy({ !$0.liveChannels.isEmpty }) {
+            await RecordingsCache.shared.set(sessionIDs: sessionIDs, day: day, rows: freshRows)
+        }
         cachedAt = Date()
         refreshDigest(for: freshRows)
         // 0.6.0 Slice 11 — feed the cross-day index. Group rows by

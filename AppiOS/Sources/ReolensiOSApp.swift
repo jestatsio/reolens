@@ -146,7 +146,11 @@ struct ReolensiOSApp: App {
                 }
                 .reolensAppSheets()
                 .environment(store)
+                // An alert opens in this window, even if a camera's own window was
+                // used last.
+                .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
         }
+        .handlesExternalEvents(matching: [EventNotifier.mainWindowID])
 
         // 0.5.0 Theme A4 — secondary scene for iPadOS "Open in New
         // Window". The iPadOS sidebar's per-camera context menu uses
@@ -157,6 +161,7 @@ struct ReolensiOSApp: App {
         WindowGroup(for: ReolensScene.self) { $scene in
             CameraSceneHostiOS(scene: scene ?? .main)
                 .environment(store)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
     }
 }
@@ -346,6 +351,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             channel: event.channel
         )
         content.categoryIdentifier = "reolens.alarm"
+        content.targetContentIdentifier = EventNotifier.mainWindowID
         content.userInfo = [
             EventNotifier.userInfoCameraIDKey: event.cameraID.uuidString,
             EventNotifier.userInfoChannelKey: event.channel,

@@ -158,6 +158,16 @@ struct CameraStoreNavigationTests {
         #expect(store.selection == .device(yard.id))
     }
 
+    @Test("a camera removed on another device closes, an open one that stays doesn't", arguments: [true, false])
+    func syncedRemoval(opensRemoved: Bool) throws {
+        let store = makeStore()
+        store.selection = .device(opensRemoved ? yard.id : porch.id)
+        try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).update { _ in [porch] }
+        store.reloadFromStorageIfChanged()
+        #expect(store.cameras == [porch])
+        #expect(store.selection == (opensRemoved ? nil : .device(porch.id)))
+    }
+
     private var moved: CameraEntry {
         var camera = yard
         (camera.host, camera.port, camera.useHTTPS) = ("10.0.0.9", 443, true)

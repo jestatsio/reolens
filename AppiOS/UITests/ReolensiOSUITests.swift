@@ -32,6 +32,10 @@ final class ReolensiOSUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.buttons["Devices"].exists)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
+        let turned = expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { app.frame.width > app.frame.height }
+        }, evaluatedWith: nil)
+        wait(for: [turned], timeout: 10)
         XCTAssertTrue(app.tabBars.buttons["Activity"].waitForExistence(timeout: 5), "Turning the iPhone removed the tabs")
     }
 
