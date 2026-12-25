@@ -105,7 +105,8 @@ public struct PrivacyZoneEditorView: View {
                         Image(systemName: "xmark.circle.fill")
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, .red)
-                            .font(.title3)
+                            // Fixed, because at a large text size it would cover a small zone.
+                            .font(.system(size: 20))
                             .padding(4)
                     }
                     .buttonStyle(.plain)

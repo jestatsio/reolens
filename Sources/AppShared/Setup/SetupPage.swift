@@ -41,6 +41,8 @@ struct SetupPage<Content: View>: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(title)
                         .font(.largeTitle.bold())
+                        // Long titles are cut off otherwise.
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityFocused($titleHasFocus)
                     Text(text)
