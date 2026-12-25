@@ -1,7 +1,9 @@
 import CoreSpotlight
 import Foundation
+import Observation
 import OSLog
 import ReolinkAPI
+import UniformTypeIdentifiers
 
 private let log = Logger(subsystem: "com.reolens.Reolens", category: "EventSpotlight")
 
@@ -43,9 +45,22 @@ public actor EventSpotlight {
         self.index = index
     }
 
-    /// Lists the alerts of these cameras, and keeps following what is saved. For the cameras
-    /// of the user, never for those of the demo.
-    public func follow(_ cameras: Set<UUID>) async {
+    @MainActor private static var follower: Task<Void, Never>?
+
+    /// Follows the camera list and what is saved, also without a window. For the store of the
+    /// user, never for the demo's. Safe to call once per window.
+    @MainActor
+    public static func start(store: CameraStore) {
+        guard follower == nil else { return }
+        follower = Task {
+            // A list that can't be read never looks like removed cameras.
+            for await cameras in Observations({ store.camerasAreMissing ? nil : Set(store.cameras.map(\.id)) }) {
+                if let cameras { await shared.follow(cameras) }
+            }
+        }
+    }
+
+    private func follow(_ cameras: Set<UUID>) async {
         if observer == nil {
             observer = NotificationCenter.default.addObserver(
                 forName: EventDescriptions.didChange, object: nil, queue: nil
@@ -58,8 +73,7 @@ public actor EventSpotlight {
 
     func list(_ cameras: Set<UUID>) async {
         self.cameras = cameras
-        // In a task of its own: a window that closes must not end it halfway.
-        await Task { await update() }.value
+        await update()
     }
 
     /// One at a time. A change that comes during one is taken along right after it.

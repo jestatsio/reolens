@@ -79,6 +79,7 @@ struct ReolensApp: App {
                     // any background mode.
                     Task { await DigestScheduler.shared.reconcileSchedule() }
                     DescriptionSwitch.shared.start()
+                    EventSpotlight.start(store: store)
                     Task.detached(priority: .background) {
                         RecordingDownloader.removeOldCache()
                         // Clips that were cut to share them, and that nobody needs anymore.
@@ -113,13 +114,10 @@ struct ReolensApp: App {
                         home.followRequest()
                     }
                 }
-                // A list that can't be read never looks like removed cameras.
-                .onChange(of: store.camerasAreMissing ? nil : Set(store.cameras.map(\.id)), initial: true) { _, cameras in
-                    guard let cameras else { return }
-                    Task { await EventSpotlight.shared.follow(cameras) }
-                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if store.listIsUnreadable { store.reloadFromStorageIfChanged() }
+                    // Tries again if it failed.
+                    Task { await EventSpotlight.shared.update() }
                     home.followRequest()
                     home.refresh()
                     // 0.6.0 TD-3b — re-start the periodic loop (it

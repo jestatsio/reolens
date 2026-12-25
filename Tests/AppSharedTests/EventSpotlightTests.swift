@@ -115,7 +115,6 @@ private final class FakeSpotlight: SpotlightIndex {
                 }
             }
         }
-        await spotlight.update()
         #expect(index.texts.count == 20)
     }
 

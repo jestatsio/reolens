@@ -62,6 +62,7 @@ struct ReolensiOSApp: App {
                     // handles the daily fire.
                     await DigestScheduler.shared.reconcileSchedule()
                     DescriptionSwitch.shared.start()
+                    EventSpotlight.start(store: store)
                     Task.detached(priority: .background) {
                         RecordingDownloader.removeOldCache()
                         // Clips that were cut to share them, and that nobody needs anymore.
@@ -92,11 +93,6 @@ struct ReolensiOSApp: App {
                     if EventSpotlight.handle(activity: activity) {
                         home.followRequest()
                     }
-                }
-                // A list that can't be read never looks like removed cameras.
-                .onChange(of: store.camerasAreMissing ? nil : Set(store.cameras.map(\.id)), initial: true) { _, cameras in
-                    guard let cameras else { return }
-                    Task { await EventSpotlight.shared.follow(cameras) }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
