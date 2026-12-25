@@ -3,35 +3,48 @@ import SwiftUI
 import AppKit
 #endif
 
+/// A clip that waits for its window. The same clip again is another one, or SwiftUI wouldn't
+/// see it when the first was taken just before.
+struct ClipForWindow: Equatable {
+    let id = UUID()
+    let recording: PlayableRecording
+}
+
 extension View {
-    /// Opens a clip large: in a window of its own on the Mac, over everything on iPhone and
-    /// iPad, where one window is what a person has in front of them.
+    #if os(macOS)
+    /// Opens every clip in a window of its own.
+    func clipWindows(_ actions: RecordingActions) -> some View {
+        modifier(ClipWindowOpener(actions: actions))
+    }
+    #else
+    /// Opens a clip over everything, because one window is what a person has in front of them.
     /// - Parameters:
-    ///   - neighbors: The clips on the screen, in their order. The Mac has them in the other window.
+    ///   - neighbors: The clips on the screen, in their order.
     ///   - handlers: What they can do. Opening one shows it in place of this clip.
     func clipPlayer(
         _ recording: Binding<PlayableRecording?>, neighbors: [RecordingItem] = [], handlers: RecordingHandlers? = nil
     ) -> some View {
         modifier(ClipPresenter(recording: recording, neighbors: neighbors, handlers: handlers))
     }
+    #endif
 }
 
+#if os(macOS)
+private struct ClipWindowOpener: ViewModifier {
+    let actions: RecordingActions
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onChange(of: actions.forWindows, initial: true) {
+            for clip in actions.takeForWindows() { openWindow(value: ClipWindows.shared.open(clip)) }
+        }
+    }
+}
+#else
 private struct ClipPresenter: ViewModifier {
     @Binding var recording: PlayableRecording?
     let neighbors: [RecordingItem]
     let handlers: RecordingHandlers?
-
-    #if os(macOS)
-    @Environment(\.openWindow) private var openWindow
-
-    func body(content: Content) -> some View {
-        content.onChange(of: recording, initial: true) { _, clip in
-            guard let clip else { return }
-            openWindow(value: ClipWindows.shared.open(clip))
-            recording = nil
-        }
-    }
-    #else
     /// Stays while the cover slides away.
     @State private var last: PlayableRecording?
 
@@ -55,8 +68,8 @@ private struct ClipPresenter: ViewModifier {
                 }
             }
     }
-    #endif
 }
+#endif
 
 // MARK: - Windows
 

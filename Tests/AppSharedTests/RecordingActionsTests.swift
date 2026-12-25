@@ -27,7 +27,7 @@ struct RecordingActionsTests {
         try Data("\0\0\0 ftyp video".utf8).write(to: BookmarkAutoDownloader.localFileURL(for: bookmark))
     }
 
-    private func loaded(_ actions: RecordingActions = RecordingActions()) async -> RecordingActions {
+    private func loaded(_ actions: RecordingActions = RecordingActions(opensWindows: false)) async -> RecordingActions {
         await actions.loadBookmarks(of: [door.deviceID])
         return actions
     }
@@ -150,17 +150,17 @@ struct RecordingActionsTests {
         await asked.wait()
         if opensWindows {
             actions.play(clip(file("fast")), in: .high, camera: camera(session()))
-            await waitUntil { actions.nowPlaying != nil }
-            actions.nowPlaying = nil
+            await waitUntil { !actions.forWindows.isEmpty }
         }
         actions.cancelPlaying()
         answer.release()
         await settle()
         #expect(actions.nowPlaying == nil)
+        #expect(actions.forWindows.isEmpty)
         #expect(actions.message == nil)
     }
 
-    @Test("with windows a clip that waits for the camera still opens after a newer one")
+    @Test("with windows every clip opens, also one that the camera answers for after a newer one")
     func sideBySide() async {
         let answer = AsyncSignal(), asked = AsyncSignal(), camera = camera(session())
         let actions = slowCamera(answer, asked: asked, opensWindows: true)
@@ -168,19 +168,31 @@ struct RecordingActionsTests {
         actions.play(slow, in: .high, camera: camera)
         await asked.wait()
         actions.play(fast, in: .high, camera: camera)
-        await waitUntil { actions.nowPlaying != nil }
+        await waitUntil { !actions.forWindows.isEmpty }
         answer.release()
-        await settle()
-        // It doesn't take the place of one that has no window yet.
-        #expect(actions.nowPlaying?.id == fast.id)
-        actions.nowPlaying = nil
-        await waitUntil { actions.nowPlaying != nil }
-        #expect(actions.nowPlaying?.id == slow.id)
+        await waitUntil { actions.forWindows.count == 2 }
+        #expect(actions.takeForWindows().map(\.id) == [fast.id, slow.id])
+        #expect(actions.forWindows.isEmpty)
+        #expect(actions.nowPlaying == nil)
+    }
+
+    @Test("the same clip again is a change, also when the view didn't see that the first was taken")
+    func sameClipTwice() async {
+        let actions = slowCamera(AsyncSignal(), asked: AsyncSignal(), opensWindows: true)
+        let item = clip(file("fast")), camera = camera(session())
+        actions.play(item, in: .high, camera: camera)
+        await waitUntil { !actions.forWindows.isEmpty }
+        let first = actions.forWindows, taken = actions.takeForWindows()
+        actions.play(item, in: .high, camera: camera)
+        await waitUntil { !actions.forWindows.isEmpty }
+        #expect(actions.forWindows != first)
+        #expect(actions.takeForWindows() == taken)
     }
 
     @Test("only a quality from the menu counts as chosen")
     func chosenQuality() async throws {
-        let actions = RecordingActions(address: { file, _ in URL(filePath: "/\(file.name)") }), camera = camera(session())
+        let actions = RecordingActions(address: { file, _ in URL(filePath: "/\(file.name)") }, opensWindows: false)
+        let camera = camera(session())
         let item = clip(file("high"), ClipDetails(low: file("low")))
         actions.play(item, in: .low, camera: camera)
         await waitUntil { actions.nowPlaying != nil }

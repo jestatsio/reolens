@@ -41,6 +41,8 @@ final class RecordingActions {
     /// The bookmarks whose clips are on this device, so that no picture has to look for a file.
     private(set) var onDevice: Set<UUID> = []
     var nowPlaying: PlayableRecording?
+    /// The clips that get a window as soon as the view sees them. `nowPlaying` stays nil then.
+    private(set) var forWindows: [ClipForWindow] = []
     /// Shown at the bottom for a moment.
     private(set) var message: String?
     /// The bookmarks that go once the person confirms it. All are of one clip.
@@ -161,14 +163,14 @@ final class RecordingActions {
                 let origin = source(of: item, camera: camera, prefersCopy: prefersCopy)
                 if var recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
                     recording.isQualityChosen = isChosen && recording.initialQuality == quality
-                    try await show(recording)
+                    try Task.checkCancellation()
+                    show(recording)
                 }
             } catch {
                 // Checked on the task, because a request reports a cancellation as its own error.
                 if Task.isCancelled { return }
                 if let copy = localClip(of: item, in: camera.files) {
-                    // safe: it throws only when it was canceled.
-                    try? await show(Self.localCopy(of: copy, item, camera))
+                    show(Self.localCopy(of: copy, item, camera))
                 } else {
                     say(ConnectFailureMessage.text(for: error))
                     await camera.loginFailed?()
@@ -177,26 +179,27 @@ final class RecordingActions {
         }
     }
 
-    private func show(_ recording: PlayableRecording) async throws {
-        // Until the clip before has its window, or that one would never open.
-        while opensWindows, nowPlaying != nil { try await Task.sleep(for: .milliseconds(10)) }
-        try Task.checkCancellation()
-        nowPlaying = recording
+    private func show(_ recording: PlayableRecording) {
+        if opensWindows { forWindows.append(ClipForWindow(recording: recording)) } else { nowPlaying = recording }
+    }
+
+    func takeForWindows() -> [PlayableRecording] {
+        let clips = forWindows.map(\.recording)
+        forWindows = []
+        return clips
     }
 
     /// When the screen goes, or the clip over it.
     func cancelPlaying() {
         for task in playTasks.values { task.cancel() }
         playTasks = [:]
+        forWindows = []
     }
 
     fileprivate func clipClosed() {
         nowPlaying = nil
-        #if !os(macOS)
-        // One that was chosen in the strip would open the clip again. On the Mac this is
-        // called once the clip has its window, and the next one may be on its way.
+        // One that was chosen in the strip would open the clip again.
         cancelPlaying()
-        #endif
     }
 
     /// A copy on this device comes first, and also does when the camera can't be asked.
@@ -548,7 +551,7 @@ private struct RecordingActionsPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Only iPhone and iPad play over this view. On the Mac it is nil again at once.
+            // Only iPhone and iPad play over this view.
             .recordingMessages(actions, isInFront: actions.nowPlaying == nil)
             .fileExporter(
                 isPresented: $actions.showsSavePanel,
@@ -564,10 +567,14 @@ private struct RecordingActionsPresenter: ViewModifier {
                 actions.cancelPlaying()
                 actions.cancelSaving()
             }
+            #if os(macOS)
+            .clipWindows(actions)
+            #else
             .clipPlayer(
                 Binding { actions.nowPlaying } set: { if let clip = $0 { actions.nowPlaying = clip } else { actions.clipClosed() } },
                 neighbors: neighbors, handlers: handlers
             )
+            #endif
             // The clip over this view shows this screen's messages, and changes its bookmarks.
             .environment(actions)
     }

@@ -313,7 +313,10 @@ struct ClipPlaybackTests {
                 #expect(playback.engine?.currentQuality == .high)
             },
             { playback, answer in #expect(await playback.retry(address: answer) == nil) },
-            { playback, answer in #expect(try await playback.prepare(.high, address: answer).highQuality?.url == address) },
+            { playback, answer in
+                let clip = try await playback.prepare(.high, address: answer)
+                #expect(clip.highQuality?.url == address)
+            },
         ]
         for way in ways {
             let playback = playback(Calls()), asked = Calls(), (clip, url) = try copy(file: file("high"))
