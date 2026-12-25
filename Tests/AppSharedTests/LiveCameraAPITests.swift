@@ -300,8 +300,8 @@ struct DescribedRecordingsTests {
             EventDescription(cameraID: camera, channel: channel, cameraName: "Porch", detection: .person, time: start.addingTimeInterval(seconds), text: text)
         }
         let alerts = [
-            saved("Truck parked by a tree", at: 12), saved("Person standing by a door", at: 5), saved("Truck leaving", at: 30),
-            saved("Dog before the clip", at: -1), saved("Dog after the clip", at: 31), saved("Dog on another channel", at: 5, channel: 0),
+            saved("Truck parked by a tree", at: 12), saved("Person standing by a door", at: 5), saved("Truck leaving", at: 29),
+            saved("Dog before the clip", at: -1), saved("Dog after the clip", at: 30), saved("Dog on another channel", at: 5, channel: 0),
         ]
         func description(_ text: String?) -> String? {
             LiveCameraAPI.page(

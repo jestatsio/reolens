@@ -435,11 +435,11 @@ struct RecordingSearchTests {
         _ = await ingest("a", .person)
         let pause = AsyncSignal()
         var pauses = 0
-        let search = search {
+        let search = search(waitForTyping: {
             pauses += 1
             // Only the first letters are followed by more.
             if pauses == 1 { await pause.wait() }
-        }
+        })
         let first = Task { await search.run("peop", cameras: []) }
         await waitUntil { pauses == 1 }
         first.cancel()
