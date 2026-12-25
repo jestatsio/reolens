@@ -1,3 +1,4 @@
+import Combine
 import Testing
 import Foundation
 @testable import AppShared
@@ -39,6 +40,23 @@ final class CameraPreviewServiceTests {
             #expect(modDate <= after.addingTimeInterval(1))
         }
         await svc.purge(cameraID: id)
+    }
+
+    @Test("a saved picture is announced on the main thread, to the tiles of its own camera only")
+    @MainActor
+    func announces() async {
+        let camera = UUID()
+        let service = CameraPreviewService(directory: folder)
+        var heard = 0
+        // As in a view, this closure stops the app on any other thread.
+        let tile = CameraPreviewService.saves(cameraID: camera, channel: 3).sink { heard += 1 }
+        for channel in [3, 2] {
+            await service.storeFromLive(data: Data([1]), cameraID: camera, channel: channel)
+        }
+        // What was announced is ahead of this in the main queue.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        #expect(heard == 1)
+        tile.cancel()
     }
 
     @Test("purge removes the cached file")

@@ -53,7 +53,7 @@ final class ReolensiOSUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.tabBars.buttons["Live"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Live"].tap()
-        app.buttons["Add Camera"].firstMatch.tap()
+        app.buttons["Add Camera…"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Add Camera"].waitForExistence(timeout: 8))
     }
 

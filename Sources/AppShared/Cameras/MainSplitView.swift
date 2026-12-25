@@ -7,6 +7,7 @@ import SwiftUI
 /// Settings window.
 public struct MainSplitView: View {
     @Environment(CameraStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsAddCamera = false
 
     public init() {}
@@ -14,17 +15,16 @@ public struct MainSplitView: View {
     public var body: some View {
         NavigationSplitView {
             CameraList(isSidebar: true) { showsAddCamera = true }
-                .navigationSplitViewColumnWidth(min: 220, ideal: 280)
+                // Wider for the largest text, or names break inside a word.
+                .navigationSplitViewColumnWidth(min: 220, ideal: typeSize.isAccessibilitySize ? 420 : 260)
         } detail: {
             NavigationStack {
                 if store.section != .live {
                     AppSectionView(section: store.section)
                 } else if let selection = store.selection {
                     CameraDetailView(selection: selection)
-                } else if store.camerasAreMissing {
-                    UnreadableCameraListView()
                 } else {
-                    NoCamerasView { showsAddCamera = true }
+                    LiveView { showsAddCamera = true }
                 }
             }
             // A new choice starts with a fresh screen: live video of the camera, or
@@ -34,15 +34,6 @@ public struct MainSplitView: View {
         }
         .safeAreaInset(edge: .top) { HubOfflineBanner() }
         .sheet(isPresented: $showsAddCamera) { AddCameraView() }
-        // At launch, after the open camera was removed here or on another device, and when an iPad window with the
-        // plain list gets wider.
-        .onChange(of: showsNoCamera, initial: true) {
-            if showsNoCamera { store.openFirstCamera() }
-        }
-    }
-
-    private var showsNoCamera: Bool {
-        store.section == .live && store.selection == nil && !store.cameras.isEmpty
     }
 }
 

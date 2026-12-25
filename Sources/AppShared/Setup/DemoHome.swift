@@ -18,8 +18,9 @@ public enum DemoHome {
         let hub = CameraEntry(
             id: cameraID, displayName: "Demo Home",
             host: sample.credentials.host, username: sample.credentials.username)
-        // Also selects it.
         _ = store.add(hub, password: sample.credentials.password)
+        // Adding it opened it. The demo begins with all cameras.
+        store.selection = nil
         // The log puts each new one first.
         for clip in SampleCamera.clips(before: sample.started).sorted(by: { $0.start < $1.start }) {
             await store.places.alerts.record(clip.alert(cameraID: cameraID))

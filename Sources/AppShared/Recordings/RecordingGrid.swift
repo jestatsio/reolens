@@ -274,21 +274,15 @@ private struct RecordingTile: View {
             ClipPictureView(request: item.pictureRequest, source: picture, offers: .init(low: item.lowClip, hasCopy: hasCopy))
                 .overlay(alignment: .bottomTrailing) {
                     if let length = item.lengthLabel {
-                        Text(length)
-                            .font(.caption.weight(.medium).monospacedDigit())
-                            .padding(.horizontal, 7)
-                            .modifier(OnPicture())
+                        Text(length).onPicture().padding(8)
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
                     if item.isBookmarked {
-                        Image(systemName: "bookmark.fill")
-                            .font(.caption)
-                            .padding(.horizontal, 6)
-                            .modifier(OnPicture())
+                        Image(systemName: "bookmark.fill").onPicture().padding(8)
                     }
                 }
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(.rect(cornerRadius: ReolensGlass.pictureRadius))
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 16)
@@ -314,17 +308,6 @@ private struct RecordingTile: View {
             .font(.subheadline)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
-    }
-}
-
-/// White on a dark shape, so that it reads on any picture.
-private struct OnPicture: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .foregroundStyle(.white)
-            .padding(.vertical, 3)
-            .background(.black.opacity(0.65), in: .capsule)
-            .padding(8)
     }
 }
 

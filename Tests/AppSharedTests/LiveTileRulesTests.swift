@@ -45,10 +45,35 @@ struct LiveTileRulesTests {
 
     @Test("the sleeping hint says what a tap does")
     func hints() {
-        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: true) == "\(Pointer.tap) to open & wake.")
-        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: true) == "\(Pointer.tap) to open.")
-        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: false) == "\(Pointer.tap) to wake & connect.")
-        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: false) == "\(Pointer.tap) to connect.")
+        #expect(LiveTileRules.sleepingHint(battery: true) == "\(Pointer.tap) to wake & connect.")
+        #expect(LiveTileRules.sleepingHint(battery: false) == "\(Pointer.tap) to connect.")
+    }
+
+    @Test("a tile says why it has no new picture")
+    func caption() {
+        #expect(LiveTileRules.caption(isOnline: true, isAsleep: false) == nil)
+        #expect(LiveTileRules.caption(isOnline: false, isAsleep: false) == "Offline")
+        #expect(LiveTileRules.caption(isOnline: true, isAsleep: true) == "Asleep")
+        #expect(LiveTileRules.caption(isOnline: false, isAsleep: true) == "Asleep")
+    }
+
+    @Test("a wide picture fills its cell, a high one is shown whole, also when it was turned")
+    func fillsCell() {
+        let wide = CGSize(width: 2560, height: 1440), high = CGSize(width: 1440, height: 2560)
+        #expect(LiveTileRules.fillsCell(wide))
+        #expect(!LiveTileRules.fillsCell(high))
+        #expect(!LiveTileRules.fillsCell(wide, isSideways: true))
+        #expect(LiveTileRules.fillsCell(high, isSideways: true))
+        #expect(LiveTileRules.fillsCell(nil))
+        #expect(LiveTileRules.fillsCell(.zero))
+    }
+
+    @Test("a new picture is from now, never from the future")
+    func age() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000), english = Locale(identifier: "en_US")
+        #expect(LiveTileRules.age(of: now.addingTimeInterval(-20), now: now, locale: english) == "now")
+        #expect(LiveTileRules.age(of: now.addingTimeInterval(90), now: now, locale: english) == "now")
+        #expect(LiveTileRules.age(of: now.addingTimeInterval(-3 * 3600), now: now, locale: english).contains("3"))
     }
 
     @Test("a tile at either end has no neighbor to move past")

@@ -97,7 +97,7 @@ public struct CameraDetailView: View {
             .navigationTitle(name)
             .toolbarTitleDisplayMode(.inline)
         case .grid:
-            CameraGridView(session: session)
+            CameraGridView(content: .hub(session))
         case .channel(let number):
             if let channel = session.channels.first(where: { $0.channel == number }) {
                 ChannelDetailView(session: session, channel: channel, recordingAt: recordingAt)

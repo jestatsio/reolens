@@ -72,6 +72,12 @@ struct CameraStoreNavigationTests {
 
         store.section = .live
         #expect(store.sidebarItem == .camera(.channel(deviceID: yard.id, channel: 2)))
+        // The Live row is all cameras.
+        store.sidebarItem = .section(.live)
+        #expect(store.selection == nil)
+        #expect(store.sidebarItem == .section(.live))
+        #expect(preferences.lastViewedCameraID == yard.id)
+        store.selection = .device(yard.id)
 
         store.section = .recordings
         store.sidebarItem = nil
@@ -295,6 +301,24 @@ struct CameraStoreNavigationTests {
         #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id])
     }
 
+    @Test("a move in one part of the sidebar leaves the other part alone")
+    func movesInGroup() throws {
+        let attic = CameraEntry(displayName: "Attic", host: "10.0.0.3", username: "admin")
+        let store = makeStore()
+        try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).update { _ in [porch, yard, attic] }
+        store.reloadFromStorageIfChanged()
+        // Yard is a hub, between two cameras without one.
+        let group = [porch.id, attic.id]
+        store.move(porch.id, by: 1, among: group)
+        #expect(store.orderedCameras().map(\.id) == [attic.id, yard.id, porch.id])
+        store.moveCameras([attic.id, porch.id], fromOffsets: [1], toOffset: 0)
+        #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id, attic.id])
+        store.move(yard.id, by: 1, among: [yard.id])
+        // Not in the list any more.
+        store.moveCameras([UUID(), porch.id], fromOffsets: [0], toOffset: 2)
+        #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id, attic.id])
+    }
+
     @Test("the app reopens the last camera, or the list when that camera is gone")
     func reopensLastCamera() {
         #expect(makeStore().selection == nil)
@@ -310,15 +334,6 @@ struct CameraStoreNavigationTests {
         store.selection = .channel(deviceID: yard.id, channel: 1)
         store.selection = nil
         #expect(preferences.lastViewedCameraID == yard.id)
-    }
-
-    @Test("the sidebar's first camera isn't taken for one the person chose")
-    func firstCamera() {
-        let store = makeStore()
-        store.moveCameras(fromOffsets: [1], toOffset: 0)
-        store.openFirstCamera()
-        #expect(store.selection == .device(yard.id))
-        #expect(preferences.lastViewedCameraID == nil)
     }
 
     @Test("an alert's clip is forgotten when the person opens another camera")
@@ -366,5 +381,17 @@ struct CameraStoreNavigationTests {
         #expect(store.allCameras == [
             .channel(deviceID: porch.id, channel: 0), .channel(deviceID: porch.id, channel: 1), .device(yard.id),
         ])
+    }
+
+    @Test("the only camera of a hub opens itself, not the hub; one without a hub opens as a device")
+    func onlyCamera() {
+        let store = makeStore()
+        hub(in: store)
+        store.sessions[porch.id]?.channels.remove(at: 1)
+        // Not even a name.
+        openSession(yard, in: store).channels = [ChannelStatus(channel: 0, name: nil, online: 1, typeInfo: nil)]
+        #expect(store.allCameras == [.channel(deviceID: porch.id, channel: 0), .device(yard.id)])
+        #expect(GridCamera(session: store.sessions[porch.id]!, channel: store.sessions[porch.id]!.channels[0]).title == "Garden Gate")
+        #expect(GridCamera(session: store.sessions[yard.id]!, channel: store.sessions[yard.id]!.channels[0]).title == "Yard")
     }
 }

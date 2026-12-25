@@ -42,7 +42,7 @@ struct DemoHomeTests {
     func connects() async throws {
         let (store, session, sample, _) = try await makeHome()
         #expect(session.status == .connected)
-        #expect(store.selection == .device(DemoHome.cameraID))
+        #expect(store.sidebarItem == .section(.live))
         #expect(session.liveChannels.map(\.name) == ["Front Door", "Driveway", "Backyard", "Garage"])
         #expect(session.baichuanClient == nil)
         #expect(await session.snapshotURL(channel: 0) == nil)

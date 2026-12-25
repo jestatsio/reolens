@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -235,6 +236,20 @@ public actor CameraPreviewService {
         } else {
             try FileManager.default.moveItem(at: temp, to: target)
         }
+        NotificationCenter.default.post(name: Self.didSave, object: nil, userInfo: ["file": target.lastPathComponent])
+    }
+
+    private static let didSave = Notification.Name("com.reolens.cameraPreviewSaved")
+
+    /// Tells on the main thread that a new picture of this camera is saved. Saving
+    /// announces it from a background thread, where a closure of a view would stop
+    /// the app. So the filter is here and not in the view.
+    nonisolated static func saves(cameraID: UUID, channel: Int) -> some Publisher<Void, Never> {
+        let file = fileName(cameraID: cameraID, channel: channel)
+        return NotificationCenter.default.publisher(for: didSave)
+            .filter { $0.userInfo?["file"] as? String == file }
+            .map { _ in () }
+            .receive(on: DispatchQueue.main)
     }
 
     /// Delete the preview when a camera is removed. Called from

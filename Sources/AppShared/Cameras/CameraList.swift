@@ -3,8 +3,11 @@ import Combine
 import ReolinkAPI
 import ReolinkBaichuan
 
-/// Every camera and hub of the user: the sidebar on the Mac and iPad, and the
-/// Live tab on iPhone and in a narrow iPad window.
+/// Every camera and hub of the user: the sidebar on the Mac and iPad, and Manage
+/// Cameras on iPhone and in a narrow iPad window.
+///
+/// The sidebar has the sections above the cameras, and a hub is the heading of its
+/// cameras. In Manage Cameras a hub is a row, so that it can be dragged.
 ///
 /// Platform differences:
 /// - Only where an app can have several windows is there "Open in New Window".
@@ -26,10 +29,9 @@ public struct CameraList: View {
     #endif
 
     /// - Parameters:
-    ///   - isSidebar: Whether a tap selects a row, with the other sections above
-    ///     the cameras. Otherwise it pushes a `SidebarItem`.
+    ///   - isSidebar: Whether a tap selects a row. Otherwise it opens the camera.
     ///   - addCamera: Shows `AddCameraView`. Not from here, because a new camera
-    ///     opens right away, which on iPhone covers this list.
+    ///     opens right away, which closes Manage Cameras.
     public init(isSidebar: Bool, addCamera: @escaping () -> Void) {
         self.isSidebar = isSidebar
         self.addCamera = addCamera
@@ -40,10 +42,11 @@ public struct CameraList: View {
             if isSidebar {
                 List(selection: sidebarItem) {
                     sections
-                    cameras
+                    camerasByHub
                 }
                 .listStyle(.sidebar)
                 .navigationTitle("Reolens")
+                .safeAreaBar(edge: .bottom, spacing: 0) { addButton }
             } else if store.camerasAreMissing {
                 UnreadableCameraListView()
             } else if store.cameras.isEmpty {
@@ -61,8 +64,10 @@ public struct CameraList: View {
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
             }
             #endif
-            ToolbarItem(placement: .primaryAction) {
-                Button("Add Camera", systemImage: "plus", action: addCamera)
+            if !isSidebar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Camera", systemImage: "plus", action: addCamera)
+                }
             }
         }
         #if os(iOS)
@@ -93,21 +98,86 @@ public struct CameraList: View {
 
     // MARK: - Rows
 
-    /// A click beside the rows would leave an empty screen.
     private var sidebarItem: Binding<SidebarItem?> {
-        Binding(get: { store.sidebarItem }, set: { if let new = $0 { store.sidebarItem = new } })
+        Binding(get: { highlighted }, set: { if let new = $0 { store.sidebarItem = new } })
+    }
+
+    /// A hub has no row. All cameras of the only one are Live.
+    private var highlighted: SidebarItem? {
+        if case .device(let id) = store.selection, store.section == .live, store.cameras.count == 1,
+           store.sessions[id]?.isHub == true {
+            return .section(.live)
+        }
+        return store.sidebarItem
+    }
+
+    private var addButton: some View {
+        Button(action: addCamera) {
+            Label("Add Camera", systemImage: "plus")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
     }
 
     @ViewBuilder
     private var sections: some View {
         Section {
-            Label("Activity", systemImage: "bell").tag(SidebarItem.section(.activity))
-            Label("Recordings", systemImage: "clock.arrow.circlepath").tag(SidebarItem.section(.recordings))
+            section(.live, "Live", systemImage: "play.rectangle.fill", color: .blue)
+            section(.activity, "Activity", systemImage: "bell.fill", color: .orange)
+            section(.recordings, "Recordings", systemImage: "clock.arrow.circlepath", color: .purple)
             // The Mac has a Settings window.
             #if os(iOS)
-            Label("Settings", systemImage: "gear").tag(SidebarItem.section(.settings))
+            section(.settings, "Settings", systemImage: "gear", color: .gray)
             #endif
         }
+    }
+
+    private func section(_ section: AppSection, _ name: String, systemImage: String, color: Color) -> some View {
+        Label(name, systemImage: systemImage)
+            .listItemTint(.fixed(color))
+            .tag(SidebarItem.section(section))
+    }
+
+    /// The cameras without a hub, then each hub's. A device that isn't connected is
+    /// among the first, because only its cameras tell that it is a hub.
+    @ViewBuilder
+    private var camerasByHub: some View {
+        let shown = store.orderedCameras(matching: searchText)
+        let hubs = shown.filter { isHub($0) }, others = shown.filter { !isHub($0) }
+        if !others.isEmpty {
+            Section("Cameras") {
+                ForEach(others) { deviceRow($0, session: store.session(for: $0.id)) }
+                    .onMove(perform: isSearching ? nil : { store.moveCameras(others.map(\.id), fromOffsets: $0, toOffset: $1) })
+            }
+        }
+        ForEach(hubs) { hub in
+            let session = store.session(for: hub.id)
+            Section(isExpanded: isExpanded(hub.id)) {
+                ForEach(store.channels(of: hub.id, matching: searchText)) { channelRow($0, of: hub, session: session) }
+            } header: {
+                HubHeading(entry: hub, session: session)
+                    .contextMenu { menu(for: hub, session: session) }
+            }
+        }
+        if isSearching, shown.isEmpty { ContentUnavailableView.search(text: searchText) }
+        if !store.cameras.isEmpty { Section {} footer: { syncNote } }
+    }
+
+    private func isHub(_ entry: CameraEntry) -> Bool {
+        guard let session = store.session(for: entry.id) else { return false }
+        return session.isHub && !session.liveChannels.isEmpty
+    }
+
+    private var syncNote: some View {
+        // "New", because turning sync off leaves synced passwords in iCloud.
+        Text(isDemo ? "These cameras are a demo. Changes to them aren't kept."
+            : passwordsAreShared
+            ? "The camera list and passwords sync through iCloud."
+            : "The camera list syncs through iCloud. New passwords are saved only on this device.")
     }
 
     @ViewBuilder
@@ -122,12 +192,18 @@ public struct CameraList: View {
             } header: {
                 Text("Cameras")
             } footer: {
-                // "New", because turning sync off leaves synced passwords in iCloud.
-                Text(isDemo ? "These cameras are a demo. Changes to them aren't kept."
-                    : passwordsAreShared
-                    ? "The camera list and passwords sync through iCloud."
-                    : "The camera list syncs through iCloud. New passwords are saved only on this device.")
+                syncNote
             }
+        }
+    }
+
+    private func channelRow(_ channel: ChannelStatus, of entry: CameraEntry, session: CameraSession?) -> some View {
+        link(to: .channel(deviceID: entry.id, channel: channel.channel)) {
+            ChannelRow(channel: channel, session: session)
+        }
+        .contextMenu {
+            // That window belongs to the user's own home.
+            if !isDemo { OpenInNewWindowButton(scene: .camera(id: entry.id, channel: channel.channel)) }
         }
     }
 
@@ -137,27 +213,17 @@ public struct CameraList: View {
         let channels = session?.liveChannels ?? []
         if channels.count > 1 {
             DisclosureGroup(isExpanded: isExpanded(entry.id)) {
-                ForEach(store.channels(of: entry.id, matching: searchText)) { channel in
-                    link(to: .channel(deviceID: entry.id, channel: channel.channel)) {
-                        ChannelRow(channel: channel, session: session)
-                    }
-                    .contextMenu {
-                        // That window belongs to the user's own home.
-                        if !isDemo { OpenInNewWindowButton(scene: .camera(id: entry.id, channel: channel.channel)) }
-                    }
-                }
+                ForEach(store.channels(of: entry.id, matching: searchText)) { channelRow($0, of: entry, session: session) }
             } label: {
                 deviceRow(entry, session: session)
             }
-            // On iPad a tap on the row would otherwise only open and close the hub.
-            .tag(SidebarItem.camera(.device(entry.id)))
         } else {
             deviceRow(entry, session: session)
         }
     }
 
     private func deviceRow(_ entry: CameraEntry, session: CameraSession?) -> some View {
-        link(to: .device(entry.id)) { DeviceRow(entry: entry, session: session) }
+        link(to: .device(entry.id)) { DeviceRow(entry: entry, session: session, isBrief: isSidebar) }
             .contextMenu { menu(for: entry, session: session) }
             // Without the destructive role, which takes the row away before the question.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -172,12 +238,18 @@ public struct CameraList: View {
             // The whole row can be clicked, not only its text.
             label().contentShape(.rect).tag(SidebarItem.camera(camera))
         } else {
-            NavigationLink(value: SidebarItem.camera(camera), label: label)
+            Button { store.sidebarItem = .camera(camera) } label: { label().contentShape(.rect) }
+                .foregroundStyle(.primary)
         }
     }
 
     @ViewBuilder
     private func menu(for entry: CameraEntry, session: CameraSession?) -> some View {
+        if isSidebar, isHub(entry) {
+            Button("Show This Hub's Cameras", systemImage: "square.grid.2x2") {
+                store.sidebarItem = .camera(.device(entry.id))
+            }
+        }
         Button("Rename…", systemImage: "pencil") { rename(entry) }
         // Would ask a camera whether the password is right.
         if !isDemo {
@@ -190,11 +262,13 @@ public struct CameraList: View {
             if !isDemo { OpenInNewWindowButton(scene: .camera(id: entry.id, channel: session.liveChannels.first?.channel ?? 0)) }
         }
         if !isSearching, store.cameras.count > 1 {
-            let order = store.orderedCameras().map(\.id)
+            // The sidebar has the hubs below the other cameras.
+            let isHub = isHub(entry)
+            let order = store.orderedCameras().filter { !isSidebar || self.isHub($0) == isHub }.map(\.id)
             Divider()
-            Button("Move Up", systemImage: "arrow.up") { store.move(entry.id, by: -1) }
+            Button("Move Up", systemImage: "arrow.up") { store.move(entry.id, by: -1, among: order) }
                 .disabled(order.first == entry.id)
-            Button("Move Down", systemImage: "arrow.down") { store.move(entry.id, by: 1) }
+            Button("Move Down", systemImage: "arrow.down") { store.move(entry.id, by: 1, among: order) }
                 .disabled(order.last == entry.id)
         }
         Divider()
@@ -234,6 +308,30 @@ public struct CameraList: View {
     }
 }
 
+/// The list of cameras as a sheet, where there is no sidebar. Opening a camera closes it.
+public struct ManageCamerasView: View {
+    private let addCamera: () -> Void
+
+    @Environment(CameraStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    /// - Parameter addCamera: Closes this, then shows `AddCameraView`.
+    public init(addCamera: @escaping () -> Void) { self.addCamera = addCamera }
+
+    public var body: some View {
+        NavigationStack {
+            CameraList(isSidebar: false, addCamera: addCamera)
+                .navigationTitle("Cameras")
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }
+        .onChange(of: store.selection) { dismiss() }
+        .cameraListSaveAlert(for: store)
+    }
+}
+
 /// In place of the cameras while there are none.
 struct NoCamerasView: View {
     let addCamera: () -> Void
@@ -265,39 +363,68 @@ struct OpenInNewWindowButton: View {
 
 // MARK: - Row contents
 
-private struct DeviceRow: View {
+/// A hub's name above its cameras, and its connection when something is wrong.
+private struct HubHeading: View {
     let entry: CameraEntry
     let session: CameraSession?
-    @State private var health = CameraNotificationHealth.shared
 
     var body: some View {
         CameraRowLayout {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 22)
-                    .accessibilityHidden(true)
+            Text(entry.displayName)
+        } icons: {
+            LastAlertBadge(deviceID: entry.id)
+            let state = DeviceState(session: session)
+            if state != .connected { state.icon }
+        }
+        .contentShape(.rect)
+    }
+}
+
+/// How long ago a device sent its last alert, once that is worth knowing.
+private struct LastAlertBadge: View {
+    let deviceID: UUID
+    @State private var health = CameraNotificationHealth.shared
+
+    var body: some View {
+        if let badge = health.badgeText(for: deviceID) {
+            Text(badge)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(.secondary.opacity(0.15), in: .capsule)
+                .accessibilityLabel("Last alert \(badge)")
+        }
+    }
+}
+
+private struct DeviceRow: View {
+    let entry: CameraEntry
+    let session: CameraSession?
+    /// Only the name, unless something is wrong or on its way.
+    let isBrief: Bool
+
+    var body: some View {
+        CameraRowLayout {
+            Label {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.displayName)
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+            } icon: {
+                Image(systemName: icon).accessibilityHidden(true)
             }
         } icons: {
             if let session, let channel = onlyChannel {
                 ChannelIcons(channel: channel, session: session)
             }
-            if let badge = health.badgeText(for: entry.id) {
-                Text(badge)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(.secondary.opacity(0.15), in: .capsule)
-                    .accessibilityLabel("Last alert \(badge)")
-            }
-            DeviceState(session: session).icon
+            LastAlertBadge(deviceID: entry.id)
+            let state = DeviceState(session: session)
+            if !isBrief || state != .connected { state.icon }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -317,6 +444,7 @@ private struct DeviceRow: View {
 
     private var detail: String {
         if let stage = session?.connectionStage, stage.isWorking { return stage.shortLabel }
+        if isBrief { return "" }
         let count = session?.liveChannels.count ?? 0
         // The demo's address is made up.
         let parts = [session?.sample == nil ? entry.host : nil, count > 1 ? "\(count) cameras" : nil]
@@ -325,7 +453,8 @@ private struct DeviceRow: View {
 }
 
 /// A name with its icons beside it, or below it at the largest text sizes, where
-/// they would leave no room for the name.
+/// they would leave no room for the name. There it also has no symbol in front,
+/// or a narrow sidebar breaks the name inside a word.
 private struct CameraRowLayout<Name: View, Icons: View>: View {
     @ViewBuilder let name: Name
     @ViewBuilder let icons: Icons
@@ -334,7 +463,7 @@ private struct CameraRowLayout<Name: View, Icons: View>: View {
     var body: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
-                name
+                name.labelStyle(.titleOnly)
                 HStack(spacing: 8) { icons }
             }
         } else {

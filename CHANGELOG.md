@@ -35,6 +35,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Live shows all your cameras as pictures,** from every hub, on every device.
+  On the Mac and iPad it is the first row of the sidebar. On iPhone it is the
+  Live tab, and the list of cameras is under … > Manage Cameras.
+- **A tidier sidebar.** The cameras are under the name of their hub, and Add
+  Camera is at the bottom. A camera's row shows its connection only when
+  something is wrong.
+- **Pictures fill their tile,** with the camera's name at the bottom left. A
+  sleeping camera shows its last picture, dimmed.
+- **The grid no longer wakes battery cameras** for a new picture. Opening a
+  camera does.
+- **Refresh Pictures shows the new pictures** right away.
+- **A soft backdrop behind live video** that runs under the sidebar and toolbar.
+- **The Mac window's bar names what is open,** such as the camera, also while the
+  sidebar is hidden.
 - **Settings are in seven groups,** the same on every device: Cameras, Alerts,
   Always-on Mac, Viewing, iCloud & Passwords, Advanced and About.
 - **Always-on Mac is one switch.** It replaces "Reolens Hub", "Launch at

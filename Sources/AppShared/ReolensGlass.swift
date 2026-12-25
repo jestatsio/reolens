@@ -6,21 +6,11 @@ import SwiftUI
 /// messages. The system draws it for toolbars, sidebars, tabs, menus and sheets.
 /// Lists, rows and settings are plain, and glass never sits on glass.
 public enum ReolensGlass {
-    public static let tileBadgeRadius: CGFloat = 10
+    /// The corners of every picture and video in a grid.
+    static let pictureRadius: CGFloat = 12
 }
 
 public extension View {
-
-    /// Apply Liquid Glass to a tile-level badge (camera name pill,
-    /// motion-state indicator, save-snapshot HUD). Subtle, never
-    /// fights the underlying video.
-    func reolensGlassBadge(tint: Color? = nil) -> some View {
-        self
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .glassEffect(tint.map { .regular.tint($0.opacity(0.4)) } ?? .regular,
-                         in: .rect(cornerRadius: ReolensGlass.tileBadgeRadius))
-    }
 
     /// Apply Liquid Glass to a small toast / HUD — the snapshot-
     /// saved confirmation, retry hint, etc.
@@ -41,5 +31,16 @@ public extension View {
         } else {
             background(.quaternary, in: shape)
         }
+    }
+}
+
+extension View {
+    /// Small text on a picture: white on a dark shape, so that it reads on any.
+    func onPicture() -> some View {
+        font(.caption.weight(.medium).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.65), in: .capsule)
     }
 }

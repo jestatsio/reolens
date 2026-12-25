@@ -167,7 +167,7 @@ struct ReolensApp: App {
                 // this, each one opened a window more.
                 .handlesExternalEvents(preferring: [EventNotifier.mainWindowID], allowing: ["*"])
         }
-        .windowToolbarStyle(.unified(showsTitle: false))
+        .windowToolbarStyle(.unified(showsTitle: true))
 
         // 0.5.0 — secondary scene for "Open in New Window" on a
         // single camera. `WindowGroup(for: ReolensScene.self)` opens a
