@@ -351,7 +351,8 @@ public final class RecordingDownloader {
         // Format: "bytes start-end/total" or "bytes start-end/*".
         guard let slash = header.lastIndex(of: "/") else { return nil }
         let totalPart = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        return Int64(totalPart)
+        // A camera's clips stay far below 100 GB.
+        return Int64(totalPart).flatMap { (0...100_000_000_000).contains($0) ? $0 : nil }
     }
 
     /// Persist `data` as the full downloaded file — used when the server

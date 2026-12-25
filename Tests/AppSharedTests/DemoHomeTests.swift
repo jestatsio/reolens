@@ -44,7 +44,7 @@ struct DemoHomeTests {
         #expect(session.liveChannels.map(\.name) == ["Front Door", "Driveway", "Backyard", "Garage"])
         #expect(session.baichuanClient == nil)
         #expect(await session.snapshotURL(channel: 0) == nil)
-        store.clearTLSFingerprint(for: DemoHome.cameraID)
+        store.trust("new", for: DemoHome.cameraID)
         store.setPassword("anything", for: DemoHome.cameraID)
         let again = try #require(store.session(for: DemoHome.cameraID))
         #expect(again !== session)
