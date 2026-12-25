@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% include head.html %}
+  <title>{{ page.title }}</title>
+  <meta name="description" content="{{ page.description }}">
+  <meta property="og:title" content="{{ page.title }}">
+  <meta property="og:description" content="{{ page.description }}">
+  <meta property="og:image" content="https://reolens.io/assets/og.png">
+  <meta property="og:url" content="https://reolens.io{{ page.url | remove: 'index.html' | remove: '.html' }}">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+{% include top.html %}
+<main class="wide">
+{{ content }}
+</main>
+{% include bottom.html demo=page.demo %}
+</body>
+</html>

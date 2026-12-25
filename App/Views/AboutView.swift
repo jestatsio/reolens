@@ -56,6 +56,7 @@ struct AboutView: View {
                 Link("Website", destination: URL(string: "https://reolens.io")!)
                 Link("GitHub",  destination: URL(string: "https://github.com/jestatsio/reolens")!)
                 Link("Issues",  destination: URL(string: "https://github.com/jestatsio/reolens/issues")!)
+                Link("Privacy Policy", destination: URL(string: "https://reolens.io/privacy")!)
                 Link("J&E Stats", destination: URL(string: "https://jestats.io")!)
             }
             .font(.system(size: 11))
