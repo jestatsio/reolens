@@ -164,6 +164,14 @@ public struct ChannelSettingsView: View {
                 Text("Edit Zones")
                 if isEditingZones { Text("Drag on the picture to draw a zone, or drag a zone to move it.") }
             }
+            if isEditingZones {
+                // For everybody who can't draw on the picture.
+                Button("Add Zone in the Middle") {
+                    privacyZones.add(PrivacyZone(x: 0.35, y: 0.35, width: 0.3, height: 0.3))
+                    privacyZonesDirty = true
+                }
+                .disabled(privacyZones.zones.count >= PrivacyZoneEditorModel.maxZones)
+            }
             HStack {
                 Button("Reset") {
                     privacyZones = PrivacyZoneEditorModel()

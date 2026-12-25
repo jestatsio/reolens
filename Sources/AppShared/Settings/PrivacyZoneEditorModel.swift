@@ -92,4 +92,19 @@ public enum RectEditor {
         let newY = max(0, min(1 - zone.height, zone.y + dy))
         return PrivacyZone(id: zone.id, x: newX, y: newY, width: zone.width, height: zone.height)
     }
+
+    /// Grows or shrinks a rectangle around its middle. It stays inside the
+    /// picture and at least a twentieth of it wide and high.
+    static func scale(_ zone: PrivacyZone, by factor: Double) -> PrivacyZone {
+        let width = max(0.05, min(1, zone.width * factor)), height = max(0.05, min(1, zone.height * factor))
+        let scaled = PrivacyZone(id: zone.id, x: zone.x, y: zone.y, width: width, height: height)
+        return translate(scaled, dx: (zone.width - width) / 2, dy: (zone.height - height) / 2)
+    }
+
+    /// Where a zone is, for VoiceOver.
+    static func place(of zone: PrivacyZone) -> String {
+        func percent(_ part: Double) -> Int { Int((part * 100).rounded()) }
+        return "\(percent(zone.x)) to \(percent(zone.x + zone.width)) percent from the left, "
+            + "\(percent(zone.y)) to \(percent(zone.y + zone.height)) percent from the top"
+    }
 }

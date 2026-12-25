@@ -86,26 +86,29 @@ public struct DiagnosticsCenterView: View {
                     .foregroundStyle(.secondary)
             }
             if !counts.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(AppError.Category.allCases, id: \.self) { category in
-                        if let count = counts[category], count > 0 {
-                            DiagnosticsCategoryPill(
-                                category: category,
-                                count: count,
-                                isSelected: selectedCategory == category
-                            ) {
-                                if selectedCategory == category {
-                                    selectedCategory = nil
-                                } else {
-                                    selectedCategory = category
+                // All the kinds together are wider than an iPhone.
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(AppError.Category.allCases, id: \.self) { category in
+                            if let count = counts[category], count > 0 {
+                                DiagnosticsCategoryPill(
+                                    category: category,
+                                    count: count,
+                                    isSelected: selectedCategory == category
+                                ) {
+                                    if selectedCategory == category {
+                                        selectedCategory = nil
+                                    } else {
+                                        selectedCategory = category
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                .scrollIndicators(.hidden)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var filteredRecords: [AppErrorRecord] {
@@ -197,7 +200,7 @@ private struct DiagnosticsErrorRow: View {
                 Spacer()
                 Text(record.timestamp, style: .relative)
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             if let userMessage = record.userMessage {
                 Text(userMessage)
@@ -210,7 +213,7 @@ private struct DiagnosticsErrorRow: View {
             if let context = record.context {
                 Text(context)
                     .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -267,10 +270,16 @@ private struct DiagnosticsCategoryPill: View {
             .font(.caption.weight(.medium))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
+            #if os(iOS)
+            // For a finger.
+            .frame(minHeight: 44)
+            #endif
             .background(isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.1))
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(category.rawValue) — \(count) record\(count == 1 ? "" : "s"). \(isSelected ? "Selected." : "")")
+        .accessibilityLabel("\(category.rawValue), \(count) record\(count == 1 ? "" : "s")")
+        .accessibilityHint("Shows only these.")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

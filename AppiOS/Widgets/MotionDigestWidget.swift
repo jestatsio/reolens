@@ -66,13 +66,14 @@ struct MotionDigestView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "moon.stars.fill")
+                Image(systemName: "moon.stars.fill").accessibilityHidden(true)
                 Text("Overnight digest")
                     .font(.caption.weight(.semibold))
                 Spacer()
                 if let digest = entry.digest {
                     Text("\(digest.totalEvents)")
                         .font(.title2.weight(.bold))
+                        .accessibilityLabel(digest.totalEvents == 1 ? "1 motion event" : "\(digest.totalEvents) motion events")
                 }
             }
 
@@ -82,6 +83,7 @@ struct MotionDigestView: View {
                         Image(systemName: "video.fill")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Text(row.cameraName)
                             .font(.caption)
                             .lineLimit(1)
@@ -90,10 +92,12 @@ struct MotionDigestView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                    .accessibilityElement(children: .combine)
                 }
                 Spacer(minLength: 0)
                 SparklineView(buckets: digest.hourlyBuckets)
                     .frame(height: 24)
+                    .accessibilityHidden(true)
             } else {
                 Text("No events overnight.")
                     .font(.caption)

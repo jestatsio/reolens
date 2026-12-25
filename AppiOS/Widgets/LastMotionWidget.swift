@@ -87,6 +87,13 @@ struct LastMotionView: View {
     private let rowSpacing: CGFloat = 4
     #endif
 
+    #if os(iOS)
+    private var spoken: Text {
+        guard let firedAt = entry.firedAt else { return Text("No recent motion") }
+        return Text("Last motion: \(entry.cameraName), \(firedAt, format: .relative(presentation: .named))")
+    }
+    #endif
+
     var body: some View {
         switch family {
         #if os(iOS)
@@ -110,6 +117,9 @@ struct LastMotionView: View {
                     }
                 }
             }
+            // There is no room for the name, but VoiceOver can say it.
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(spoken)
         #endif
         default:
             VStack(alignment: .leading, spacing: rowSpacing) {
