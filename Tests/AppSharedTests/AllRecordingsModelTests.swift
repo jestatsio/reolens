@@ -216,6 +216,36 @@ struct AllRecordingsModelTests {
 
     // MARK: - Refreshing
 
+    @Test("says which cameras can't be searched, and why nothing shows when there are no others")
+    func unsearchable() {
+        let garage = CameraChannelKey(deviceID: UUID(), channel: 0, label: "Garage")
+        func device(_ camera: CameraChannelKey, isKnown: Bool = true) -> MissingClips.Device {
+            .init(name: camera.label, id: camera.deviceID, status: .connected, cameras: isKnown ? [camera] : [])
+        }
+        func cameras(
+            _ devices: [MissingClips.Device], others: [MissingClips.Device] = [], _ filter: RecordingFilter = .init()
+        ) -> UnsearchableCameras { UnsearchableCameras(devices: devices, others: others, filter: filter) }
+
+        let one = "Reolens can't look up recordings on Front Door, because its web access is off."
+        #expect(cameras([device(door)]).reason == one)
+        // It hasn't connected yet.
+        #expect(cameras([device(door, isKnown: false)]).reason == one)
+        #expect(cameras([device(door), device(yard)]).reason
+            == "Reolens can't look up recordings on these cameras, because their web access is off.")
+
+        let mixed = cameras([device(door)], others: [device(garage)])
+        #expect(mixed.reason == nil)
+        #expect(mixed.note == "Front Door can't be searched.")
+        #expect(cameras([device(door), device(yard)], others: [device(garage)]).note == "2 cameras can't be searched.")
+        // The filter chose only that one, or only the other.
+        #expect(cameras([device(door)], others: [device(garage)], .init(cameras: [door])).reason == one)
+        let hidden = cameras([device(door)], others: [device(garage)], .init(cameras: [garage]))
+        #expect(hidden.reason == nil)
+        #expect(hidden.note == nil)
+        #expect(cameras([], others: [device(garage)]).reason == nil)
+        #expect(cameras([]).reason == nil)
+    }
+
     @Test("a refresh doesn't load once the screen has gone, and does when it is back")
     func refreshAfterLeaving() async {
         var asked = 0

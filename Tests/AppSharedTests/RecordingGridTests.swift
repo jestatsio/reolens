@@ -169,11 +169,12 @@ struct RecordingGridTests {
 
     private func state(
         _ shown: Int, hasClips: Bool = false, _ filter: RecordingFilter = RecordingFilter(), isLoading: Bool = false,
-        isLoadingDetails: Bool = false, hasLoadedBookmarks: Bool = true, missing: String? = nil, error: String? = nil
+        isLoadingDetails: Bool = false, hasLoadedBookmarks: Bool = true, missing: String? = nil, error: String? = nil,
+        cannotSearch: String? = nil
     ) -> RecordingsState {
         RecordingsState(
             shown: shown, hasClips: hasClips, filter: filter, isLoading: isLoading, isLoadingDetails: isLoadingDetails,
-            hasLoadedBookmarks: hasLoadedBookmarks, missing: missing, error: error
+            hasLoadedBookmarks: hasLoadedBookmarks, missing: missing, error: error, cannotSearch: cannotSearch
         )
     }
 
@@ -218,6 +219,16 @@ struct RecordingGridTests {
     @Test("an error takes the place of the clips")
     func failed() {
         #expect(state(3, hasClips: true, error: "no answer") == .failed("no answer"))
+    }
+
+    @Test("cameras that can't be searched aren't loading and haven't failed, and their bookmarks still show")
+    func cannotSearch() {
+        let text = "Reolens can't look up recordings on Front Door, because its web access is off."
+        #expect(state(0, cannotSearch: text) == .cannotSearch(text))
+        #expect(state(0, isLoading: true, missing: "missing", error: "no answer", cannotSearch: text) == .cannotSearch(text))
+        #expect(state(2, RecordingFilter(bookmarksOnly: true), cannotSearch: text) == .clips)
+        #expect(state(0, RecordingFilter(bookmarksOnly: true), cannotSearch: text) == .noMatch)
+        #expect(RecordingsState.cannotSearch(text).subtitle(shown: 0, isLoading: true).isEmpty)
     }
 
     // MARK: - Alerts

@@ -48,11 +48,12 @@ public struct AllRecordingsView: View {
         let sections = sections(cameras: cameras, bookmarks: bookmarks)
         let shown = sections.reduce(0) { $0 + $1.items.count }
         // Clips of all days come from this device, so nothing is loading there.
-        let isLoading = !showsAllDays && model.isLoading(with: sessions.map(\.status))
-        let missing = missing(cameras).text
+        let isLoading = !showsAllDays && model.isLoading(with: askedSessions.map(\.expectedStatus))
+        let missing = missing(cameras).text, unsearchable = unsearchable(cameras)
         let state = RecordingsState(
             shown: shown, hasClips: !model.rows.isEmpty, filter: filter, isLoading: isLoading,
-            isLoadingDetails: model.isLoadingDetails, hasLoadedBookmarks: actions.hasLoadedBookmarks, missing: missing
+            isLoadingDetails: model.isLoadingDetails, hasLoadedBookmarks: actions.hasLoadedBookmarks, missing: missing,
+            cannotSearch: unsearchable.reason
         )
         return Group {
             if isSearching {
@@ -61,8 +62,8 @@ public struct AllRecordingsView: View {
                 )
             } else {
                 RecordingsShelfView(
-                    state: state, day: day, sections: sections, showsCamera: true, handlers: handlers,
-                    showAll: showAll, refresh: refresh
+                    state: state, day: day, note: unsearchable.note, sections: sections, showsCamera: true,
+                    handlers: handlers, showAll: showAll, refresh: refresh
                 ) {
                     if !filter.bookmarksOnly {
                         if let missing {
@@ -94,6 +95,9 @@ public struct AllRecordingsView: View {
 
     // MARK: - Cameras
 
+    /// Those that can be asked for their clips. The others still have their bookmarks here.
+    private var askedSessions: [CameraSession] { sessions.filter { !$0.hasNoWebAPI } }
+
     private var cameras: [CameraChannelKey] {
         sessions.flatMap { session in
             CameraChannelKey.all(
@@ -104,7 +108,10 @@ public struct AllRecordingsView: View {
     }
 
     private var scope: AllRecordingsModel.Scope {
-        let asked = cameras.compactMap { camera in session(of: camera).map { (session: $0, camera: camera) } }
+        let sessions = askedSessions
+        let asked = cameras.compactMap { camera in
+            sessions.first { $0.entry.id == camera.deviceID }.map { (session: $0, camera: camera) }
+        }
         let sources = asked.map { session, camera in
             AllRecordingsLoader.ChannelSource(
                 source: session, camera: camera,
@@ -122,15 +129,22 @@ public struct AllRecordingsView: View {
     private var connected: Set<UUID> { Set(sessions.filter { $0.status == .connected }.map(\.entry.id)) }
 
     private func missing(_ cameras: [CameraChannelKey]) -> MissingClips {
-        MissingClips(
-            devices: sessions.map { session in
-                MissingClips.Device(
-                    name: session.entry.displayName, id: session.entry.id, status: session.status,
-                    cameras: cameras.filter { $0.deviceID == session.entry.id }
-                )
-            },
-            unanswered: model.unanswered, filter: filter
+        MissingClips(devices: devices(askedSessions, cameras), unanswered: model.unanswered, filter: filter)
+    }
+
+    private func unsearchable(_ cameras: [CameraChannelKey]) -> UnsearchableCameras {
+        UnsearchableCameras(
+            devices: devices(sessions.filter(\.hasNoWebAPI), cameras), others: devices(askedSessions, cameras), filter: filter
         )
+    }
+
+    private func devices(_ sessions: [CameraSession], _ cameras: [CameraChannelKey]) -> [MissingClips.Device] {
+        sessions.map { session in
+            MissingClips.Device(
+                name: session.entry.displayName, id: session.entry.id, status: session.expectedStatus,
+                cameras: cameras.filter { $0.deviceID == session.entry.id }
+            )
+        }
     }
 
     private func session(of camera: CameraChannelKey) -> CameraSession? {
@@ -154,7 +168,7 @@ public struct AllRecordingsView: View {
     /// Not awaited, because a device that is gone takes long to give up on. One that refused its
     /// password isn't asked again by this, and one without a web API has nothing to search.
     private func connectAgain() {
-        for session in sessions where session.entry.controlTransport != .baichuan {
+        for session in askedSessions {
             switch session.status {
             case .disconnected, .error: Task { await session.connect() }
             case .connecting, .connected: break

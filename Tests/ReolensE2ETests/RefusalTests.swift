@@ -681,6 +681,27 @@ extension EndToEndTests {
             #expect(finished == ["opened", "list", "days"])
         }
 
+        @Test("a camera whose web API is back can be searched once it has connected")
+        func webAPIIsBack() {
+            let session = makeSession(transport: .baichuan)
+            #expect(session.hasNoWebAPI)
+            session.status = .connected
+            #expect(!session.hasNoWebAPI)
+        }
+
+        @Test("a device waits for its first try only once, also when that was refused, and not after a disconnect")
+        func waitsForFirstTry() async {
+            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            let session = makeSession()
+            #expect(session.status == .disconnected)
+            #expect(session.expectedStatus == .connecting)
+            await session.connect()
+            #expect(session.expectedStatus == session.status)
+            await session.disconnect()
+            #expect(session.status == .disconnected)
+            #expect(session.expectedStatus == .disconnected)
+        }
+
         // MARK: - A refused password, over Baichuan
 
         @Test("Baichuan: a refused password ends the connect, with no login over the web API, and comes back")
@@ -705,8 +726,11 @@ extension EndToEndTests {
         func baichuanEvents() async {
             let baichuan = BaichuanLogins(accepted: 1)
             let session = makeSession(transport: .baichuan, baichuan: baichuan)
+            // So it was the last time.
+            #expect(session.hasNoWebAPI)
             await session.connect()
             #expect(session.usingBaichuanControl)
+            #expect(session.hasNoWebAPI)
             await wait { clock.waits == [.seconds(300)] }
             #expect(await baichuan.count == 3)
             #expect(session.status == .error(ConnectFailureMessage.text(for: .authRejected)))

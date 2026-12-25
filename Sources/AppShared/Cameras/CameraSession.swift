@@ -135,6 +135,13 @@ public final class CameraSession {
     /// search, snapshots) degrade gracefully. Reset on every fresh connect.
     /// GitHub #76.
     public private(set) var usingBaichuanControl = false
+    /// Whether the device's recordings can't be looked up, because that needs its web API.
+    /// Until it has connected, what was so the last time counts.
+    var hasNoWebAPI: Bool { status == .connected ? usingBaichuanControl : entry.controlTransport == .baichuan }
+    /// Stays true. After `disconnect()`, `status` and `connectionStage` are as at the start.
+    private(set) var hasTriedToConnect = false
+    /// `status`, but a device that is still waiting for its first try counts as connecting.
+    var expectedStatus: ConnectionStatus { status == .disconnected && !hasTriedToConnect ? .connecting : status }
     /// 0.6.0 Slice 14 — polling lifecycle extracted to `PollManager`.
     /// Replaces the prior `pollTask` + `foregroundCGIOperationDepth +
     /// shouldResumePollingAfterForegroundCGI` triad. `@Observation
@@ -234,6 +241,7 @@ public final class CameraSession {
     }
 
     private func runConnect(policy: ConnectRetryPolicy) async {
+        hasTriedToConnect = true
         // The hub, the Local API, and every screen that opens connect by
         // themselves. None of them may try a refused password while it rests.
         if let refusal = await client.loginRefusal {
