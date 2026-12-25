@@ -61,7 +61,7 @@ struct RecordingsAutoPlayTests {
         #expect(RecordingsAutoPlay.recording(for: bookmark(nil), in: clips)?.name == "neighbor")
     }
 
-    @Test("a bookmark plays from the list, then from its offline copy, and says which of the two is missing")
+    @Test("a bookmark plays from its offline copy, then from the list, and says why when it can't")
     func bookmarkedClipSource() throws {
         let saved = try Self.clip("saved", start: 0)
         let bookmark = try #require(RecordingBookmark(file: saved, cameraID: UUID(), channel: 0, detections: []))
@@ -69,7 +69,8 @@ struct RecordingsAutoPlayTests {
         func source(_ files: [SearchFile], day: Date?, offline: Bool) -> RecordingsAutoPlay.BookmarkSource {
             RecordingsAutoPlay.source(for: bookmark, in: files, loadedDay: day, hasOfflineCopy: offline)
         }
-        #expect(source([saved], day: Self.noon, offline: true) == .recording(saved))
+        #expect(source([saved], day: Self.noon, offline: true) == .offlineCopy)
+        #expect(source([saved], day: Self.noon, offline: false) == .recording(saved))
         #expect(source(others, day: Self.noon, offline: true) == .offlineCopy)
         #expect(source(others, day: Self.noon, offline: false) == .goneFromCamera)
         #expect(source(others, day: Self.noon.addingTimeInterval(86_400), offline: false) == .dayNotOpen)

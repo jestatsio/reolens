@@ -12,6 +12,9 @@ struct WhatsNew: Identifiable {
     static let items = [
         WhatsNew(symbol: "bell", title: "Activity", text: "All your alerts in one place. Tap one to see its recording."),
         WhatsNew(
+            symbol: "photo.on.rectangle.angled", title: "New Recordings",
+            text: "Every clip has a picture. Open one to see its details beside the video."),
+        WhatsNew(
             symbol: "rectangle.grid.2x2", title: "The same app everywhere",
             text: "Live, Activity, Recordings and Settings work the same on iPhone, iPad and Mac."),
         WhatsNew(symbol: "gearshape", title: "Clearer Settings", text: "Each group says if it works, and what to do if it doesn't."),

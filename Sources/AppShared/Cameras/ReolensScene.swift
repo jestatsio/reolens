@@ -16,4 +16,8 @@ public enum ReolensScene: Hashable, Codable, Sendable {
     /// Standalone digest window — opened by tapping an Overnight Digest
     /// notification. `day` is the day being summarized (local midnight).
     case digest(day: Date)
+    /// A clip in a window of its own, on the Mac. macOS saves scenes to disk, and a clip's
+    /// address has the login token in it. So this is only an ID from `ClipWindows`, which
+    /// means nothing once the app has quit.
+    case clip(id: String)
 }

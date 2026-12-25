@@ -15,6 +15,10 @@ final class ClipPictures {
 
     enum Picture: Equatable {
         case ready(Data), waiting, none
+
+        var isReady: Bool {
+            if case .ready = self { true } else { false }
+        }
     }
 
     /// The clip's address. Nil: no login, or not allowed for this camera.
@@ -39,6 +43,9 @@ final class ClipPictures {
     /// decides whether it stays.
     static let usesLowClip = true
 
+    /// What shows until a clip has its own picture.
+    @ObservationIgnored let lastPictures: LastPictures
+
     /// The pictures of the clips on screen, and of no others.
     private var pictures: [ClipPictureRequest: Picture] = [:]
 
@@ -54,6 +61,8 @@ final class ClipPictures {
     /// The clips that wait, per camera. All are on screen.
     @ObservationIgnored private var lines: [UUID: [ClipPictureRequest]] = [:]
     @ObservationIgnored private var loading: [UUID: (request: ClipPictureRequest, task: Task<Void, Never>)] = [:]
+    /// Whose source changed while they were loading from the one before.
+    @ObservationIgnored private var changed: Set<ClipPictureRequest> = []
     @ObservationIgnored private var failures: [ClipPictureRequest: Int] = [:]
     /// How many windows play each clip.
     @ObservationIgnored private var playing: [String: Int] = [:]
@@ -61,9 +70,11 @@ final class ClipPictures {
     init(
         cache: ThumbnailCache,
         mayLoad: @escaping @MainActor () -> Bool,
-        extract: @escaping @Sendable (URL, UUID) async throws -> Data
+        extract: @escaping @Sendable (URL, UUID) async throws -> Data,
+        lastPictures: LastPictures = LastPictures()
     ) {
         self.cache = cache
+        self.lastPictures = lastPictures
         self.mayLoad = mayLoad
         self.extract = extract
     }
@@ -89,6 +100,35 @@ final class ClipPictures {
         readCache(request)
     }
 
+    /// Call it when a clip on screen can get its picture from somewhere else than before.
+    /// One without a picture tries again, unless two tries have failed.
+    func sourceChanged(_ request: ClipPictureRequest, source: @escaping Source) {
+        guard views[request] != nil else { return }
+        sources[request] = source
+        if loading[request.camera]?.request == request {
+            changed.insert(request)
+        } else {
+            tryAgain(request)
+            startNext(on: request.camera)
+        }
+    }
+
+    /// The person asked for everything again, so every clip on screen without a picture gets
+    /// its tries back.
+    func retryShown() {
+        for request in views.keys {
+            failures[request] = nil
+            tryAgain(request)
+        }
+        startLines()
+    }
+
+    private func tryAgain(_ request: ClipPictureRequest) {
+        guard pictures[request] == Picture.none, !hasGivenUp(on: request) else { return }
+        pictures[request] = Picture.waiting
+        lines[request.camera, default: []].append(request)
+    }
+
     func disappeared(_ request: ClipPictureRequest) {
         guard let count = views[request] else { return }
         guard count == 1 else {
@@ -101,7 +141,7 @@ final class ClipPictures {
         lines[request.camera]?.removeAll { $0 == request }
     }
 
-    /// `true` once when a window with this clip opens, `false` once when it closes.
+    /// `true` once when a clip starts to load or play from the camera, `false` once when that ends.
     func setPlaying(_ clip: String, _ isPlaying: Bool) {
         let count = playing[clip, default: 0] + (isPlaying ? 1 : -1)
         playing[clip] = count > 0 ? count : nil
@@ -123,12 +163,14 @@ final class ClipPictures {
     /// Removes a camera's saved pictures. One that is still loading is stopped
     /// first, or it would bring the camera's folder back.
     func purge(camera: UUID) async {
+        lastPictures.forget { $0 == camera }
         await stop { $0 == camera }
         await cache.purge(camera: camera)
     }
 
     /// The same for every camera that isn't in `cameras`.
     func purge(keeping cameras: Set<UUID>) async {
+        lastPictures.forget { !cameras.contains($0) }
         await stop { !cameras.contains($0) }
         await cache.purge(keeping: cameras)
     }
@@ -151,7 +193,7 @@ final class ClipPictures {
 
     private var isPaused: Bool { !playing.isEmpty || !mayLoad() }
 
-    /// Two tries, until the app starts again.
+    /// Two tries, until the person refreshes or the app starts again.
     private func hasGivenUp(on request: ClipPictureRequest) -> Bool {
         failures[request, default: 0] >= 2
     }
@@ -189,6 +231,7 @@ final class ClipPictures {
             await cache.write(jpeg, camera: request.camera, channel: request.channel, clip: request.clip)
         }
         loading[request.camera] = nil
+        let hasChanged = changed.remove(request) != nil
         if isTooLate || Task.isCancelled {
             // Not a failure. Whoever still waits for it gets it later. After `stop`, nobody
             // does, unless the clip appeared again since.
@@ -204,6 +247,7 @@ final class ClipPictures {
             // Without an address, the camera wasn't asked, so that doesn't use up a try.
             if url != nil { failures[request, default: 0] += 1 }
             show(.none, for: request)
+            if hasChanged { tryAgain(request) }
         }
         startNext(on: request.camera)
     }

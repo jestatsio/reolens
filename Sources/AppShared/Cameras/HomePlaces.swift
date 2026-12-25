@@ -10,6 +10,8 @@ public struct HomePlaces {
     let searches: NLSearchHistory
     public let alerts: NotificationHistory
     public let recordings: RecordingIndex
+    /// The lists of clips that were loaded a moment ago.
+    let recordingLists: RecordingsCache
     /// Nil in the user's own home.
     let sample: SampleCamera?
 
@@ -19,6 +21,7 @@ public struct HomePlaces {
         searches: NLSearchHistory.shared,
         alerts: NotificationHistory.shared,
         recordings: RecordingIndex.shared,
+        recordingLists: RecordingsCache.shared,
         sample: nil)
 
     static func inMemory(_ sample: SampleCamera, defaults: UserDefaults) -> HomePlaces {
@@ -28,6 +31,7 @@ public struct HomePlaces {
             searches: NLSearchHistory(defaults: defaults),
             alerts: NotificationHistory(storeURL: nil),
             recordings: RecordingIndex(storeURL: nil),
+            recordingLists: RecordingsCache(),
             sample: sample)
     }
 }

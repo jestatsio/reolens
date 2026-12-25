@@ -29,7 +29,6 @@ struct PlayableRecordingTests {
             initialQuality: .low
         )
         #expect(recording.initialQuality == .low)
-        #expect(recording.canSwitchQuality)
         #expect(recording.availableQualities == [.low, .high])
     }
 
@@ -48,7 +47,6 @@ struct PlayableRecordingTests {
             initialQuality: .low
         )
         #expect(recording.initialQuality == .high)
-        #expect(!recording.canSwitchQuality)
         #expect(recording.availableQualities == [.high])
     }
 
@@ -67,7 +65,6 @@ struct PlayableRecordingTests {
             initialQuality: .high
         )
         #expect(recording.initialQuality == .low)
-        #expect(!recording.canSwitchQuality)
         #expect(recording.availableQualities == [.low])
     }
 

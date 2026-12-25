@@ -13,14 +13,9 @@ struct DemoDoorsTests {
             "HomePlaces.swift",
             "EventNotifier.swift",          // real alerts only
         ],
-        "RecordingIndex.shared": [
-            "HomePlaces.swift",
-            "AllRecordingsView.swift", "RecordingsView.swift", // until the new Recordings screens are in this branch
-        ],
-        "NLSearchHistory.shared": [
-            "HomePlaces.swift",
-            "AllRecordingsView.swift",      // until the new Recordings screens are in this branch
-        ],
+        "RecordingIndex.shared": ["HomePlaces.swift"],
+        "RecordingsCache.shared": ["HomePlaces.swift"],
+        "NLSearchHistory.shared": ["HomePlaces.swift"],
         "EventDescriptions.shared": [
             "ActivityView.swift",           // skips it in the demo
             "LateDescriptions.swift",       // fetched by the user's Activity only
@@ -45,19 +40,22 @@ struct DemoDoorsTests {
             "CameraPreviewImage.swift",                 // LiveTile shows it for real cameras only
             "CameraPreviewPrefetcher.swift",            // started for the user's store at launch
             "ChannelSettingsView.swift",                // not shown for a sample camera
-            "ClipPictureView.swift",                    // until the new Recordings screens are in this branch
+            "ClipPictureView.swift",                    // skips it in the demo
+            "LastPictures.swift",                       // only reads, and only for ClipPictureView
             "CameraGridView.swift",                     // pull to refresh: a sample camera has no snapshot address
         ],
         "ClipPictures.shared": [
             "CameraStore.swift",                        // the cleanup, not in the demo
-            "ClipPictureView.swift",                    // until the new Recordings screens are in this branch
+            "ClipPictureView.swift",                    // skips it in the demo
+            "AllRecordingsView.swift", "RecordingsView.swift", // try again what is on screen: nothing in the demo
+            "ClipPlayback.swift",                       // only says that a clip plays
         ],
         "CameraNotificationPreferences.shared": [
             "CameraStore.swift",                        // skips it for a sample camera
             "PerCameraNotificationsSection.swift", "CamerasSettings.swift", "CameraIntents.swift", "LiveCameraAPI.swift", // the user's home
         ],
         "RecordingBookmarkStore.": [
-            "BookmarkAutoDownloader.swift", "RecordingsView.swift", "AllRecordingsView.swift", // hidden for a sample camera
+            "BookmarkAutoDownloader.swift", "RecordingActions.swift", // hidden and not loaded in the demo
         ],
     ]
     @Test("No other file names them", arguments: doors.keys.sorted())

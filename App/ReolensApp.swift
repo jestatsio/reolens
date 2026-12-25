@@ -78,7 +78,11 @@ struct ReolensApp: App {
                     // any background mode.
                     Task { await DigestScheduler.shared.reconcileSchedule() }
                     DescriptionSwitch.shared.start()
-                    Task.detached(priority: .background) { RecordingDownloader.removeOldCache() }
+                    Task.detached(priority: .background) {
+                        RecordingDownloader.removeOldCache()
+                        // Clips that were cut to share them, and that nobody needs anymore.
+                        ClipExportCoordinator.pruneStaging()
+                    }
                     // 0.5.1 — proactively fetch a snapshot for every
                     // non-battery camera in the background so first-
                     // open tiles aren't stuck on "No preview yet".
@@ -169,7 +173,7 @@ struct ReolensApp: App {
         // single camera. `WindowGroup(for: ReolensScene.self)` opens a
         // fresh window keyed by the scene value; SwiftUI handles
         // multi-window state automatically. Used by the sidebar
-        // context-menu's "Open in New Window" item.
+        // context-menu's "Open in New Window" item, and for clips.
         WindowGroup(for: ReolensScene.self) { $scene in
             CameraSceneHost(scene: scene ?? .main)
                 .environment(store)
@@ -177,6 +181,8 @@ struct ReolensApp: App {
                 .handlesExternalEvents(preferring: [], allowing: [])
         }
         .windowToolbarStyle(.unified(showsTitle: true))
+        // For a clip. A group can have only one size for all of its windows.
+        .defaultSize(width: 1280, height: 720)
 
         .commands {
             // Replace the default About item with our own custom panel.

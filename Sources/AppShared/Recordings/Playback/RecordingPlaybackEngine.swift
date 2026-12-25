@@ -2,13 +2,13 @@ import Foundation
 import AVFoundation
 import Observation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "playback.engine")
 
 /// Orchestrates streaming, playback, and explicit export for a single
-/// `PlayableRecording`. The shared `RecordingPlayerSheet` binds to
-/// this object and renders its observable state; entry-point views
-/// construct one per tap and discard it on dismiss.
+/// `PlayableRecording`. `ClipPlayback` makes one for each clip that
+/// opens, and `ClipView` shows its observable state.
 ///
 /// The engine sits above `ChunkedResourceLoader` (streaming bytes
 /// straight into AVPlayer) and `RecordingDownloader` (the full-file
@@ -55,9 +55,29 @@ public final class RecordingPlaybackEngine {
     /// Unlocks Export-from-cache paths.
     public private(set) var isFullyCached: Bool = false
 
+    /// False once it has been paused for a moment, or has ended. True while it waits for more video.
+    private(set) var isPlaying = false
+
+    /// Whether video comes from the camera now, or would if more were needed.
+    var loadsFromCamera: Bool {
+        Self.loadsFromCamera(
+            status: status, isPlaying: isPlaying,
+            isOnDevice: isFullyCached || recording.variant(for: currentQuality)?.url.isFileURL == true
+        )
+    }
+
+    nonisolated static func loadsFromCamera(status: Status, isPlaying: Bool, isOnDevice: Bool) -> Bool {
+        if isOnDevice { return false }
+        switch status {
+        case .loading: return true
+        case .ready: return isPlaying
+        case .idle, .failed: return false
+        }
+    }
+
     // MARK: - Inputs
 
-    public let recording: PlayableRecording
+    public private(set) var recording: PlayableRecording
     private let startsAt: TimeInterval
     private let playsAtOnce: Bool
     private let keepsClip: Bool
@@ -67,12 +87,13 @@ public final class RecordingPlaybackEngine {
     /// Active resource loader for the streaming path. Nil when the
     /// active variant is a `file://` URL (already-cached bookmark).
     private var loader: ChunkedResourceLoader?
-    /// Time observer added to the player; removed on swap / teardown
-    /// so we don't leak observation handlers.
-    private var timeObserver: Any?
     /// AVPlayerItem KVO for status + duration.
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
+    private var playingObservation: NSKeyValueObservation?
+    /// Runs while the player is paused, until that counts.
+    private var pauseTask: Task<Void, Never>?
+    private let pauseHasLasted: @MainActor () async -> Void
     private var hasShownPicture = false
     /// Poll task that mirrors the loader's actor state into our
     /// observable properties. Cheap (timer-driven) and only runs
@@ -81,12 +102,17 @@ public final class RecordingPlaybackEngine {
 
     /// `startsAt` is in seconds from the start of the recording. With `playsAtOnce: false` the
     /// player waits, paused, on its first picture. With `keepsClip: false` `stop()`
-    /// deletes what was loaded, and nothing is added to the clip cache.
-    public init(recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true) {
+    /// deletes what was loaded, and nothing is added to the clip cache. `pauseHasLasted`
+    /// returns when a pause is long enough for something else to use the camera.
+    public init(
+        recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true,
+        pauseHasLasted: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
+    ) {
         self.recording = recording
         self.startsAt = startsAt
         self.playsAtOnce = playsAtOnce
         self.keepsClip = keepsClip
+        self.pauseHasLasted = pauseHasLasted
     }
 
     // MARK: - Lifecycle
@@ -116,6 +142,15 @@ public final class RecordingPlaybackEngine {
         let resumeTime = player.map { max(0, $0.currentTime().seconds + shift) }
         load(quality: quality, resumingFrom: resumeTime?.isFinite == true ? resumeTime : nil)
     }
+
+    /// Makes `quality` available, once its address on the camera is known.
+    func add(_ quality: RecordingQuality, at url: URL) { recording.add(quality, at: url) }
+
+    /// The Low clip was found while High plays, and goes on playing.
+    func add(low file: SearchFile) { recording.add(low: file) }
+
+    /// What is known by now about the same clip.
+    func add(from newer: PlayableRecording) { recording.add(from: newer) }
 
     // MARK: - Internal: variant load
 
@@ -200,13 +235,20 @@ public final class RecordingPlaybackEngine {
                     // During the jump, another variant may have started to load.
                     if self.player === player, case .loading = self.status { self.status = .ready }
                 case .failed:
-                    let msg = item.error.map(ConnectFailureMessage.safeText) ?? "Playback failed"
-                    self.status = .failed(msg)
+                    if let error = item.error { log.error("A clip can't be played: \(ConnectErrorDetail.codes(for: error), privacy: .public)") }
+                    self.status = .failed(Self.message(for: item.error))
                 case .unknown:
                     break
                 @unknown default:
                     break
                 }
+            }
+        }
+        isPlaying = playsAtOnce
+        playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player === player else { return }
+                self.playingChanged(isPaused: player.timeControlStatus == .paused)
             }
         }
         durationObservation = item.observe(\.duration, options: [.new, .initial]) { [weak self] item, _ in
@@ -215,6 +257,25 @@ public final class RecordingPlaybackEngine {
             Task { @MainActor [weak self] in
                 self?.duration = secs
             }
+        }
+    }
+
+    /// AVPlayer reports a pause also in passing: `pause()` and `play()` take effect later, so
+    /// the report of the one before can come after the next, and its controls pause while the
+    /// person moves through the clip. Pictures would start to load beside the clip each time.
+    private func playingChanged(isPaused: Bool) {
+        guard isPaused else {
+            pauseTask?.cancel()
+            pauseTask = nil
+            isPlaying = true
+            return
+        }
+        guard isPlaying, pauseTask == nil else { return }
+        pauseTask = Task { [weak self, pauseHasLasted] in
+            await pauseHasLasted()
+            guard !Task.isCancelled, let self else { return }
+            pauseTask = nil
+            isPlaying = false
         }
     }
 
@@ -245,6 +306,14 @@ public final class RecordingPlaybackEngine {
             }
             try? await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    /// The system's own text can name the clip's file, so only a failed request gets a text of its own.
+    nonisolated static func message(for error: (any Error)?) -> String {
+        guard let error, ConnectFailureMessage.isRequest(error) else {
+            return "The clip may be damaged, or the camera may still be saving it. Try again in a moment."
+        }
+        return ConnectFailureMessage.text(for: error)
     }
 
     private func beginLoaderPolling() {
@@ -298,14 +367,15 @@ public final class RecordingPlaybackEngine {
     private func teardown() {
         loaderPollTask?.cancel()
         loaderPollTask = nil
-        if let observer = timeObserver, let player {
-            player.removeTimeObserver(observer)
-        }
-        timeObserver = nil
         statusObservation?.invalidate()
         statusObservation = nil
         durationObservation?.invalidate()
         durationObservation = nil
+        playingObservation?.invalidate()
+        playingObservation = nil
+        pauseTask?.cancel()
+        pauseTask = nil
+        isPlaying = false
         player?.pause()
         loader?.cancel()
         loader = nil

@@ -75,9 +75,12 @@ struct DemoHomeTests {
         let later = try #require(SampleCamera(footage: sample.footage, started: Self.noon + 600))
         #expect(SampleCamera.clips(before: Self.noon).allSatisfy { later.video(ofClip: $0.fileName) == later.video($0.channel.number) })
         #expect(later.video(ofClip: "Mp4Record/other.mp4") == nil)
-        let key = CameraFilterBar.CameraChannelKey(deviceID: DemoHome.cameraID, channel: 1, label: "Driveway")
-        let all = await AllRecordingsLoader.load(tasks: [.init(session: session, camera: key)], day: Self.noon)
+        let key = CameraChannelKey(deviceID: DemoHome.cameraID, channel: 1, label: "Driveway")
+        var all: [ScopedRecording] = []
+        let sources = [AllRecordingsLoader.ChannelSource(source: session, camera: key, channelUID: nil)]
+        for await answer in AllRecordingsLoader.clipsStream(from: sources, day: Self.noon) { all += answer.clips ?? [] }
         #expect(all.map(\.file.triggers) == [[.vehicle]])
+        #expect(await session.lowClip(for: clip, channel: 0) == nil)
     }
     @Test("Anything else asked of its camera is answered inside the app")
     func refuses() async throws {
@@ -99,6 +102,7 @@ struct DemoHomeTests {
         #expect(store.places.alerts !== NotificationHistory.shared)
         #expect(store.places.recordings !== RecordingIndex.shared)
         #expect(store.places.searches !== NLSearchHistory.shared)
+        #expect(store.places.recordingLists !== RecordingsCache.shared)
         #expect(store.preferences.defaults is MemoryDefaults)
         #expect(HomePlaces.user.sample == nil)
     }

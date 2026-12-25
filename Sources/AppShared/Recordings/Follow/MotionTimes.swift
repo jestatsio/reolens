@@ -4,7 +4,7 @@ import ReolinkBaichuan
 
 /// One stretch of motion, inside one file.
 public struct MotionSpan: Identifiable, Hashable, Sendable {
-    public let camera: CameraFilterBar.CameraChannelKey, file: SearchFile, start: Date, end: Date
+    public let camera: CameraChannelKey, file: SearchFile, start: Date, end: Date
     /// Empty when the camera doesn't say.
     public let detections: [DetectionType]
 
@@ -31,7 +31,7 @@ enum MotionTimes {
         files: [SearchFile],
         alarms: [BaichuanAlarmVideoFile],
         alerts: [Alert],
-        camera: CameraFilterBar.CameraChannelKey,
+        camera: CameraChannelKey,
         in day: DateInterval
     ) -> [MotionSpan] {
         var names = Set<String>()

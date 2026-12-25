@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and remove cameras where you watch them. The Mac keeps its Settings window.
 - **One camera list on every device,** with search, connection, battery, motion
   and the last alert. Reolens opens the camera you watched last on the Mac, too.
+- **Recordings shows each day as pictures,** sorted into evening, afternoon,
+  morning and night, with one calendar and one Filter menu. It says what was
+  seen in every camera's clips. "Pet" is now called "Animal".
+- **A clip opens large, with its details beside it.** On the Mac it gets its own
+  window, and you can open several. On iPhone and iPad the day's other clips are
+  one tap away.
 - **Removing a camera asks first.**
 - **The daily summary and the changed-certificate question look like the rest of
   the system,** with larger text that follows your text size. VoiceOver reads the
@@ -121,6 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   old picture. It now keeps loading until the right one is there.
 - **Live video no longer repeats a refused password.** Cameras lock the
   account after a few wrong ones. Reolens now stops and says what to do.
+- **Recordings says when a camera's clips couldn't be loaded,** instead of
+  showing an empty day, and offers Try Again.
 - **A camera that doesn't answer shows an error** instead of loading forever,
   also on Apple TV.
 - **Live video comes back after a short break.** A tile in the camera grid

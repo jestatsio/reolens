@@ -504,7 +504,7 @@ struct SampleStill: View {
             .task(id: file) { jpeg = await Self.read(file) }
     }
 
-    nonisolated private static func read(_ file: URL) async -> Data? {
+    nonisolated static func read(_ file: URL) async -> Data? {
         // safe: without its picture, the tile stays black until the video starts.
         try? Data(contentsOf: file)
     }

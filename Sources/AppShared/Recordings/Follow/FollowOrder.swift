@@ -14,7 +14,7 @@ enum FollowOrder {
 
     /// `spans` must be `sorted`. The caller starts at `max(time, span.start)`.
     static func next(
-        after camera: CameraFilterBar.CameraChannelKey?,
+        after camera: CameraChannelKey?,
         at time: Date,
         in spans: [MotionSpan],
         without skipped: Set<MotionSpan.ID> = []

@@ -107,17 +107,12 @@ struct BookmarkAutoDownloaderTests {
 
     // MARK: - Sharing
 
-    @Test("sharing needs the offline copy, and cuts it from its start")
-    func shareOfflineCopy() throws {
+    @Test("sharing cuts the offline copy from its start")
+    func shareOfflineCopy() {
         let bookmark = RecordingBookmark(cameraID: UUID(), channel: 0, startEpoch: 1_000, endEpoch: 1_060)
-        #expect(BookmarkClipTransferable.make(bookmark: bookmark, cameraName: "Driveway") == nil)
-
-        let url = BookmarkAutoDownloader.localFileURL(for: bookmark)
-        try Data("\0\0\0 ftyp synthetic".utf8).write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-        let source = try #require(BookmarkClipTransferable.make(bookmark: bookmark, cameraName: "Driveway")?.request.sources.first)
-        #expect(source.url == url)
-        #expect(source.range == 0...60)
+        let sources = BookmarkClipTransferable(bookmark: bookmark, cameraName: "Driveway").request.sources
+        #expect(sources.map(\.url) == [BookmarkAutoDownloader.localFileURL(for: bookmark)])
+        #expect(sources.map(\.range) == [0...60])
     }
 
     // MARK: - removeBookmark cleanup

@@ -577,6 +577,131 @@ extension EndToEndTests {
             await overBaichuan.disconnect()
         }
 
+        @Test("the calendar's dots are the days of the month that was asked for, and a hub that stays busy gives none")
+        func daysWithClips() async throws {
+            await camera.answer("Search", with: .text(#"""
+            [{"cmd":"Search","code":0,"value":{"SearchResult":{"channel":2,"Status":[
+              {"year":2025,"mon":11,"table":"111111111111111111111111111111"},
+              {"year":2025,"mon":12,"table":"0010000000000000000000010000000"}
+            ]}}}]
+            """#), .refused("Search", -17, "rcv failed"), .refused("Search", -17, "rcv failed"))
+            let session = makeSession()
+            let december = try #require(Calendar.gregorian.date(from: DateComponents(year: 2025, month: 12, day: 9)))
+            #expect(await session.days(withClipsIn: december, channel: 2) == [3, 24])
+            #expect(await session.days(withClipsIn: december, channel: 2).isEmpty)
+            await expectRequests(["Login", "Search tok-1", "Search tok-1", "Search tok-1"])
+            // Nothing was recorded yet, so the camera isn't asked.
+            #expect(await session.days(withClipsIn: Date().addingTimeInterval(40 * 86_400), channel: 2).isEmpty)
+            await expectRequests(["Login", "Search tok-1", "Search tok-1", "Search tok-1"])
+        }
+
+        @Test("the calendar asks a busy hub once more")
+        func daysOnceBusy() async throws {
+            await camera.answer("Search", with: .refused("Search", -17, "rcv failed"), .text(#"""
+            [{"cmd":"Search","code":0,"value":{"SearchResult":{"channel":0,"Status":[
+              {"year":2025,"mon":12,"table":"0010000000000000000000000000000"}
+            ]}}}]
+            """#))
+            let december = try #require(Calendar.gregorian.date(from: DateComponents(year: 2025, month: 12, day: 9)))
+            #expect(await makeSession().days(withClipsIn: december, channel: 0) == [3])
+        }
+
+        @Test("the Low clip of an opened clip is the one that overlaps it, also when the hub was busy at first")
+        func lowClip() async throws {
+            func time(_ minute: Int, _ second: Int) -> String {
+                #"{"year":2025,"mon":12,"day":24,"hour":8,"min":\#(minute),"sec":\#(second)}"#
+            }
+            await camera.answer("Search", with: .refused("Search", -17, "rcv failed"), .text(#"""
+            [{"cmd":"Search","code":0,"value":{"SearchResult":{"channel":0,"File":[
+              {"name":"before","StartTime":\#(time(9, 0)),"EndTime":\#(time(10, 2))},
+              {"name":"low","StartTime":\#(time(10, 2)),"EndTime":\#(time(10, 31))}
+            ]}}}]
+            """#), .refused("Search", -9, "not support"))
+            let high = try JSONDecoder().decode(SearchFile.self, from: Data(
+                #"{"name":"high","StartTime":\#(time(10, 0)),"EndTime":\#(time(10, 30))}"#.utf8
+            ))
+            let session = makeSession()
+            var waits = 0
+            #expect(await session.lowClip(for: high, channel: 0, waitWhileBusy: { waits += 1 })?.name == "low")
+            #expect(waits == 1)
+            #expect(await session.lowClip(for: high, channel: 0, waitWhileBusy: {}) == nil)
+            #expect(session.searchLine.waitingCount == 0)
+        }
+
+        @Test("a search knows a camera that can't be reached from one that refuses", arguments: ["Login", "Search"])
+        func unreachable(at command: String) async {
+            await camera.alwaysAnswer(command, with: .closedPort)
+            let session = makeSession(), day = Date()
+            func search() async -> RecordingsSearchOutcome {
+                await session.search(channel: 0, streamType: "main", start: day, end: day, captureRaw: false)
+            }
+            let gone = await search()
+            guard case .unreachable = gone else {
+                Issue.record("not known as unreachable")
+                return
+            }
+            await camera.alwaysAnswer(command, with: .refused(command, -9, "not support"))
+            let refused = await search()
+            guard case .failure = refused else {
+                Issue.record("a refusal isn't a failed connection")
+                return
+            }
+        }
+
+        @Test("a camera's searches wait in one line, and the one for an opened clip goes first")
+        func searchesInLine() async throws {
+            await camera.alwaysAnswer("Search", with: .text(
+                #"[{"cmd":"Search","code":0,"value":{"SearchResult":{"channel":0,"Status":[],"File":[]}}}]"#
+            ))
+            let session = makeSession(), day = try #require(Calendar.gregorian.date(from: DateComponents(year: 2025, month: 12, day: 9)))
+            let clip = SearchFile(name: "high", StartTime: ReolinkTime(date: day), EndTime: ReolinkTime(date: day.addingTimeInterval(30)))
+            var finished: [String] = []
+            let gate = AsyncStream.makeStream(of: Void.self)
+            // It has its turn when this line is done.
+            let running = Task.immediate { try await session.searchLine.run { for await _ in gate.stream {} } }
+            /// Stands in line before this returns.
+            func start(_ name: String, _ search: @escaping @MainActor () async -> Void) async -> Task<Void, Never> {
+                let before = session.searchLine.waitingCount
+                let task = Task {
+                    await search()
+                    finished.append(name)
+                }
+                while session.searchLine.waitingCount == before { await Task.yield() }
+                return task
+            }
+            let tasks = [
+                await start("list") { _ = await session.search(channel: 0, streamType: "main", start: day, end: day, captureRaw: false) },
+                await start("days") { _ = await session.days(withClipsIn: day, channel: 0) },
+                await start("opened") { _ = await session.lowClip(for: clip, channel: 0) },
+            ]
+            await expectRequests([])
+            gate.continuation.finish()
+            try await running.value
+            for task in tasks { await task.value }
+            #expect(finished == ["opened", "list", "days"])
+        }
+
+        @Test("a camera whose web API is back can be searched once it has connected")
+        func webAPIIsBack() {
+            let session = makeSession(transport: .baichuan)
+            #expect(session.hasNoWebAPI)
+            session.status = .connected
+            #expect(!session.hasNoWebAPI)
+        }
+
+        @Test("a device waits for its first try only once, also when that was refused, and not after a disconnect")
+        func waitsForFirstTry() async {
+            await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
+            let session = makeSession()
+            #expect(session.status == .disconnected)
+            #expect(session.expectedStatus == .connecting)
+            await session.connect()
+            #expect(session.expectedStatus == session.status)
+            await session.disconnect()
+            #expect(session.status == .disconnected)
+            #expect(session.expectedStatus == .disconnected)
+        }
+
         // MARK: - A refused password, over Baichuan
 
         @Test("Baichuan: a refused password ends the connect, with no login over the web API, and comes back")
@@ -601,8 +726,11 @@ extension EndToEndTests {
         func baichuanEvents() async {
             let baichuan = BaichuanLogins(accepted: 1)
             let session = makeSession(transport: .baichuan, baichuan: baichuan)
+            // So it was the last time.
+            #expect(session.hasNoWebAPI)
             await session.connect()
             #expect(session.usingBaichuanControl)
+            #expect(session.hasNoWebAPI)
             await wait { clock.waits == [.seconds(300)] }
             #expect(await baichuan.count == 3)
             #expect(session.status == .error(ConnectFailureMessage.text(for: .authRejected)))

@@ -84,7 +84,7 @@ struct ClipFrame: Sendable {
         }
     }
 
-    private static func jpegData(_ image: CGImage) -> Data? {
+    static func jpegData(_ image: CGImage) -> Data? {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
