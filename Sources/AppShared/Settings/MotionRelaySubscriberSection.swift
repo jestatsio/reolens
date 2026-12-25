@@ -76,7 +76,7 @@ public struct MotionRelaySubscriberSection: View {
 
         let content = UNMutableNotificationContent()
         content.title = "Reolens test notification"
-        content.body = "Tap this to confirm push delivery works on this device."
+        content.body = "\(Pointer.tap) this to confirm push delivery works on this device."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: "reolens.diagnostics.test.\(UUID().uuidString)",

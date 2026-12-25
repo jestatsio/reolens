@@ -11,8 +11,7 @@ import XCTest
 /// - **Recordings**: empty-state copy, AI filter pills present.
 /// - **Notifications**: Settings → Notifications → Diagnostics
 ///   sections render without crashing on first appear.
-/// - **Notification log**: opens, shows "No notifications yet" empty
-///   state.
+/// - **Activity**: opens from Settings.
 ///
 /// Each test launches a fresh app instance so state from prior
 /// scenarios doesn't bleed.
@@ -65,10 +64,10 @@ final class ReolensiOSUITests: XCTestCase {
         )
     }
 
-    // MARK: - Notification log reachable
+    // MARK: - Activity reachable
 
     @MainActor
-    func testNotificationLogPushesANavigationDestination() throws {
+    func testSettingsOpensActivity() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-ReolensUITestMode", "1"]
         app.launch()
@@ -79,28 +78,24 @@ final class ReolensiOSUITests: XCTestCase {
         }
         settings.tap()
 
-        // The notification-log row sits below the fold; scroll the
+        // The Activity row sits below the fold; scroll the
         // form until it's visible. Cap the scroll attempts so a
         // genuinely-missing row fails fast instead of looping.
-        let logRow = app.staticTexts["View notification history"]
+        let row = app.staticTexts["Activity"]
         var attempts = 0
-        while !logRow.exists, attempts < 8 {
+        while !row.exists, attempts < 8 {
             app.swipeUp()
             attempts += 1
         }
-        guard logRow.waitForExistence(timeout: 5) else {
-            XCTFail("Notification log row should be reachable from Settings")
+        guard row.waitForExistence(timeout: 5) else {
+            XCTFail("Activity should be reachable from Settings")
             return
         }
-        logRow.tap()
+        row.tap()
 
-        // The view should push a NavigationStack destination. We
-        // assert reachability without depending on the specific
-        // empty-state copy.
-        let nav = app.navigationBars.firstMatch
         XCTAssertTrue(
-            nav.waitForExistence(timeout: 5),
-            "Notification log should push a navigation destination"
+            app.navigationBars["Activity"].waitForExistence(timeout: 5),
+            "The row should push Activity"
         )
     }
 

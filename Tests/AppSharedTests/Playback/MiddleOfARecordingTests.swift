@@ -74,6 +74,28 @@ struct MiddleOfARecordingTests {
         #expect(parts.reduce(0) { $0 + $1.count } < clip.count / 2)
     }
 
+    /// After about 9 seconds AVPlayer ends the jump without its picture, and still shows the start of the clip.
+    @Test("isn't ready before the picture is there, however slow the camera is", arguments: [true, false])
+    func slowPicture(playsAtOnce: Bool) async throws {
+        let clip = try await Self.tenMinutes.value, middle = middle(of: clip)
+        let (camera, _) = try LoopbackCamera.serve(clip) { start in
+            if middle.contains(start) { Thread.sleep(forTimeInterval: 12) }
+            return nil
+        }
+        defer { camera.listener.cancel() }
+        let engine = RecordingPlaybackEngine(recording: recording(try #require(await camera.start())), startsAt: 300, playsAtOnce: playsAtOnce, keepsClip: false)
+        engine.start()
+        let item = try #require(engine.player?.currentItem), output = AVPlayerItemVideoOutput(outputSettings: nil)
+        item.add(output)
+        let picture = try await atNextStatus(of: engine) {
+            var shown = CMTime.invalid
+            return output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: &shown) == nil ? nil : shown.seconds
+        }
+        #expect(engine.status == .ready)
+        #expect((297...301).contains(try #require(picture)))
+        engine.stop()
+    }
+
     @Test("plays at once only if asked to", arguments: ["on this device", "in the cache", "on the camera"], [true, false])
     func playsAtOnce(place: String, playsAtOnce: Bool) async throws {
         let id = UUID(), url = URL(string: "http://127.0.0.1:9/clip.mp4?source=a.mp4")!

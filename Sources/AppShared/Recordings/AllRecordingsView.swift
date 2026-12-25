@@ -186,7 +186,7 @@ public struct AllRecordingsView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-            DatePicker("", selection: $selectedDate, displayedComponents: .date)
+            DatePicker("Day", selection: $selectedDate, in: ...Date(), displayedComponents: .date)
                 .labelsHidden()
             if isStreaming || isLoading {
                 ProgressView().controlSize(.small)
@@ -254,7 +254,7 @@ public struct AllRecordingsView: View {
             ContentUnavailableView(
                 "No bookmarks",
                 systemImage: "bookmark.slash",
-                description: Text("Long-press a recording and choose Bookmark this clip to save it for later. Toggle Bookmarks off to see recordings instead.")
+                description: Text("\(Pointer.openMenu) a recording and choose Bookmark this clip to save it for later. Toggle Bookmarks off to see recordings instead.")
             )
         } else if !showBookmarks, rows.isEmpty, !isLoading, !isStreaming {
             ContentUnavailableView(
@@ -266,7 +266,7 @@ public struct AllRecordingsView: View {
             ContentUnavailableView(
                 "No matching items",
                 systemImage: "line.3.horizontal.decrease.circle",
-                description: Text("Nothing matches the selected filters. Tap a chip to remove it.")
+                description: Text("Nothing matches the selected filters. Turn off a filter to see more.")
             )
         } else {
             List(filteredItems) { item in
@@ -373,7 +373,7 @@ public struct AllRecordingsView: View {
 
     private var bookmarksToggleHelp: String {
         switch (bookmarks.isEmpty, showBookmarks) {
-        case (true, _): return "No bookmarks yet — long-press / right-click a recording to bookmark it."
+        case (true, _): return "No bookmarks yet — \(Pointer.openMenu.lowercased()) a recording to bookmark it."
         case (false, true): return "Showing bookmarks only (\(bookmarks.count)). Toggle off to see recordings."
         case (false, false): return "Show bookmarks only (\(bookmarks.count) saved). Toggle to switch the feed from recordings to bookmarks."
         }
@@ -877,7 +877,7 @@ public struct AllRecordingsView: View {
             ? ""
             : ", tags: \(hit.detectionTags.map(\.rawValue).joined(separator: ", "))"
         let bookmarkSuffix = hit.hasBookmark ? ", bookmarked" : ""
-        return "\(hit.cameraName) recording at \(when)\(tags)\(bookmarkSuffix). Double-tap to play."
+        return "\(hit.cameraName) recording at \(when)\(tags)\(bookmarkSuffix)"
     }
 
     private func refreshDigest(for rows: [ScopedRecording]) {

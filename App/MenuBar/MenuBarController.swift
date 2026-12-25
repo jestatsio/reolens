@@ -153,11 +153,7 @@ final class MenuBarController {
     private func showMainWindow() {
         popover?.performClose(nil)
         NSApp.activate(ignoringOtherApps: true)
-        // Bring an existing window forward; if none, the system creates
-        // one because WindowGroup tracks the app activation. Iterating
-        // visible windows is safer than `NSApp.windows[0]`, which
-        // returns popovers and About panels too.
-        for window in NSApp.windows where window.title == "Reolens" {
+        if let window = MainWindow.all.allObjects.first(where: { $0.isVisible || $0.isMiniaturized }) {
             window.makeKeyAndOrderFront(nil)
             return
         }
@@ -397,3 +393,18 @@ private struct MenuBarPopoverView: View {
 
 import ReolinkAPI
 #endif
+
+/// Put behind the main screen, it lets the menu bar find the window. The title
+/// can't tell: it is the name of the camera on screen.
+struct MainWindow: NSViewRepresentable {
+    static let all = NSHashTable<NSWindow>.weakObjects()
+
+    func makeNSView(context: Context) -> NSView { Marker() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            if let window { MainWindow.all.add(window) }
+        }
+    }
+}

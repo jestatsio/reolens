@@ -56,6 +56,7 @@ public struct MonthRecordingDensity: View {
                         isSelected: day == selectedDay,
                         isToday: isCurrentMonth && day == today
                     )
+                    .disabled(isCurrentMonth && day > today)
                 }
             }
             .padding(.horizontal, 12)

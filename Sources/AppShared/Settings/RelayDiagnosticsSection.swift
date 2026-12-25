@@ -393,7 +393,7 @@ enum DiagnosticsFormatter {
             // The companion-app fallback in `didReceiveRemoteNotification`
             // still records the event in the in-app history.
             return "The push arrived faster than CloudKit could replicate the record. " +
-                "If the in-app notification history shows the event, the relay is healthy — " +
+                "If Activity lists the event, the relay is healthy and " +
                 "the banner just couldn't be enriched in time. (Less common: a " +
                 "Development/Production iCloud environment mismatch between iOS and the publishing Mac.)"
         }

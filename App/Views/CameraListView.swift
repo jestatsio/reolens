@@ -33,6 +33,7 @@ struct CameraListView: View {
                     // because they don't touch hit-testing.
                     DeviceSidebarRow(
                         entry: entry,
+                        searchText: searchText,
                         passwordEntryEntry: $passwordEntryEntry,
                         isReordering: $isReordering,
                         draggingDevice: $draggingDevice
@@ -43,6 +44,9 @@ struct CameraListView: View {
             }
         }
         .listStyle(.sidebar)
+        .overlay {
+            if displayedCameras.isEmpty, !store.cameras.isEmpty { ContentUnavailableView.search(text: searchText) }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if isReordering {
@@ -82,6 +86,7 @@ struct CameraListView: View {
 struct DeviceSidebarRow: View {
     @Environment(CameraStore.self) private var store
     let entry: CameraEntry
+    let searchText: String
     @Binding var passwordEntryEntry: CameraEntry?
     @Binding var isReordering: Bool
     @Binding var draggingDevice: UUID?
@@ -92,13 +97,11 @@ struct DeviceSidebarRow: View {
         // are empty. Empty slots come back with no name and no typeInfo and
         // would otherwise pollute the sidebar with "Channel N" entries we
         // can't actually do anything with — filter them here.
-        let channels = (session?.channels ?? []).filter { ch in
-            (ch.name?.isEmpty == false) || (ch.typeInfo?.isEmpty == false)
-        }
+        let channels = session?.liveChannels ?? []
 
         if channels.count > 1 {
             DisclosureGroup(isExpanded: bindingForExpansion(deviceID: entry.id)) {
-                ForEach(channels) { channel in
+                ForEach(store.channels(of: entry.id, matching: searchText)) { channel in
                     ChannelSidebarRow(deviceID: entry.id, channel: channel)
                         // 0.5.1 — extend the hit-test region to the full
                         // row so clicking anywhere in the channel row
@@ -193,9 +196,11 @@ struct DeviceSidebarRow: View {
     /// first sight; collapse state syncs across the user's devices via
     /// `HubExpansionStore` (NSUbiquitousKeyValueStore-backed).
     private func bindingForExpansion(deviceID: UUID) -> Binding<Bool> {
-        Binding(
-            get: { store.hubExpansion.isExpanded(deviceID: deviceID) },
-            set: { store.hubExpansion.setExpanded($0, for: deviceID) }
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Binding(
+            // A collapsed hub would hide the camera that was found.
+            get: { isSearching || store.hubExpansion.isExpanded(deviceID: deviceID) },
+            set: { if !isSearching { store.hubExpansion.setExpanded($0, for: deviceID) } }
         )
     }
 }

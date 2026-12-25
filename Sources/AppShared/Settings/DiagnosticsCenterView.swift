@@ -271,6 +271,6 @@ private struct DiagnosticsCategoryPill: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(category.rawValue) — \(count) record\(count == 1 ? "" : "s"). \(isSelected ? "Selected. Tap to clear filter." : "Tap to filter.")")
+        .accessibilityLabel("\(category.rawValue) — \(count) record\(count == 1 ? "" : "s"). \(isSelected ? "Selected." : "")")
     }
 }

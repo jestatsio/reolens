@@ -13,13 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   VoiceOver has zoom actions on every device.
 - **Move Earlier and Move Later in a camera's menu,** to rearrange the grid
   without dragging.
-- **More on iPhone and iPad:** a Rotate button, and a header with the model,
-  firmware, motion and detections of a camera opened from the grid.
-- **More on the Mac:** you can hide the camera controls, and a slow connection
-  shows "Still connecting…" with Try Again.
+- **Camera controls over the video.** They fade out when you don't use them and
+  come back when you tap the video or move the pointer. One round pad moves the
+  camera in eight directions, and you can steer without letting go. On an
+  upright iPhone the controls stay below the video. Controls that a camera
+  doesn't have are hidden.
+- **More on iPhone and iPad:** Rotate in the camera's … menu, and a header
+  with the model, firmware, motion and detections of a camera opened from the
+  grid.
+- **More on the Mac:** you can hide the camera controls in the … menu, and a
+  slow connection shows "Still connecting…" with Try Again.
 - **Reolens finds your cameras by name.** Each camera shows up as soon as it
   is found, with the name you gave it in the Reolink app. Choose several at
   once, and Reolens signs in to all of them with one password.
+- **Change a camera's address.** When a camera or hub can't be reached, "Change
+  Address…" moves it to its new address. It keeps its name, password and settings.
 
 ### Changed
 
@@ -35,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Mac, iPhone and iPad share one camera screen and one grid.** Live,
   Recordings and Settings are a picker at the top. The second tab bar on
   iPhone and iPad is gone. On the Mac, the grid's controls are in the toolbar.
+- **The notification log is now Activity.** Tap an alert to open its camera at
+  that time, or live video while the alert is less than a minute old. New
+  alerts appear by themselves, and one menu holds the filters.
 - **A failed connection shows its reason** with Update Password and Try Again
   on every device.
 - **⌘R is only in the menu bar,** where it refreshes every camera.
@@ -58,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   recordings are on screen or you tap two alerts quickly. If the hub is busy,
   Reolens waits a moment and asks once more. Tapping the same alert again
   plays its clip again.
+- **An alert for a camera that is gone no longer opens another camera.** It
+  opens the hub's grid.
+- **Activity says so when its log can't be read,** instead of claiming there
+  are no alerts.
 - **Battery cameras play in fullscreen on iPhone and iPad.**
 - **A camera in its own window connects by itself.**
 - **VoiceOver says whether a camera in the grid is offline, asleep, not
@@ -66,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   hub.**
 - **Bookmarks and Refresh are visible in Recordings on iPhone and iPad.**
 - **On iPhone, a tile no longer stays dimmed after you open its menu.**
+- **A recording waits for its picture.** With a slow camera, switching between
+  Low and High in the middle of a clip could leave the player empty or on an
+  old picture. It now keeps loading until the right one is there.
 - **Live video no longer repeats a refused password.** Cameras lock the
   account after a few wrong ones. Reolens now stops and says what to do.
 - **A camera that doesn't answer shows an error** instead of loading forever,
@@ -75,6 +93,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Cameras no longer disappear when two of your devices save the camera list
   at the same time.** Reolens now joins both lists. A camera you removed just
   before may come back once.
+- **Dual-lens cameras are no longer upside down in live video.** If you turned
+  one yourself to correct that, turn it back once. Apple TV shows them upright
+  too.
+- **Live video shows the whole picture.** It cut off the sides of dual-lens
+  cameras. In the 2×2 to 5×5 layouts those still fill their tiles.
+- **Privacy zones are drawn on the whole picture, as the camera sees it.**
+  Zones could end up in another place on dual-lens cameras.
+- **You can leave the weekly schedules on the Mac.** They had no way back. A
+  camera that doesn't share its schedule says so. Dragging over the hours now
+  changes the ones under the pointer, and a whole day fits on an iPhone.
+- **Search finds the cameras on a hub** by their own names.
+- **⌘1 to ⌘9 also open the cameras on a hub.**
+- **Low and High play the same moment** of a recording, also when the camera
+  cut the two at different times.
+- **The recording player shows the camera's name** and the date once.
+- **The notification history says when it can't be read.** It looked empty.
+- **VoiceOver reads Live, Recordings and Settings** instead of the names of
+  their symbols.
+- **Open Reolens in the Mac's menu bar shows the window you have.**
 - **Long recordings start after about a second.** Reolens used to load the
   whole clip first and could give up on a slow connection.
 - **A recording that stops loading says so** instead of waiting forever.

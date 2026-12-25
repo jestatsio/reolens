@@ -9,24 +9,13 @@ import Foundation
 ///   fresh instance pointed at the same `UserDefaults`.
 /// - Defaults to `false` for both flags (matches the existing
 ///   user-visible default).
-/// - Test isolation: each test gets a unique `UserDefaults` suite so
+/// - Test isolation: each test gets its own `MemoryDefaults` so
 ///   state doesn't bleed across `@Test`s.
 @MainActor
 @Suite("AppPreferences")
 struct AppPreferencesTests {
 
-    /// Build a `UserDefaults` instance pinned to a unique suite name
-    /// so each `@Test` runs in isolation. Mirrors the `makeFreshURL`
-    /// pattern used by `NotificationHistoryTests` and the new
-    /// `RecordingIndexTests`.
-    private func makeFreshDefaults() -> UserDefaults {
-        let suiteName = ThrowawayDefaults.path("app-prefs")
-        let defaults = UserDefaults(suiteName: suiteName)!
-        // Belt-and-braces — even with a unique suite name, blow away
-        // any residual entries before the test runs.
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
-    }
+    private func makeFreshDefaults() -> UserDefaults { MemoryDefaults() }
 
     // MARK: - Defaults
 

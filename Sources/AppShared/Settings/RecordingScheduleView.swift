@@ -21,7 +21,6 @@ public struct RecordingScheduleView: View {
         self.channel = channel
     }
 
-    @Environment(\.dismiss) private var dismiss
     @State private var working: WeeklySchedule = WeeklySchedule()
     @State private var original: WeeklySchedule = WeeklySchedule()
     @State private var loadPhase: SchedulePhase = .loading
@@ -42,26 +41,25 @@ public struct RecordingScheduleView: View {
             case .ready, .unsupported:
                 editor
 
+            case .unavailable:
+                ContentUnavailableView(
+                    "No Recording Schedule", systemImage: "calendar.badge.exclamationmark",
+                    description: Text("This camera doesn't share its recording schedule. You may be able to change it in the Reolink app.")
+                )
+
             case .error(let msg):
                 ContentUnavailableView {
                     Label("Couldn't read schedule", systemImage: "exclamationmark.triangle")
                 } description: {
-                    VStack(spacing: 8) {
-                        Text(msg).font(.caption).textSelection(.enabled)
-                        Text("This usually means the camera or hub didn't answer the request. Try again, or check the camera is reachable on the live tab.")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
+                    Text(msg).textSelection(.enabled)
                 } actions: {
-                    HStack(spacing: 12) {
-                        Button("Retry") { Task { await load() } }
-                            .buttonStyle(.borderedProminent)
-                        Button("Go back") { dismiss() }
-                    }
+                    Button("Try Again") { Task { await load() } }
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }
         .padding()
+        .interactiveDismissDisabled(working != original)
         .task { await load() }
         .overlay(alignment: .bottom) {
             if let applyToast {
@@ -79,13 +77,13 @@ public struct RecordingScheduleView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Tap or drag cells to toggle. Each cell is one hour, Sunday → Saturday × 00:00 → 23:00.")
+            Text("Each square is one hour. \(Pointer.tap) or drag squares to turn them on or off.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             WeeklyScheduleEditor(
                 schedule: $working,
                 readOnlyReason: loadPhase == .unsupported
-                    ? "Recording schedules aren't supported on this camera's firmware. Showing the current schedule for reference."
+                    ? "This camera doesn't let other apps change its recording schedule."
                     : nil
             )
             HStack(spacing: 12) {
@@ -127,15 +125,18 @@ public struct RecordingScheduleView: View {
                     .schedule(.loadFailed(reason: "bitmap shape unparseable")),
                     context: "recordingSchedule.load"
                 )
-                degradeToUnsupported()
+                showUnavailable()
                 return
             }
             original = parsed
             working = parsed
             loadPhase = .ready
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
-            degradeToUnsupported()
-        } catch is DecodingError {
+            showUnavailable()
+        } catch ReolinkClientError.emptyResponse {
+            // An answer without a schedule in it.
+            showUnavailable()
+        } catch ReolinkClientError.malformedResponse {
             // 0.6.1 — Firmware returned a payload that doesn't fit
             // either documented `Rec` shape. Per AGENTS.md §7 this is
             // a firmware variance, not a network problem — degrade to
@@ -144,7 +145,7 @@ public struct RecordingScheduleView: View {
                 .schedule(.loadFailed(reason: "undocumented Rec wire shape")),
                 context: "recordingSchedule.load"
             )
-            degradeToUnsupported()
+            showUnavailable()
         } catch {
             let codes = ConnectErrorDetail.codes(for: error)
             log.error("GetRec failed: \(codes, privacy: .public)")
@@ -156,13 +157,11 @@ public struct RecordingScheduleView: View {
         }
     }
 
-    /// Reset state to an empty schedule and flag the view read-only.
-    /// Used for both the explicit Reolink `-9 notSupport` path and
-    /// the 0.6.1 firmware-shape-mismatch fallback.
-    private func degradeToUnsupported() {
+    /// The camera refused to tell its schedule, or told it in an unknown form.
+    private func showUnavailable() {
         original = WeeklySchedule()
         working = original
-        loadPhase = .unsupported
+        loadPhase = .unavailable
     }
 
     private func apply() async {
@@ -184,6 +183,8 @@ public struct RecordingScheduleView: View {
             }
         } catch ReolinkClientError.commandFailed(_, let cgi) where cgi.rspCode == CGIErrorCode.notSupport.rawValue {
             applyError = "Camera firmware rejected the write — schedule isn't writable here. (Reolink error -9)"
+            // Show what the camera has, not what it refused.
+            working = original
             loadPhase = .unsupported
         } catch {
             applyError = ConnectFailureMessage.text(for: error)

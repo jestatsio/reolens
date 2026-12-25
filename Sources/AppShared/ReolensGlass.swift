@@ -113,6 +113,18 @@ public extension View {
             .glassEffect(.regular, in: .capsule)
     }
 
+    /// The background of a camera control: clear glass over the video, with a dark
+    /// layer so that white symbols read on a bright picture. A plain fill below it.
+    @ViewBuilder
+    func reolensCameraControl(isOverVideo: Bool, in shape: some Shape) -> some View {
+        if isOverVideo {
+            glassEffect(.clear, in: shape)
+                .background(.black.opacity(0.6), in: shape)
+        } else {
+            background(.quaternary, in: shape)
+        }
+    }
+
     /// Group a related set of glass surfaces so they morph together
     /// when they overlap during gestures or transitions.
     func reolensGlassContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

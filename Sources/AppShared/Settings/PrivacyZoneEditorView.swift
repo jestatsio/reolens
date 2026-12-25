@@ -48,7 +48,9 @@ public struct PrivacyZoneEditorView: View {
             .contentShape(.rect)
             .gesture(drawGesture(proxy: proxy))
         }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        // The shape of the whole picture. Cut to another shape, a zone would
+        // cover a different part of it than the one it was drawn on.
+        .aspectRatio(backgroundImage?.aspectRatio ?? 16.0 / 9.0, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
@@ -58,6 +60,7 @@ public struct PrivacyZoneEditorView: View {
         // a glass card lifted above the surrounding Form so the user
         // sees it as the focal point of the section.
         .reolensGlassCard()
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Motion privacy zone editor")
     }
 
@@ -87,7 +90,7 @@ public struct PrivacyZoneEditorView: View {
     }
 
     private func zoneOverlay(proxy: GeometryProxy) -> some View {
-        ForEach(model.zones) { zone in
+        ForEach(Array(model.zones.enumerated()), id: \.element.id) { index, zone in
             let frame = frameForZone(zone, in: proxy.size, dragOffset: dragOffsets[zone.id] ?? .zero)
             RoundedRectangle(cornerRadius: 6)
                 .fill(.red.opacity(0.20))
@@ -106,6 +109,7 @@ public struct PrivacyZoneEditorView: View {
                             .padding(4)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Remove zone \(index + 1)")
                 }
                 .frame(width: frame.width, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
@@ -184,6 +188,7 @@ public struct PrivacyZoneBackgroundImage: Sendable {
     public let nsImage: NSImage
     public init(nsImage: NSImage) { self.nsImage = nsImage }
     public var swiftUIImage: Image { Image(nsImage: nsImage) }
+    var aspectRatio: CGFloat? { nsImage.size.height > 0 ? nsImage.size.width / nsImage.size.height : nil }
 }
 #elseif canImport(UIKit)
 import UIKit
@@ -191,5 +196,6 @@ public struct PrivacyZoneBackgroundImage: Sendable {
     public let uiImage: UIImage
     public init(uiImage: UIImage) { self.uiImage = uiImage }
     public var swiftUIImage: Image { Image(uiImage: uiImage) }
+    var aspectRatio: CGFloat? { uiImage.size.height > 0 ? uiImage.size.width / uiImage.size.height : nil }
 }
 #endif

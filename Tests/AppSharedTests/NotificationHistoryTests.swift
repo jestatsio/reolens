@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Synchronization
 @testable import AppShared
 
 /// Tests for `NotificationHistory`. Each test gets a freshly-keyed
@@ -141,5 +142,54 @@ struct NotificationHistoryTests {
         let history = NotificationHistory(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
         let items = await history.snapshot()
         #expect(items.isEmpty)
+    }
+
+    /// How often `history` says it changed while `work` runs.
+    private static func changes(of history: NotificationHistory, during work: () async -> Void) async -> Int {
+        let count = Mutex(0)
+        let token = NotificationCenter.default.addObserver(forName: NotificationHistory.didChange, object: history, queue: nil) { _ in
+            count.withLock { $0 += 1 }
+        }
+        await work()
+        NotificationCenter.default.removeObserver(token)
+        return count.withLock { $0 }
+    }
+
+    @Test("A new alert, an opened one and Clear all each say so once")
+    func saysWhenItChanges() async {
+        let history = NotificationHistory(storeURL: Self.makeFreshURL())
+        let alert = Self.sampleRecord()
+        #expect(await Self.changes(of: history) { await history.record(alert) } == 1)
+        #expect(await Self.changes(of: history) { await history.markTapped(id: alert.id) } == 1)
+        #expect(await Self.changes(of: history) { await history.clear() } == 1)
+    }
+
+    @Test("Clear all says so for a file that can't be read, or its message would stay")
+    func clearingAnUnreadableFile() async throws {
+        let url = Self.makeFreshURL()
+        try Data("{".utf8).write(to: url)
+        let history = NotificationHistory(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
+        #expect(await Self.changes(of: history) { await history.clear() } == 1)
+    }
+
+    @Test("Nothing changed, nothing said")
+    func quietWhenNothingChanges() async {
+        let history = NotificationHistory(storeURL: Self.makeFreshURL())
+        #expect(await Self.changes(of: history) {
+            _ = await history.snapshot()
+            await history.markTapped(id: UUID())
+            await history.clear()
+        } == 0)
+    }
+
+    @Test("a log that can't be read isn't taken for an empty one, until it is cleared")
+    func unreadable() async throws {
+        let url = Self.makeFreshURL()
+        #expect(await NotificationHistory(storeURL: url).load() == [])
+        try Data("no log".utf8).write(to: url)
+        let history = NotificationHistory(storeURL: url, errors: AppErrorRecorder(storeURL: nil))
+        #expect(await history.load() == nil)
+        await history.clear()
+        #expect(await history.load() == [])
     }
 }

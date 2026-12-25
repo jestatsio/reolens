@@ -11,6 +11,7 @@ public struct CameraDetailView: View {
     @Environment(CameraStore.self) private var store
     @State private var recordingAt: Date?
     @State private var showsPasswordSheet = false
+    @State private var showsAddressSheet = false
     @State private var isSlow = false
 
     /// - Parameter recordingAt: Opens the camera's Recordings and plays the
@@ -39,6 +40,7 @@ public struct CameraDetailView: View {
                 if let session { await connect(session) }
             }
             .sheet(isPresented: $showsPasswordSheet) { EnterPasswordSheet(entry: entry) }
+            .sheet(isPresented: $showsAddressSheet) { ChangeAddressSheet(entry: entry) }
         } else {
             ContentUnavailableView("Camera not found", systemImage: "video.slash")
         }
@@ -61,7 +63,8 @@ public struct CameraDetailView: View {
         let name = session.entry.displayName
         switch CameraScreen.resolve(
             status: session.status, stage: session.connectionStage,
-            channels: session.channels.map(\.channel), focused: selection.channel
+            slots: session.channels.map(\.channel), cameras: session.liveChannels.map(\.channel),
+            focused: selection.channel
         ) {
         case .connecting:
             Group {
@@ -88,6 +91,7 @@ public struct CameraDetailView: View {
                 Text(reason)
             } actions: {
                 Button("Update Password…", systemImage: "key.fill") { showsPasswordSheet = true }
+                Button("Change Address…", systemImage: "network") { showsAddressSheet = true }
                 tryAgain
             }
             .navigationTitle(name)
@@ -134,15 +138,20 @@ enum CameraScreen: Equatable {
 
     /// A failure comes first, also with channels from an earlier connection:
     /// their video would only stall.
+    ///
+    /// `slots` is all the device reports. A hub also reports its empty ones, such
+    /// as that of a removed camera. `cameras` leaves those out.
     static func resolve(
-        status: ConnectionStatus, stage: ConnectionStage, channels: [Int], focused: Int?
+        status: ConnectionStatus, stage: ConnectionStage, slots: [Int], cameras: [Int], focused: Int?
     ) -> CameraScreen {
         if case .error(let message) = status {
             if case .failed(let reason) = stage { return .failed(reason) }
             return .failed(message)
         }
-        if let focused, channels.contains(focused) { return .channel(focused) }
-        if channels.count > 1 { return .grid }
-        return channels.first.map(CameraScreen.channel) ?? .connecting
+        // Without a hub, the one slot is the camera, even without a name.
+        if let focused, (slots.count == 1 ? slots : cameras).contains(focused) { return .channel(focused) }
+        // Not the only camera left: an old alert would open another camera's clip.
+        if slots.count > 1 || (focused != nil && !slots.isEmpty) { return .grid }
+        return slots.first.map(CameraScreen.channel) ?? .connecting
     }
 }

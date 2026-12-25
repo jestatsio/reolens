@@ -10,9 +10,13 @@ private let log = Logger(subsystem: "com.reolens.app", category: "talk")
 /// Platform differences: iPhone and iPad need the phone's audio set up for
 /// recording first, which the Mac has no equivalent of, and their button is
 /// larger, for a thumb. The vibration needs no check: a Mac ignores it.
-public struct TalkButton: View {
-    private let session: CameraSession
-    private let channel: Int
+struct TalkButton: View {
+    let session: CameraSession
+    let channel: Int
+    var hasLabel = true
+    var isOverVideo = false
+    /// Called with true when talk starts to connect, and with false when it is over.
+    var onUse: (Bool) -> Void = { _ in }
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var talk = TalkPress()
@@ -21,56 +25,68 @@ public struct TalkButton: View {
     @GestureState private var isPressed = false
 
     #if os(macOS)
-    private static let diameter: CGFloat = 56
+    private static let height: CGFloat = 36
     #else
-    private static let diameter: CGFloat = 88
+    private static let height: CGFloat = 44
     #endif
 
-    public init(session: CameraSession, channel: Int) {
-        self.session = session
-        self.channel = channel
-    }
-
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: talk.isTalking ? "mic.fill" : "mic")
-                .font(.system(size: Self.diameter * 0.4, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: Self.diameter, height: Self.diameter)
-                .background(color, in: .circle)
-                .shadow(color: color.opacity(0.4), radius: talk.isTalking ? 14 : 6, y: 3)
-                .scaleEffect(talk.isTalking ? 1.06 : 1.0)
-                .animation(.spring(response: 0.28, dampingFraction: 0.7), value: talk.isTalking)
-                .contentShape(.circle)
-                .help(talk.isTalking ? "Release to stop talking." : "Hold to talk through the camera.")
-                // VoiceOver can't press and hold, so it turns talk on and off.
-                .accessibilityLabel(talk.isHeld ? "Stop talking" : "Talk")
-                .accessibilityValue(isConnecting ? "Connecting" : "")
-                // After `help`, which would set the hint too.
-                .accessibilityHint(talk.isHeld ? "Turns the microphone off." : "Turns the microphone on.")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { talk.isHeld ? talk.release() : talk.press(start: start) }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 0)
-                        .updating($isPressed) { _, isPressed, _ in isPressed = true }
-                )
+            HStack(spacing: 8) {
+                Image(systemName: talk.isTalking ? "mic.fill" : "mic")
+                if hasLabel {
+                    ZStack {
+                        // As wide as the longest, so the button doesn't change under the finger.
+                        ForEach(Self.labels, id: \.self) { Text($0).hidden() }
+                        Text(label)
+                    }
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, hasLabel ? 18 : 0)
+            .frame(minWidth: 52, minHeight: Self.height)
+            .modifier(Fill(color: talk.isTalking ? .red : .accentColor, isGlass: isOverVideo))
+            .contentShape(.capsule)
+            .help(talk.isTalking ? "Release to stop talking." : "Hold to talk through the camera.")
+            .accessibilityElement()
+            // VoiceOver can't press and hold, so it turns talk on and off.
+            .accessibilityLabel(talk.isHeld ? "Stop talking" : "Talk")
+            .accessibilityValue(isConnecting ? "Connecting" : "")
+            // After `help`, which would set the hint too.
+            .accessibilityHint(talk.isHeld ? "Turns the microphone off." : "Turns the microphone on.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { talk.isHeld ? talk.release() : talk.press(start: start) }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isPressed) { _, isPressed, _ in isPressed = true }
+            )
+            .overlay(alignment: .topLeading) {
+                // Above the button, where it doesn't push the other controls away.
+                // The stack is always there, because a guide inside `if` is ignored.
+                VStack {
+                    if isOverVideo, let error = talk.error {
+                        Text(error)
+                            .font(.caption)
+                            .frame(width: 240, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            // Small text needs it darker than the symbols do.
+                            .background(.black.opacity(0.4), in: .rect(cornerRadius: 12))
+                            .reolensCameraControl(isOverVideo: true, in: .rect(cornerRadius: 12))
+                    }
+                }
+                .alignmentGuide(.top) { $0[.bottom] + 8 }
+            }
 
-            Text(talk.isTalking ? "Talking…" : isConnecting ? "Connecting…" : "Hold to talk")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(talk.isTalking ? Color.red : .secondary)
-                // The button says the same, in words that suit VoiceOver.
-                .accessibilityHidden(true)
-
-            if let error = talk.error {
+            if !isOverVideo, let error = talk.error {
                 Text(error)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
         .sensoryFeedback(trigger: talk.isTalking) { _, talking in
             .impact(weight: talking ? .medium : .light)
         }
@@ -79,15 +95,37 @@ public struct TalkButton: View {
         }
         // Never leave the microphone on behind a closed screen, or when the
         // app is left. iPhone lets this app keep running for sound.
-        .onDisappear { talk.release() }
+        .onDisappear {
+            talk.release()
+            onUse(false)
+        }
+        .onChange(of: talk.isHeld || talk.isTalking) { _, isUsed in onUse(isUsed) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { talk.release() }
         }
     }
 
+    /// Glass like the other controls over the video, and a plain fill below it.
+    /// Tinted glass would turn gray in a Mac window that isn't active.
+    private struct Fill: ViewModifier {
+        let color: Color
+        let isGlass: Bool
+
+        func body(content: Content) -> some View {
+            if isGlass {
+                content.glassEffect(.clear.interactive(), in: .capsule)
+                    // The glass makes the color lighter, and the label is white.
+                    .background(color.mix(with: .black, by: 0.3), in: .capsule)
+            } else {
+                content.background(color, in: .capsule)
+            }
+        }
+    }
+
     private var isConnecting: Bool { talk.isHeld && !talk.isTalking }
 
-    private var color: Color { talk.isTalking ? .red : .accentColor }
+    private static let labels = ["Hold to Talk", "Connecting…", "Talking…"]
+    private var label: String { talk.isTalking ? Self.labels[2] : isConnecting ? Self.labels[1] : Self.labels[0] }
 
     /// Turns the microphone on, and returns what turns it off.
     private func start() async throws -> TalkPress.Stop {

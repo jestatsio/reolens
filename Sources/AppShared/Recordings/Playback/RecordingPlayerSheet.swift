@@ -99,6 +99,7 @@ public struct RecordingPlayerSheet: View {
                 content
             }
             .navigationTitle(headerTitle)
+            .navigationSubtitle(recording.cameraName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

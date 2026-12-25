@@ -70,9 +70,15 @@ public final class LiveVideoPlayer {
     public let displayLayer: AVSampleBufferDisplayLayer
     public private(set) var state: LivePlayerState = .idle
     /// Natural pixel size of the decoded video, observed from the first
-    /// `CMSampleBuffer` we enqueue. `nil` until decoding starts. Useful for
+    /// `CMSampleBuffer` of each stream. `nil` until decoding starts. Useful for
     /// detecting dual-lens cameras (stitched frames at ~32:9 = 3.55).
     public private(set) var naturalSize: CGSize?
+    /// Degrees clockwise that put the video upright. It can change when the
+    /// player falls back to another stream of the camera.
+    public private(set) var uprightTurn = 0
+    /// The stream that plays, which isn't always the first of `urls`.
+    @ObservationIgnored
+    private var playingStream = StreamKind.main
 
     /// Clockwise rotation in degrees applied by the host view.
     public var rotationDegrees: Int = 0
@@ -343,6 +349,7 @@ public final class LiveVideoPlayer {
         enqueuedSampleCount = 0
         droppedSampleCount = 0
         didSetTimebase = false
+        playingStream = StreamKind(address: url)
         let client = RTSPClient(configuration: .init(url: url, username: username, password: password))
         self.client = client
 
@@ -554,11 +561,13 @@ public final class LiveVideoPlayer {
         // `latestPixelBuffer` doc comment for why this is necessary —
         // tldr: AVSampleBufferDisplayLayer hides its decoded output.
         if keepsSnapshots { snapshotDecode(sample) }
-        // Publish the decoded natural size once. Used by the UI to auto-mark
-        // dual-lens cameras (which produce stitched ~32:9 frames).
-        if naturalSize == nil, let fd = CMSampleBufferGetFormatDescription(sample) {
+        // Publish the decoded natural size once per stream. Used by the UI to
+        // auto-mark dual-lens cameras (which produce stitched ~32:9 frames).
+        if enqueuedSampleCount == 1, let fd = CMSampleBufferGetFormatDescription(sample) {
             let dims = CMVideoFormatDescriptionGetDimensions(fd)
-            naturalSize = CGSize(width: Int(dims.width), height: Int(dims.height))
+            let size = CGSize(width: Int(dims.width), height: Int(dims.height))
+            naturalSize = size
+            uprightTurn = playingStream.uprightTurn(for: size)
             log.info("First decoded frame: \(dims.width)×\(dims.height)")
         }
         // Log first sample + every 60 thereafter so we can see continuous

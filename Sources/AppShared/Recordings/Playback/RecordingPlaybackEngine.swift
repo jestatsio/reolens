@@ -79,7 +79,7 @@ public final class RecordingPlaybackEngine {
     /// while a streaming variant is active.
     private var loaderPollTask: Task<Void, Never>?
 
-    /// `startsAt` is in seconds from the start of the file. With `playsAtOnce: false` the
+    /// `startsAt` is in seconds from the start of the recording. With `playsAtOnce: false` the
     /// player waits, paused, on its first picture. With `keepsClip: false` `stop()`
     /// deletes what was loaded, and nothing is added to the clip cache.
     public init(recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true) {
@@ -96,7 +96,7 @@ public final class RecordingPlaybackEngine {
     /// variant (useful for an explicit "Retry" button).
     public func start() {
         currentQuality = recording.initialQuality
-        load(quality: currentQuality, resumingFrom: startsAt)
+        load(quality: currentQuality, resumingFrom: max(0, startsAt + recording.start(in: currentQuality)))
     }
 
     /// Tear down playback and cancel any in-flight downloads.
@@ -112,7 +112,8 @@ public final class RecordingPlaybackEngine {
     public func switchQuality(to quality: RecordingQuality) {
         guard quality != currentQuality,
               recording.variant(for: quality) != nil else { return }
-        let resumeTime = player?.currentTime().seconds
+        let shift = recording.start(in: quality) - recording.start(in: currentQuality)
+        let resumeTime = player.map { max(0, $0.currentTime().seconds + shift) }
         load(quality: quality, resumingFrom: resumeTime?.isFinite == true ? resumeTime : nil)
     }
 
@@ -185,16 +186,16 @@ public final class RecordingPlaybackEngine {
     /// stays in sync with the actual playback layer. Removed in
     /// `teardown` to avoid leaks.
     private func observe(item: AVPlayerItem, player: AVPlayer, resumingFrom: TimeInterval?) {
+        // Tells the jump which picture is there. Added later, it would hold up a stored file.
+        let output = AVPlayerItemVideoOutput(outputSettings: nil)
+        if let resumingFrom, resumingFrom > 0.5 { item.add(output) }
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard let self else { return }
             Task { @MainActor in
                 switch item.status {
                 case .readyToPlay:
                     if let t = resumingFrom, t > 0.5 {
-                        // Up to one key frame early, never late.
-                        await player.seek(to: CMTime(seconds: t, preferredTimescale: 600),
-                                          toleranceBefore: .positiveInfinity,
-                                          toleranceAfter: .zero)
+                        await self.jump(to: CMTime(seconds: t, preferredTimescale: 600), in: item, of: player, output: output)
                     }
                     // During the jump, another variant may have started to load.
                     if self.player === player, case .loading = self.status { self.status = .ready }
@@ -214,6 +215,35 @@ public final class RecordingPlaybackEngine {
             Task { @MainActor [weak self] in
                 self?.duration = secs
             }
+        }
+    }
+
+    /// Returns once the picture there can be seen. On a slow camera, AVPlayer ends a jump
+    /// after about 9 seconds as if it had worked. It then keeps the old picture, even
+    /// when the new one is loaded, until it jumps somewhere else.
+    private func jump(to time: CMTime, in item: AVPlayerItem, of player: AVPlayer, output: AVPlayerItemVideoOutput) async {
+        defer { item.remove(output) }
+        // Up to one key frame early, never late. `false` means that a newer jump took over.
+        guard await player.seek(to: time, toleranceBefore: .positiveInfinity, toleranceAfter: .zero),
+              item.tracks.contains(where: { $0.assetTrack?.mediaType == .video }) else { return }
+        var checks = 0, nudges = 0
+        while self.player === player, status == .loading {
+            let now = item.currentTime()
+            var shown = CMTime.invalid
+            if output.copyPixelBuffer(forItemTime: now, itemTimeForDisplay: &shown) != nil, abs((now - shown).seconds) < 1 { return }
+            // The range can start or end a little beside the current time.
+            let isLoaded = item.loadedTimeRanges.contains { abs((CMTimeClampToRange(now, range: $0.timeRangeValue) - now).seconds) < 0.5 }
+            checks = isLoaded ? checks + 1 : 0
+            if checks == 40 {
+                // A loaded part without any picture shouldn't keep the rest from playing.
+                if nudges == 10 { return }
+                checks = 0
+                nudges += 1
+                guard await player.seek(to: now + CMTime(seconds: 0.1, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero),
+                      self.player === player, status == .loading,
+                      await player.seek(to: now, toleranceBefore: .positiveInfinity, toleranceAfter: .zero) else { return }
+            }
+            try? await Task.sleep(for: .milliseconds(5))
         }
     }
 

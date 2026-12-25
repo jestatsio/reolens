@@ -12,7 +12,8 @@ import SwiftUI
 /// The sheet is intentionally narrow in scope — only the password is
 /// editable. Host, port, and username appear as read-only context so the
 /// user can confirm they're entering the right credential for the right
-/// device. To change those, remove and re-add the camera.
+/// device. `ChangeAddressSheet` changes the first two. For another username,
+/// remove and re-add the camera.
 ///
 /// On submit, calls `CameraStore.setPassword(_:for:)`, which writes the
 /// password to Keychain and tears down any in-memory session so the next
