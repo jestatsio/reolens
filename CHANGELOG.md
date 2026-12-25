@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Long recordings start after about a second.** Reolens used to load the
   whole clip first and could give up on a slow connection.
 - **A recording that stops loading says so** instead of waiting forever.
+- **A camera removed on one device leaves no picture on the others.** Its last
+  live picture used to stay in the app's cache there.
 
 ## [0.10.5] — 2026-12-24
 

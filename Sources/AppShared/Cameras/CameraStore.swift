@@ -365,7 +365,7 @@ public final class CameraStore {
         await CameraPreviewService.shared.purge(cameraID: $0)
         await ClipPictures.shared.purge(camera: $0)
     }
-    /// Removes the saved clip pictures of cameras that aren't in the list.
+    /// Removes the saved live and clip pictures of cameras that aren't in the list.
     private let purgePictures: @Sendable (Set<UUID>) async -> Void
     /// The cameras whose pictures were last kept.
     @ObservationIgnored private var picturesKeptFor: Set<UUID>?
@@ -383,7 +383,10 @@ public final class CameraStore {
         if let purgePictures {
             self.purgePictures = purgePictures
         } else if listPersistence === CameraListPersistence.shared {
-            self.purgePictures = { await ClipPictures.shared.purge(keeping: $0) }
+            self.purgePictures = {
+                await CameraPreviewService.shared.purge(keeping: $0)
+                await ClipPictures.shared.purge(keeping: $0)
+            }
         } else {
             self.purgePictures = { _ in }
         }

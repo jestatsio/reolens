@@ -246,6 +246,20 @@ public actor CameraPreviewService {
         }
     }
 
+    /// Deletes the previews of every camera that isn't in `cameras`. Only files
+    /// named after a camera ID are touched.
+    func purge(keeping cameras: Set<UUID>) {
+        // safe: a folder that isn't there or can't be read has nothing to remove.
+        guard let entries = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard name.dropFirst(36).hasPrefix("-ch"), let camera = UUID(uuidString: String(name.prefix(36))),
+                  !cameras.contains(camera) else { continue }
+            // safe: what stays is tried again at the next launch.
+            try? FileManager.default.removeItem(at: entry)
+        }
+    }
+
     private static func fileName(cameraID: UUID, channel: Int) -> String {
         "\(cameraID.uuidString)-ch\(channel).jpg"
     }
