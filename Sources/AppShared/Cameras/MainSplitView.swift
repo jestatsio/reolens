@@ -34,7 +34,7 @@ public struct MainSplitView: View {
         }
         .safeAreaInset(edge: .top) { HubOfflineBanner() }
         .sheet(isPresented: $showsAddCamera) { AddCameraView() }
-        // At launch, after the open camera was removed, and when an iPad window with the
+        // At launch, after the open camera was removed here or on another device, and when an iPad window with the
         // plain list gets wider.
         .onChange(of: showsNoCamera, initial: true) {
             if showsNoCamera { store.openFirstCamera() }
@@ -83,7 +83,18 @@ public struct AppSectionView: View {
                 description: Text("Recordings show up here once you add a camera.")
             )
         } else {
-            AllRecordingsView(sessions: store.orderedCameras().compactMap { store.session(for: $0.id) })
+            let sessions = store.orderedCameras().compactMap { store.session(for: $0.id) }
+            AllRecordingsView(sessions: sessions)
+                // This can be the first screen that needs them. A camera that refused
+                // its password isn't asked again. One without a web API, often a
+                // battery camera, has nothing to search here and may go on sleeping.
+                .task(id: sessions.map { ObjectIdentifier($0) }) {
+                    await withTaskGroup { group in
+                        for session in sessions where session.entry.controlTransport != .baichuan {
+                            group.addTask { await session.connect() }
+                        }
+                    }
+                }
         }
     }
 }

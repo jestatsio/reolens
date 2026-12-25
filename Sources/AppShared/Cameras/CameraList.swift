@@ -19,6 +19,10 @@ public struct CameraList: View {
     @State private var renaming: CameraEntry?
     @State private var newName = ""
     @State private var removing: CameraEntry?
+    @State private var passwordsAreShared = false
+    #if os(iOS)
+    @State private var editMode = EditMode.inactive
+    #endif
 
     /// - Parameters:
     ///   - isSidebar: Whether a tap selects a row, with the other sections above
@@ -50,7 +54,9 @@ public struct CameraList: View {
         .searchable(text: $searchText, placement: isSidebar ? .sidebar : .automatic, prompt: "Search cameras")
         .toolbar {
             #if os(iOS)
-            if store.cameras.count > 1 {
+            // Kept while it is on. Otherwise nothing would end it after the second
+            // camera is removed.
+            if store.cameras.count > 1 || editMode.isEditing {
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
             }
             #endif
@@ -58,6 +64,14 @@ public struct CameraList: View {
                 Button("Add Camera", systemImage: "plus", action: addCamera)
             }
         }
+        #if os(iOS)
+        .environment(\.editMode, $editMode)
+        #endif
+        // Two settings that the store can't tell about. `@AppStorage` misses a change
+        // that something else makes to a key with dots.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in updatePasswordsAreShared() }
+        .onAppear { updatePasswordsAreShared() }
         .sheet(item: $enteringPassword) { EnterPasswordSheet(entry: $0) }
         .alert("Rename", isPresented: isRenaming, presenting: renaming) { entry in
             TextField("Name", text: $newName)
@@ -105,9 +119,10 @@ public struct CameraList: View {
             } header: {
                 Text("Cameras")
             } footer: {
+                // "New", because turning sync off leaves synced passwords in iCloud.
                 Text(passwordsAreShared
                     ? "The camera list and passwords sync through iCloud."
-                    : "The camera list syncs through iCloud. Passwords stay on this device.")
+                    : "The camera list syncs through iCloud. New passwords are saved only on this device.")
             }
         }
     }
@@ -181,9 +196,12 @@ public struct CameraList: View {
 
     // MARK: - State
 
-    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private func updatePasswordsAreShared() {
+        let areShared = store.iCloudKeychainSyncEnabled || TVCredentialSync.isEnabled
+        if passwordsAreShared != areShared { passwordsAreShared = areShared }
+    }
 
-    private var passwordsAreShared: Bool { store.iCloudKeychainSyncEnabled || TVCredentialSync.isEnabled }
+    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func isExpanded(_ hub: UUID) -> Binding<Bool> {
         Binding(
@@ -239,21 +257,21 @@ private struct DeviceRow: View {
     @State private var health = CameraNotificationHealth.shared
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 22)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(entry.displayName).lineLimit(1)
-                Text(detail)
-                    .font(.caption)
+        CameraRowLayout {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .frame(minWidth: 22)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.displayName)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Spacer(minLength: 4)
-            // A hub's cameras have rows of their own.
-            if let session, session.liveChannels.count < 2, let channel = session.channels.first {
+        } icons: {
+            if let session, let channel = onlyChannel {
                 ChannelIcons(channel: channel, session: session)
             }
             if let badge = health.badgeText(for: entry.id) {
@@ -271,6 +289,13 @@ private struct DeviceRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Nil for a hub with several cameras, which have rows of their own. A hub also
+    /// lists its empty places, which are offline.
+    private var onlyChannel: ChannelStatus? {
+        guard let session, session.liveChannels.count < 2 else { return nil }
+        return session.liveChannels.first ?? (session.channels.count == 1 ? session.channels.first : nil)
+    }
+
     private var icon: String {
         guard let info = session?.deviceInfo else { return "video.fill" }
         return info.isHomeHub ? "house.fill" : info.isNVR ? "rectangle.stack.fill" : "video.fill"
@@ -280,6 +305,29 @@ private struct DeviceRow: View {
         if let stage = session?.connectionStage, stage.isWorking { return stage.shortLabel }
         let count = session?.liveChannels.count ?? 0
         return count > 1 ? "\(entry.host) · \(count) cameras" : entry.host
+    }
+}
+
+/// A name with its icons beside it, or below it at the largest text sizes, where
+/// they would leave no room for the name.
+private struct CameraRowLayout<Name: View, Icons: View>: View {
+    @ViewBuilder let name: Name
+    @ViewBuilder let icons: Icons
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                name
+                HStack(spacing: 8) { icons }
+            }
+        } else {
+            HStack(spacing: 8) {
+                name.lineLimit(1)
+                Spacer(minLength: 4)
+                icons
+            }
+        }
     }
 }
 
@@ -319,10 +367,9 @@ private struct ChannelRow: View {
     let session: CameraSession?
 
     var body: some View {
-        HStack(spacing: 8) {
+        CameraRowLayout {
             Label(channel.title, systemImage: "video.fill")
-                .lineLimit(1)
-            Spacer(minLength: 4)
+        } icons: {
             if let session { ChannelIcons(channel: channel, session: session) }
         }
         .accessibilityElement(children: .combine)

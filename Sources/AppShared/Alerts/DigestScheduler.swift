@@ -127,6 +127,7 @@ public actor DigestScheduler {
         content.body = "\(Pointer.tap) to see what your cameras caught overnight."
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategory
+        content.targetContentIdentifier = EventNotifier.mainWindowID
         content.userInfo = [Self.userInfoDigestDayKey: Date().timeIntervalSince1970]
 
         let request = UNNotificationRequest(
@@ -165,6 +166,7 @@ public actor DigestScheduler {
         }
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategory
+        content.targetContentIdentifier = EventNotifier.mainWindowID
         content.userInfo = [Self.userInfoDigestDayKey: digest.day.timeIntervalSince1970]
 
         let request = UNNotificationRequest(

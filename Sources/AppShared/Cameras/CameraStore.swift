@@ -1026,6 +1026,11 @@ public final class CameraStore {
 
     /// Takes over a list that was just read or saved.
     private func show(_ entries: [CameraEntry]) {
+        // Removed on another device. A list that may be missing some doesn't say that.
+        if listPersistence.lastReadWasComplete, let open = selection?.deviceID,
+           cameras.contains(where: { $0.id == open }), !entries.contains(where: { $0.id == open }) {
+            selection = nil
+        }
         cameras = entries
         saved = entries
         committed = entries
