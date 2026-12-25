@@ -1,24 +1,15 @@
 import Testing
 import Foundation
-import ReolinkAPI
 import ReolinkStreaming
 @testable import AppShared
 
 @Suite("Live tile rules")
 struct LiveTileRulesTests {
-    @Test("a portrait frame turns 90 degrees on top of the user's choice", arguments: [
-        (0, CGSize(width: 1920, height: 1080), 0),
-        (0, CGSize(width: 1080, height: 1920), 90),
-        (270, CGSize(width: 1080, height: 1920), 0),
-        (-90, CGSize(width: 1920, height: 1080), 270),
+    @Test("the turn that puts the video upright comes on top of the user's choice", arguments: [
+        (0, 0, 0), (90, 0, 90), (270, 90, 0), (90, 270, 0), (-90, 0, 270),
     ])
-    func rotation(user: Int, frame: CGSize, expected: Int) {
-        #expect(LiveTileRules.rotation(user: user, frame: frame) == expected)
-    }
-
-    @Test("no frame yet means only the user's choice counts")
-    func rotationWithoutFrame() {
-        #expect(LiveTileRules.rotation(user: 90, frame: nil) == 90)
+    func rotation(user: Int, turn: Int, expected: Int) {
+        #expect(LiveTileRules.rotation(user: user, turn: turn) == expected)
     }
 
     @Test("only a frame at least twice as long as it is high is dual-lens")
@@ -54,10 +45,10 @@ struct LiveTileRulesTests {
 
     @Test("the sleeping hint says what a tap does")
     func hints() {
-        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: true) == "Tap to open & wake.")
-        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: true) == "Tap to open.")
-        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: false) == "Tap to wake & connect.")
-        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: false) == "Tap to connect.")
+        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: true) == "\(Pointer.tap) to open & wake.")
+        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: true) == "\(Pointer.tap) to open.")
+        #expect(LiveTileRules.sleepingHint(battery: true, opensOnTap: false) == "\(Pointer.tap) to wake & connect.")
+        #expect(LiveTileRules.sleepingHint(battery: false, opensOnTap: false) == "\(Pointer.tap) to connect.")
     }
 
     @Test("a tile at either end has no neighbor to move past")

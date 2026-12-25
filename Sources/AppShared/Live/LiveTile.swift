@@ -34,6 +34,8 @@ public struct LiveTile: View {
     /// a start nobody wants any more gives up its turn. `preferPreview` and
     /// `paused` can't tell it: it holds the values from when it began.
     @State private var startTask: Task<Void, Never>?
+    /// Saves the picture for the grid and the widget.
+    @State private var previewTask: Task<Void, Never>?
     @State private var isVisible = false
     @State private var snapshotMessage: SnapshotMessage?
 
@@ -43,8 +45,8 @@ public struct LiveTile: View {
     ///   - onPlayerChanged: Called when the player is made or goes away.
     ///     Picture in Picture needs it.
     ///   - preferPreview: Shows a saved still and never opens a stream.
-    ///   - centerCropPreview: Fills the cell with the still. For wide
-    ///     dual-lens stills in 16:9 cells.
+    ///   - centerCropPreview: Fills the cell and cuts off the sides. For
+    ///     wide dual-lens pictures in 16:9 cells. Others show in full.
     ///   - forcesNameBadge: Shows the camera name whatever the setting
     ///     says. Grids need it to tell tiles apart.
     public init(session: CameraSession, channel: ChannelStatus, stream: StreamKind,
@@ -64,7 +66,7 @@ public struct LiveTile: View {
 
     public var body: some View {
         // Read here so the tile lays out again when the first frame arrives.
-        let rotation = LiveTileRules.rotation(user: userRotation, frame: player?.naturalSize)
+        let rotation = LiveTileRules.rotation(user: userRotation, turn: player?.uprightTurn ?? 0)
         let isBatteryIdle = needsWake && player == nil
 
         ZStack(alignment: .topLeading) {
@@ -131,6 +133,12 @@ public struct LiveTile: View {
         .task(id: channel.channel) { resume() }
         .onChange(of: rotation) { _, newValue in
             player?.rotationDegrees = newValue
+            // The saved picture is turned the way the video was.
+            if player?.naturalSize != nil { capturePreviewWhenReady() }
+        }
+        // A new layout can keep the tile and its player.
+        .onChange(of: centerCropPreview) { _, crops in
+            player?.displayLayer.videoGravity = crops ? .resizeAspectFill : .resizeAspect
         }
         .onChange(of: player?.naturalSize) { _, size in
             guard let size, size.width > 0, size.height > 0 else { return }
@@ -171,6 +179,8 @@ public struct LiveTile: View {
             onPlayerChanged?(nil)
         }
         .onChange(of: player == nil) { _, _ in
+            // The layout can change while the tile waits for its turn.
+            player?.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
             onPlayerChanged?(player)
         }
     }
@@ -240,6 +250,8 @@ public struct LiveTile: View {
             password: credentials.password,
             rotationDegrees: userRotation
         )
+        // As the stills do.
+        newPlayer.displayLayer.videoGravity = centerCropPreview ? .resizeAspectFill : .resizeAspect
         newPlayer.waitForTurn = { _ = await LivePlayerStartGate.shared.acquire() }
         player = newPlayer
         newPlayer.start()
@@ -444,9 +456,11 @@ public struct LiveTile: View {
             let channelName = (channel.name?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
             return channelName ?? session.entry.displayName
         }()
-        Task { @MainActor in
+        previewTask?.cancel()
+        previewTask = Task { @MainActor in
             for attempt in 1...5 {
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)
+                if Task.isCancelled { return }
                 guard let cgImage = player?.currentSnapshot() else { continue }
                 Task.detached(priority: .utility) {
                     await CameraPreviewService.shared.storeFromLiveAndPublishToWidget(
@@ -510,10 +524,9 @@ extension ChannelStatus {
 
 /// The live tile's decisions, apart from the view so they can be tested.
 enum LiveTileRules {
-    /// The user's rotation, plus a quarter turn when the frame is portrait.
-    static func rotation(user: Int, frame: CGSize?) -> Int {
-        let isPortrait = frame.map { $0.width > 0 && $0.height > $0.width } ?? false
-        return ((user + (isPortrait ? 90 : 0)) % 360 + 360) % 360
+    /// The user's rotation, plus the turn that puts the video upright.
+    static func rotation(user: Int, turn: Int) -> Int {
+        ((user + turn) % 360 + 360) % 360
     }
 
     static func neighbors(of channel: Int, in order: [Int]) -> (earlier: Int?, later: Int?) {
@@ -550,9 +563,9 @@ enum LiveTileRules {
 
     static func sleepingHint(battery: Bool, opensOnTap: Bool) -> String {
         if opensOnTap {
-            return battery ? "Tap to open & wake." : "Tap to open."
+            return battery ? "\(Pointer.tap) to open & wake." : "\(Pointer.tap) to open."
         }
-        return battery ? "Tap to wake & connect." : "Tap to connect."
+        return battery ? "\(Pointer.tap) to wake & connect." : "\(Pointer.tap) to connect."
     }
 
     private static func mentions(_ words: [String], in text: String) -> Bool {

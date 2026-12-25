@@ -253,4 +253,40 @@ struct CameraStoreNavigationTests {
         store.moveCameras(fromOffsets: [1], toOffset: 0)
         #expect(store.orderedCameras().map(\.id) == [porch.id, yard.id])
     }
+
+    private func hub(in store: CameraStore) {
+        openSession(porch, in: store).channels = [
+            ChannelStatus(channel: 0, name: "Garden Gate", online: 1, typeInfo: nil),
+            ChannelStatus(channel: 1, name: "Café", online: 1, typeInfo: nil),
+            // An empty place on the hub.
+            ChannelStatus(channel: 2, name: "", online: 0, typeInfo: ""),
+        ]
+    }
+
+    @Test("search finds a hub by the name of one of its cameras, and shows only that camera")
+    func searchInHub() {
+        let store = makeStore()
+        hub(in: store)
+        #expect(store.orderedCameras(matching: " cafe").map(\.id) == [porch.id])
+        #expect(store.channels(of: porch.id, matching: " cafe").map(\.channel) == [1])
+        #expect(store.orderedCameras(matching: "attic").isEmpty)
+    }
+
+    @Test("a hub found by its own name, or no search, shows all its cameras")
+    func searchForHub() {
+        let store = makeStore()
+        hub(in: store)
+        #expect(store.orderedCameras(matching: "porch").map(\.id) == [porch.id])
+        #expect(store.channels(of: porch.id, matching: "porch").map(\.channel) == [0, 1])
+        #expect(store.channels(of: porch.id, matching: "").map(\.channel) == [0, 1])
+    }
+
+    @Test("the Camera menu counts a hub's cameras one by one")
+    func allCameras() {
+        let store = makeStore()
+        hub(in: store)
+        #expect(store.allCameras == [
+            .channel(deviceID: porch.id, channel: 0), .channel(deviceID: porch.id, channel: 1), .device(yard.id),
+        ])
+    }
 }

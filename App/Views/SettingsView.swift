@@ -76,7 +76,7 @@ struct SettingsView: View {
 
     private var backgroundTab: some View {
         Form {
-            SettingsBackgroundBucket()
+            // The other platforms also have a switch for downloads on cellular.
             hubSection
             menuBarSection
         }

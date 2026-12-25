@@ -105,17 +105,12 @@ struct CameraGridView: View {
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Done rearranging")
         } else {
-            Toggle(isOn: $showsLive) {
-                Label(
-                    showsLive ? "Live" : "Stills",
-                    systemImage: showsLive ? "dot.radiowaves.left.and.right" : "photo.stack"
-                )
-            }
-            .toggleStyle(.button)
-            .help(showsLive
-                ? "Every tile shows live video. Switch to still pictures."
-                : "Tiles show still pictures. Switch to live video, which uses more power and network.")
-            .accessibilityLabel("Live video in the grid")
+            // One name for both states. The Mac's toolbar can keep the first one.
+            Toggle("Live Video", systemImage: "dot.radiowaves.left.and.right", isOn: $showsLive)
+                .toggleStyle(.button)
+                .help(showsLive
+                    ? "Every tile shows live video. Switch to still pictures."
+                    : "Tiles show still pictures. Switch to live video, which uses more power and network.")
             if !showsLive {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await refreshStills() } }
                     .help("Get a new still picture from every camera.")
@@ -201,7 +196,7 @@ struct CameraGridView: View {
             ) {
                 ForEach(channels) { channel in
                     let isDual = session.isDualLens(channel: channel.channel)
-                    tile(channel, cropsStill: isDual && sameHeight)
+                    tile(channel, cropsStill: isDual && sameHeight && columns > 1)
                         .frame(width: tileWidth, height: tileWidth * 9 / (isDual && !sameHeight ? 32 : 16))
                 }
             }

@@ -20,7 +20,7 @@ public struct SettingsCamerasBucket: View {
     public var body: some View {
         Section("Cameras") {
             if !store.camerasAreMissing {
-                LabeledContent("Configured", value: "\(store.cameras.count)")
+                LabeledContent("Configured", value: "\(store.allCameras.count)")
             }
             if store.cameras.isEmpty {
                 Text(store.camerasAreMissing
@@ -157,7 +157,7 @@ private struct DefaultRecordingQualitySection: View {
                     Text(quality.longLabel).tag(quality)
                 }
             }
-            Text("Quality used when you tap a recording. You can still switch in the player. Low (sub stream) starts dramatically faster; High (main stream) is full resolution.")
+            Text("Quality used when you play a recording. You can still switch in the player. Low (sub stream) starts dramatically faster; High (main stream) is full resolution.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

@@ -259,11 +259,11 @@ struct TVLiveFullscreenView: View {
                 )
             } else {
                 if let player {
-                    LiveVideoView(player: player)
-                        .ignoresSafeArea()
-                        .accessibilityElement()
-                        .accessibilityLabel(tile.name)
-                        .accessibilityHidden(status != .playing)
+                    LiveVideoView(player: player, rotationDegrees: player.uprightTurn)
+                    .ignoresSafeArea()
+                    .accessibilityElement()
+                    .accessibilityLabel(tile.name)
+                    .accessibilityHidden(status != .playing)
                 }
                 if status != .playing {
                     ProgressView("Connecting…")

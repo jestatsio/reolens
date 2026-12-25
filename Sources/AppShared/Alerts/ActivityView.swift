@@ -137,7 +137,7 @@ public struct ActivityView: View {
             ContentUnavailableView(
                 "Can't read past alerts",
                 systemImage: "exclamationmark.triangle",
-                description: Text("Refresh to try again, or choose Clear All to start a new list.")
+                description: Text("New alerts aren't added until it can be read. Refresh to try again, or choose Clear All to start over.")
             )
         } else if records.isEmpty {
             ContentUnavailableView(

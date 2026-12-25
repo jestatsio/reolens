@@ -95,7 +95,7 @@ public struct BookmarksSheet: View {
                     ContentUnavailableView(
                         "No bookmarks",
                         systemImage: "bookmark.slash",
-                        description: Text("Long-press a recording and choose Bookmark this clip to save it for later.")
+                        description: Text("\(Pointer.openMenu) a recording and choose Bookmark this clip to save it for later.")
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

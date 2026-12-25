@@ -29,19 +29,19 @@ struct ContentView: View {
         // every non-outage state.
         .safeAreaInset(edge: .top) { HubOfflineBanner() }
         .task { await HubHealth.shared.refresh() }
+        .background(MainWindow())
         .sheet(isPresented: $showingAddCamera) {
             AddCameraView()
         }
         .onReceive(NotificationCenter.default.publisher(for: .reolensSwitchToCamera)) { note in
-            // 0.6.1 — ⌘1..⌘9 jumps to the n-th camera in the store.
+            // 0.6.1 — ⌘1..⌘9 jumps to the n-th camera in the sidebar.
             // The Camera menu posts this with userInfo["index"] as a
             // zero-based Int; we bounds-check against the live list
             // so an out-of-range key is a no-op (better than a beep
             // and no feedback).
-            guard let index = note.userInfo?["index"] as? Int,
-                  index >= 0, index < store.cameras.count else { return }
-            let camera = store.cameras[index]
-            store.selection = .device(camera.id)
+            let cameras = store.allCameras
+            guard let index = note.userInfo?["index"] as? Int, cameras.indices.contains(index) else { return }
+            store.selection = cameras[index]
         }
         .onReceive(NotificationCenter.default.publisher(for: .reolensRefreshLiveTiles)) { _ in
             // 0.6.1 — ⌘R refreshes every camera's snapshot through the

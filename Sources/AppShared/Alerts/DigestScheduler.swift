@@ -124,7 +124,7 @@ public actor DigestScheduler {
 
         let content = UNMutableNotificationContent()
         content.title = "Overnight digest"
-        content.body = "Tap to see what your cameras caught overnight."
+        content.body = "\(Pointer.tap) to see what your cameras caught overnight."
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategory
         content.userInfo = [Self.userInfoDigestDayKey: Date().timeIntervalSince1970]

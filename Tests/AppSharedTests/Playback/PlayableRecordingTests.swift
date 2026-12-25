@@ -90,4 +90,31 @@ struct PlayableRecordingTests {
         #expect(recording.variant(for: .low)?.url == low.url)
         #expect(recording.variant(for: .high)?.url == high.url)
     }
+
+    @Test("a recording knows where it starts in a file that the camera cut at another moment")
+    func startInFile() throws {
+        func file(minute: Int, second: Int) throws -> SearchFile {
+            func time(_ minute: Int, _ second: Int) -> [String: Int] {
+                ["year": 2026, "mon": 12, "day": 24, "hour": 8, "min": minute, "sec": second]
+            }
+            return try JSONDecoder().decode(SearchFile.self, from: JSONSerialization.data(withJSONObject: [
+                "name": "\(minute)-\(second).mp4", "StartTime": time(minute, second), "EndTime": time(minute + 5, second),
+            ]))
+        }
+        func recording(low: SearchFile?) throws -> PlayableRecording {
+            let url = URL(string: "https://hub.test/clip")!
+            let high = try file(minute: 10, second: 17)
+            return PlayableRecording(
+                id: "clip", displayName: "clip", cameraID: UUID(), cameraName: "Driveway", channel: 0,
+                startDate: high.startDate, endDate: high.endDate,
+                highQuality: .init(url: url, file: high), lowQuality: .init(url: url, file: low), initialQuality: .low
+            )
+        }
+        let early = try recording(low: file(minute: 10, second: 0))
+        #expect(early.start(in: .low) == 17)
+        #expect(early.start(in: .high) == 0)
+        #expect(try recording(low: file(minute: 10, second: 20)).start(in: .low) == -3)
+        // A saved clip has no times of its own.
+        #expect(try recording(low: nil).start(in: .low) == 0)
+    }
 }

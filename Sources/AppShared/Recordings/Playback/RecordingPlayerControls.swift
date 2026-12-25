@@ -29,12 +29,6 @@ struct RecordingPlayerHeader: View {
                     Text(recording.cameraName)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    if let start = recording.startDate {
-                        Text("·").foregroundStyle(.tertiary)
-                        Text(start, format: .dateTime.month().day().hour().minute().second())
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
                     if let streamingLine = streamingStatusLine {
                         Text("·").foregroundStyle(.tertiary)
                         Text(streamingLine)
@@ -88,7 +82,7 @@ struct RecordingPlayerHeader: View {
 
     private var headerTitle: String {
         if let start = recording.startDate {
-            return start.formatted(date: .abbreviated, time: .shortened)
+            return start.formatted(date: .abbreviated, time: .standard)
         }
         return recording.displayName
     }

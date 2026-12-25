@@ -18,14 +18,6 @@ import ReolinkStreaming
 struct ChannelDetailView: View {
     private enum Pane: String, CaseIterable {
         case live = "Live", recordings = "Recordings", settings = "Settings"
-
-        var icon: String {
-            switch self {
-            case .live: "dot.radiowaves.left.and.right"
-            case .recordings: "rectangle.stack.badge.play"
-            case .settings: "gearshape"
-            }
-        }
     }
 
     private let session: CameraSession
@@ -135,7 +127,8 @@ struct ChannelDetailView: View {
 
     private var panePicker: some View {
         Picker("Show", selection: $pane) {
-            ForEach(Pane.allCases, id: \.self) { Label($0.rawValue, systemImage: $0.icon) }
+            // Words, because VoiceOver reads the names of the symbols on the Mac.
+            ForEach(Pane.allCases, id: \.self) { Text($0.rawValue) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
