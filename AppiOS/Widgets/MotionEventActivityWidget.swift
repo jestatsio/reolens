@@ -21,6 +21,7 @@ public struct MotionEventActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: "video.fill")
                         .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(context.attributes.startedAt, style: .relative)
@@ -54,17 +55,20 @@ public struct MotionEventActivityWidget: Widget {
                             .scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .frame(maxHeight: 120)
+                            .accessibilityLabel("Picture of the motion")
                     }
                 }
             } compactLeading: {
                 Image(systemName: "video.fill")
                     .foregroundStyle(.tint)
+                    .accessibilityLabel("Motion, \(context.attributes.cameraName)")
             } compactTrailing: {
                 Text(context.attributes.startedAt, style: .timer)
                     .font(.caption2.monospacedDigit())
                     .frame(maxWidth: 50)
             } minimal: {
                 Image(systemName: "video.fill")
+                    .accessibilityLabel("Motion, \(context.attributes.cameraName)")
             }
         }
     }
@@ -84,6 +88,7 @@ struct LockScreenView: View {
                     .scaledToFill()
                     .frame(width: 56, height: 56)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
             } else {
                 ZStack {
                     Color.gray.opacity(0.3)
@@ -92,6 +97,7 @@ struct LockScreenView: View {
                 }
                 .frame(width: 56, height: 56)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(context.attributes.cameraName)
@@ -119,5 +125,6 @@ struct LockScreenView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
+        .accessibilityElement(children: .combine)
     }
 }

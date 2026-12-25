@@ -62,7 +62,7 @@ struct AboutView: View {
 
             Text(copyright)
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .padding(24)
         .frame(width: 360)

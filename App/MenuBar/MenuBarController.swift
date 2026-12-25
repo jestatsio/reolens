@@ -198,11 +198,15 @@ private struct MenuBarPopoverView: View {
             // 0.7.0 — when this Mac is the always-on Hub, give the user
             // the confidence signal where they expect it: the menu bar.
             if AppPreferences.runAsHubIsOn {
-                Label("This Mac is always on", systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.green)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
+                Label {
+                    Text("This Mac is always on")
+                } icon: {
+                    // Green text would be too pale on a light background.
+                    Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.green)
+                }
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
             }
             Divider()
             ScrollView {
@@ -297,6 +301,7 @@ private struct MenuBarPopoverView: View {
         HStack(spacing: 10) {
             Image(systemName: entry.detection?.systemImage ?? "circle.fill")
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 // Lead with the channel name (the camera the user
                 // actually thinks about — "Back Yard", "Front Door")
@@ -315,9 +320,9 @@ private struct MenuBarPopoverView: View {
                     // delivered AItype="none" the event is still a
                     // genuine motion fire; surface that explicitly.
                     Text(Self.detectionLabel(for: entry))
-                    Text("·").foregroundStyle(.tertiary)
+                    Text("·").accessibilityHidden(true)
                     Text(entry.deviceName)
-                    Text("·").foregroundStyle(.tertiary)
+                    Text("·").accessibilityHidden(true)
                     Text(entry.timestamp, format: .dateTime.hour().minute())
                 }
                 .font(.caption2)
@@ -327,6 +332,7 @@ private struct MenuBarPopoverView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
     private struct PopoverEvent: Sendable, Identifiable {
