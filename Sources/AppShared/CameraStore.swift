@@ -848,15 +848,9 @@ public final class CameraStore {
             pendingTrustChange = change
             return
         }
+        if pendingTrustChange?.deviceID == camera.id { pendingTrustChange = nil }
         // A session that ended reports it, too, as it signs out.
-        if let session, sessions[camera.id] === session { restartSession(for: camera.id) }
-    }
-
-    private func restartSession(for id: CameraEntry.ID) {
-        if let existing = sessions.removeValue(forKey: id) {
-            Task { await existing.disconnect() }
-        }
-        _ = session(for: id)
+        if let session, sessions[camera.id] === session { rebuildSession(for: camera.id) }
     }
 
     /// Persist the just-observed leaf-cert fingerprint to the entry.
@@ -901,7 +895,7 @@ public final class CameraStore {
         guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }
         cameras[i].tlsFingerprint = fingerprint
         save()
-        restartSession(for: id)
+        rebuildSession(for: id)
     }
 
     /// Latest TLS trust-change event for the foreground UI to surface
