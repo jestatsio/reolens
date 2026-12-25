@@ -22,14 +22,17 @@ final class ClipPlayback {
     /// Only the newest observation counts.
     @ObservationIgnored private var observations = 0
     @ObservationIgnored private let setPlaying: @MainActor (PlayableRecording.ID, Bool) -> Void
+    @ObservationIgnored private let keepsClip: Bool
     @ObservationIgnored private let pauseHasLasted: @MainActor () async -> Void
 
-    /// - Parameter pauseHasLasted: As in `RecordingPlaybackEngine`.
+    /// `keepsClip` and `pauseHasLasted` are as in `RecordingPlaybackEngine`.
     init(
         setPlaying: @escaping @MainActor (PlayableRecording.ID, Bool) -> Void = { ClipPictures.shared.setPlaying($0, $1) },
+        keepsClip: Bool = true,
         pauseHasLasted: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
     ) {
         self.setPlaying = setPlaying
+        self.keepsClip = keepsClip
         self.pauseHasLasted = pauseHasLasted
     }
 
@@ -37,7 +40,7 @@ final class ClipPlayback {
     func open(_ recording: PlayableRecording) {
         guard engine?.recording.id != recording.id else { return }
         leave()
-        let engine = RecordingPlaybackEngine(recording: recording, pauseHasLasted: pauseHasLasted)
+        let engine = RecordingPlaybackEngine(recording: recording, keepsClip: keepsClip, pauseHasLasted: pauseHasLasted)
         self.engine = engine
         startedAt = Date()
         engine.start()
