@@ -94,9 +94,11 @@ public enum RectEditor {
     }
 
     /// Grows or shrinks a rectangle around its middle. It stays inside the
-    /// picture and at least a twentieth of it wide and high.
+    /// picture and at least a twentieth of it wide and high, unless
+    /// it was drawn smaller.
     static func scale(_ zone: PrivacyZone, by factor: Double) -> PrivacyZone {
-        let width = max(0.05, min(1, zone.width * factor)), height = max(0.05, min(1, zone.height * factor))
+        let width = max(min(0.05, zone.width), min(1, zone.width * factor))
+        let height = max(min(0.05, zone.height), min(1, zone.height * factor))
         let scaled = PrivacyZone(id: zone.id, x: zone.x, y: zone.y, width: width, height: height)
         return translate(scaled, dx: (zone.width - width) / 2, dy: (zone.height - height) / 2)
     }

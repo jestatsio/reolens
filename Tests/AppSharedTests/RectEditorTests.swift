@@ -24,6 +24,8 @@ struct RectEditorTests {
         expect(RectEditor.scale(corner, by: 2), 0.6, 0, 0.4, 0.4)
         expect(RectEditor.scale(zone, by: 10), 0, 0, 1, 1)
         expect(RectEditor.scale(zone, by: 0.01), 0.475, 0.475, 0.05, 0.05)
+        let thin = PrivacyZone(x: 0.2, y: 0.5, width: 0.4, height: 0.03)
+        expect(RectEditor.scale(thin, by: 0.5), 0.3, 0.5, 0.2, 0.03)
     }
 
     @Test("Says where it is")

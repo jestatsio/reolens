@@ -81,6 +81,7 @@ public struct DiagnosticsCenterView: View {
             HStack {
                 Image(systemName: "shield.lefthalf.filled")
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("Local to this device. Nothing is uploaded.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
