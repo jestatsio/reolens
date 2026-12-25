@@ -22,6 +22,7 @@ public final class H264SampleBufferAssembler: @unchecked Sendable {
     private let clockRate: Int32
 
     private var pendingSlices: [Data] = []
+    private var pendingBytes = 0
     private var pendingTimestamp: UInt32 = 0
     private var pendingHasKeyframe: Bool = false
     private var seenKeyframe: Bool = false
@@ -62,6 +63,15 @@ public final class H264SampleBufferAssembler: @unchecked Sendable {
                     return emitted
                 }
             }
+            // No picture is this big: its time never changes.
+            pendingBytes += bytes.count + 16
+            guard pendingBytes <= 2 * H264Depacketizer.maxNAL else {
+                pendingSlices.removeAll()
+                pendingHasKeyframe = false
+                seenKeyframe = false
+                pendingBytes = 0
+                return emitted
+            }
             pendingSlices.append(bytes)
             if isKey { pendingHasKeyframe = true }
         default:
@@ -73,6 +83,7 @@ public final class H264SampleBufferAssembler: @unchecked Sendable {
     public func flush() throws -> CMSampleBuffer? { try flushPending() }
 
     private func flushPending() throws -> CMSampleBuffer? {
+        pendingBytes = 0
         guard !pendingSlices.isEmpty, let formatDescription else {
             pendingSlices.removeAll()
             pendingHasKeyframe = false
