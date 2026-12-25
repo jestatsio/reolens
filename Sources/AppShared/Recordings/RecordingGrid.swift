@@ -267,7 +267,7 @@ private struct RecordingTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ClipPictureView(request: item.pictureRequest, source: picture, offers: .init(low: lowClip, hasCopy: hasCopy))
+            ClipPictureView(request: item.pictureRequest, source: picture, offers: .init(low: item.lowClip, hasCopy: hasCopy))
                 .overlay(alignment: .bottomTrailing) {
                     if let length = item.lengthLabel {
                         Text(length)
@@ -313,12 +313,6 @@ private struct RecordingTile: View {
     }
 }
 
-extension RecordingTile {
-    private var lowClip: String? {
-        if case .clip(_, let details) = item.content { details.low?.name } else { nil }
-    }
-}
-
 /// White on a dark shape, so that it reads on any picture.
 private struct OnPicture: ViewModifier {
     func body(content: Content) -> some View {
@@ -359,6 +353,11 @@ extension RecordingItem {
 
     private var shownSeconds: Int? {
         length.flatMap { $0 >= 0 ? Int($0.rounded()) : nil }
+    }
+
+    /// The Low clip that its picture can come from.
+    var lowClip: String? {
+        if case .clip(_, let details) = content { details.low?.name } else { nil }
     }
 
     /// Named after the High clip, as `ClipPictureRequest` asks for.

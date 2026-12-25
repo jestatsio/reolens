@@ -2,13 +2,13 @@ import Foundation
 import AVFoundation
 import Observation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "playback.engine")
 
 /// Orchestrates streaming, playback, and explicit export for a single
-/// `PlayableRecording`. The shared `RecordingPlayerSheet` binds to
-/// this object and renders its observable state; entry-point views
-/// construct one per tap and discard it on dismiss.
+/// `PlayableRecording`. `ClipPlayback` makes one for each clip that
+/// opens, and `ClipView` shows its observable state.
 ///
 /// The engine sits above `ChunkedResourceLoader` (streaming bytes
 /// straight into AVPlayer) and `RecordingDownloader` (the full-file
@@ -57,7 +57,7 @@ public final class RecordingPlaybackEngine {
 
     // MARK: - Inputs
 
-    public let recording: PlayableRecording
+    public private(set) var recording: PlayableRecording
     private let startsAt: TimeInterval
     private let playsAtOnce: Bool
     private let keepsClip: Bool
@@ -116,6 +116,9 @@ public final class RecordingPlaybackEngine {
         let resumeTime = player.map { max(0, $0.currentTime().seconds + shift) }
         load(quality: quality, resumingFrom: resumeTime?.isFinite == true ? resumeTime : nil)
     }
+
+    /// Makes Low available, once its address on the camera is known.
+    func addLow(at url: URL) { recording.addLow(at: url) }
 
     // MARK: - Internal: variant load
 
@@ -200,8 +203,8 @@ public final class RecordingPlaybackEngine {
                     // During the jump, another variant may have started to load.
                     if self.player === player, case .loading = self.status { self.status = .ready }
                 case .failed:
-                    let msg = item.error.map(ConnectFailureMessage.safeText) ?? "Playback failed"
-                    self.status = .failed(msg)
+                    if let error = item.error { log.error("A clip can't be played: \(ConnectErrorDetail.codes(for: error), privacy: .public)") }
+                    self.status = .failed(Self.message(for: item.error))
                 case .unknown:
                     break
                 @unknown default:
@@ -245,6 +248,14 @@ public final class RecordingPlaybackEngine {
             }
             try? await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    /// The system's own text can name the clip's file, so only a failed request gets a text of its own.
+    static func message(for error: (any Error)?) -> String {
+        guard let error, ConnectFailureMessage.isRequest(error) else {
+            return "The clip may be damaged, or the camera may still be saving it. Try again in a moment."
+        }
+        return ConnectFailureMessage.text(for: error)
     }
 
     private func beginLoaderPolling() {

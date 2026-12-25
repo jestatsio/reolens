@@ -141,13 +141,15 @@ struct ReolensApp: App {
         // single camera. `WindowGroup(for: ReolensScene.self)` opens a
         // fresh window keyed by the scene value; SwiftUI handles
         // multi-window state automatically. Used by the sidebar
-        // context-menu's "Open in New Window" item.
+        // context-menu's "Open in New Window" item, and for clips.
         WindowGroup(for: ReolensScene.self) { $scene in
             CameraSceneHost(scene: scene ?? .main)
                 .environment(store)
                 .frame(minWidth: 720, minHeight: 480)
         }
         .windowToolbarStyle(.unified(showsTitle: true))
+        // For a clip. A group can have only one size for all of its windows.
+        .defaultSize(width: 1280, height: 720)
 
         .commands {
             // Replace the default About item with our own custom panel.

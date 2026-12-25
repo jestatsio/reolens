@@ -85,9 +85,12 @@ public enum ConnectFailureMessage {
     /// a full disk. The system's own text for a failed request can quote the
     /// camera's address, so those get a sentence from here.
     static func safeText(for error: any Error) -> String {
-        let isRequest = error is ReolinkClientError
-            || ([error] + (error as NSError).underlyingErrors).contains { $0 is URLError }
-        return isRequest ? text(for: error) : error.localizedDescription
+        isRequest(error) ? text(for: error) : error.localizedDescription
+    }
+
+    /// Whether a request to the camera failed, and not something on this device.
+    static func isRequest(_ error: any Error) -> Bool {
+        error is ReolinkClientError || ([error] + (error as NSError).underlyingErrors).contains { $0 is URLError }
     }
 
     static func text(for reason: Reason, bothWebPortsRefused: Bool = false) -> String {

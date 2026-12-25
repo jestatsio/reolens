@@ -44,7 +44,11 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
     /// Available quality variants. At least one is required; the
     /// initializer enforces it.
     public let highQuality: Variant?
-    public let lowQuality: Variant?
+    public private(set) var lowQuality: Variant?
+
+    /// A Low clip that the camera has, but whose address isn't known: getting it may need
+    /// a login, and a clip that plays from this device doesn't wait for that.
+    private(set) var lowOnCamera: SearchFile?
 
     /// Which variant the sheet should start with. Engine still allows
     /// the user to flip mid-playback. Callers typically read
@@ -121,20 +125,36 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
     }
 
     /// A bookmark's clip, on this device or on the camera. Only the main stream is ever bookmarked.
-    init(bookmark: RecordingBookmark, cameraName: String, url: URL, fileName: String? = nil) {
+    /// - Parameters:
+    ///   - id: That of the picture it was opened from, if that isn't the bookmark's own.
+    ///   - file: The clip on the camera, as far as it is known.
+    ///   - low: Its Low clip on the camera.
+    ///   - detections: What was seen, if more is known by now than when it was bookmarked.
+    init(
+        bookmark: RecordingBookmark, id: String? = nil, cameraName: String, url: URL, fileName: String? = nil,
+        file: SearchFile? = nil, low: SearchFile? = nil, detections: [DetectionType]? = nil
+    ) {
         self.init(
-            id: "bm:\(bookmark.id.uuidString)",
+            id: id ?? "bm:\(bookmark.id.uuidString)",
             displayName: fileName ?? bookmark.sourceFileName ?? "Bookmark",
             cameraID: bookmark.cameraID,
             cameraName: cameraName,
             channel: bookmark.channel,
-            startDate: bookmark.startDate,
-            endDate: bookmark.endDate,
-            detections: bookmark.aiTagsAtMark.compactMap(DetectionType.init(rawValue:)),
-            highQuality: .init(url: url, file: nil),
+            startDate: file?.startDate ?? bookmark.startDate,
+            endDate: file?.endDate ?? bookmark.endDate,
+            detections: detections ?? bookmark.aiTagsAtMark.compactMap(DetectionType.init(rawValue:)),
+            highQuality: .init(url: url, file: file),
             lowQuality: nil,
             initialQuality: .high
         )
+        lowOnCamera = low
+    }
+
+    /// Once the address of `lowOnCamera` is known.
+    mutating func addLow(at url: URL) {
+        guard let file = lowOnCamera else { return }
+        lowQuality = Variant(url: url, file: file)
+        lowOnCamera = nil
     }
 
     // MARK: - Convenience

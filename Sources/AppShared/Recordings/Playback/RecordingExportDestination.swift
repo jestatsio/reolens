@@ -12,9 +12,7 @@ import Foundation
 ///     entitlements we don't carry, and users who want a Mac copy use
 ///     `.file`.
 ///   * `.share` → SwiftUI `ShareLink` driven by a `Transferable` so
-///     the system chrome owns the "Preparing…" UI. iOS only — macOS
-///     drag-out from a bookmark's picture already covers the same
-///     workflow and we don't want to duplicate it inside the player.
+///     the system chrome owns the "Preparing…" UI.
 public enum RecordingExportDestination: String, Sendable, CaseIterable, Hashable, Identifiable {
     case file
     case photos
@@ -23,8 +21,7 @@ public enum RecordingExportDestination: String, Sendable, CaseIterable, Hashable
     public var id: String { rawValue }
 
     /// The destinations available on the running platform. Used by the
-    /// player sheet to render the Export menu. macOS exposes file +
-    /// share; iOS exposes all three.
+    /// open clip's Share menu. macOS exposes file + share; iOS exposes all three.
     public static var available: [RecordingExportDestination] {
         #if os(iOS) || os(visionOS)
         return [.file, .photos, .share]

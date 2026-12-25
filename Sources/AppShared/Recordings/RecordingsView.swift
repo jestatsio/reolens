@@ -45,7 +45,6 @@ public struct RecordingsView: View {
 
     public var body: some View {
         screen
-            .recordingActions(actions)
             .task(id: loader.selectedDate) { await reload() }
             .task { await actions.loadBookmarks(of: [camera.deviceID]) }
             // SwiftUI cancels only the load in `task`, not one from a button.
@@ -90,6 +89,7 @@ public struct RecordingsView: View {
         ) {
             if store.developerMode { developerItems }
         })
+        .recordingActions(actions, neighbors: sections.flatMap(\.items)) { play($0) }
     }
 
     // MARK: - Loading

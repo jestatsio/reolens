@@ -83,6 +83,30 @@ struct RecordingActionsTests {
         #expect(actions.source(of: item, camera: camera(nil), prefersCopy: false) == .copy(bookmark))
     }
 
+    @Test("the copy keeps the ID of its picture, and knows the camera's Low clip", arguments: [true, false])
+    func copyInStrip(fromBookmark: Bool) async throws {
+        let bookmark = try savedBookmark(), high = file("high"), low = file("low"), details = ClipDetails(low: file("low"))
+        try saveClip(of: bookmark)
+        let actions = await loaded()
+        let item = fromBookmark ? RecordingItem(bookmark, camera: door) : clip(high, details)
+        actions.play(item, in: .high, camera: camera(session(), files: [high], day: start, details: [high.id: details]))
+        await waitUntil { actions.nowPlaying != nil }
+        let playing = try #require(actions.nowPlaying)
+        #expect(playing.id == item.id)
+        #expect(playing.availableQualities == [.high])
+        #expect(playing.lowOnCamera == low)
+        #expect(playing.highQuality?.url == BookmarkAutoDownloader.localFileURL(for: bookmark))
+    }
+
+    @Test("a bookmark that is removed in the clip's own window is gone from the other one, too")
+    func removedElsewhere() async throws {
+        let bookmark = try savedBookmark(), grid = await loaded()
+        #expect(grid.bookmarks == [bookmark])
+        try RecordingBookmarkStore.remove(id: bookmark.id, cameraID: bookmark.cameraID)
+        await grid.reloadBookmarks()
+        #expect(grid.bookmarks.isEmpty)
+    }
+
     @Test("without a copy it says why nothing plays")
     func nothing() async throws {
         let bookmark = try savedBookmark(), item = RecordingItem(bookmark, camera: door)

@@ -2,18 +2,19 @@ import Foundation
 import CoreTransferable
 import UniformTypeIdentifiers
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "playback.transferable")
 
 /// Lazy `Transferable` wrapper for a `PlayableRecording`. Lets a
-/// `ShareLink` in the player sheet's Export menu render with no
+/// `ShareLink` in the open clip's Share menu render with no
 /// preparation cost — the system invokes the file representation
 /// only after the user picks a destination, at which point we run
 /// the full download (or hit the cache) and stage a trimmed MP4 if
 /// the recording carries an `initialTrim`.
 ///
 /// Pairs with `BookmarkClipTransferable` (bookmarks-only path) but
-/// is independent so the player sheet can share any recording —
+/// is independent so the open clip can share any recording —
 /// not just the ones a user has bookmarked.
 public struct PlayableRecordingTransferable: Sendable {
     public let recording: PlayableRecording
@@ -40,10 +41,20 @@ public struct PlayableRecordingTransferable: Sendable {
 extension PlayableRecordingTransferable: Transferable {
     public static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .mpeg4Movie) { item in
-            let url = try await prepare(item: item)
-            return SentTransferredFile(url)
+            do {
+                return SentTransferredFile(try await prepare(item: item))
+            } catch {
+                try Task.checkCancellation()
+                log.error("Couldn't share a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+                throw ShareFailed()
+            }
         }
         .suggestedFileName { $0.suggestedFilename + ".mp4" }
+    }
+
+    /// The system shows the text of an error, so it must not name a file or an address.
+    private struct ShareFailed: LocalizedError {
+        var errorDescription: String? { ClipMessage.notLoaded }
     }
 
     /// Resolve a playable URL for the chosen variant + quality,

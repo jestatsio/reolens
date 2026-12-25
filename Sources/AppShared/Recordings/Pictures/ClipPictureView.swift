@@ -61,15 +61,15 @@ struct ClipPictureView: View {
                 if old.camera != new.camera || old.channel != new.channel { lastPicture = nil }
             }
             .task(id: request) {
-                let picture = await Self.lastPicture(of: request)
+                let picture = await Self.lastPicture(of: request.camera, channel: request.channel)
                 // The view can show another camera by now.
                 if !Task.isCancelled { lastPicture = picture }
             }
     }
 
     /// Not on the main actor, so that reading files doesn't hold up scrolling.
-    nonisolated private static func lastPicture(of request: ClipPictureRequest) async -> Data? {
-        CameraPreviewService.shared.cachedData(cameraID: request.camera, channel: request.channel)
+    nonisolated static func lastPicture(of camera: UUID, channel: Int) async -> Data? {
+        CameraPreviewService.shared.cachedData(cameraID: camera, channel: channel)
     }
 }
 
@@ -93,7 +93,7 @@ private struct ClipPictureLoad: View {
 }
 
 /// On its own, so that it is decoded again only when its data changes.
-private struct FilledPicture: View {
+struct FilledPicture: View {
     let jpeg: Data
 
     var body: some View {

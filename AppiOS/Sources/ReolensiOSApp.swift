@@ -185,6 +185,9 @@ private struct CameraSceneHostiOS: View {
             .environment(\.opensAlerts, .none)
         case .digest:
             RootView()
+        case .clip(let id):
+            // Only the Mac opens these.
+            ClipWindow(id: id).id(id)
         }
     }
 }

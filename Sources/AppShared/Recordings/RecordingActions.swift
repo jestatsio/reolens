@@ -5,7 +5,7 @@ import SwiftUI
 private let log = Logger(subsystem: "com.reolens.app", category: "recordings")
 
 /// Playing, bookmarking and saving clips, for All Recordings and for one camera.
-/// `recordingActions(_:)` shows what comes of it.
+/// `recordingActions(_:neighbors:open:)` shows what comes of it.
 @MainActor
 @Observable
 final class RecordingActions {
@@ -48,6 +48,8 @@ final class RecordingActions {
     fileprivate var showsSavePanel = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
+    /// Whose bookmarks are loaded.
+    @ObservationIgnored private var cameras: [UUID] = []
     /// Removed here. A saved list that is being read can still have them.
     @ObservationIgnored private var removed: Set<UUID> = []
     @ObservationIgnored private let removeBookmark: @MainActor (RecordingBookmark) async -> Bool
@@ -60,7 +62,17 @@ final class RecordingActions {
         self.removeBookmark = removeBookmark
     }
 
+    /// Bookmarks were added or removed. The object is the `RecordingActions` that did it: a
+    /// clip in its own window has another one than the screen it was opened from.
+    static let bookmarksChanged = Notification.Name("com.reolens.bookmarksChanged")
+
+    /// After a change somewhere else.
+    func reloadBookmarks() async {
+        if !cameras.isEmpty { await loadBookmarks(of: cameras) }
+    }
+
     func loadBookmarks(of cameras: [UUID]) async {
+        self.cameras = cameras
         let found = await Self.savedBookmarks(of: cameras)
         if Task.isCancelled { return }
         bookmarks = found.all.filter { !removed.contains($0.id) }
@@ -117,7 +129,7 @@ final class RecordingActions {
                 }
             } catch {
                 if let copy = localClip(of: item, in: camera.files) {
-                    nowPlaying = Self.localCopy(of: copy, item)
+                    nowPlaying = Self.localCopy(of: copy, item, camera)
                 } else {
                     say(ConnectFailureMessage.text(for: error))
                     await camera.loginFailed?()
@@ -169,13 +181,14 @@ final class RecordingActions {
     ) async throws -> PlayableRecording? {
         switch source {
         case .copy(let bookmark):
-            return Self.localCopy(of: bookmark, item)
+            return Self.localCopy(of: bookmark, item, camera)
         case .nothing(let reason):
             say(reason)
             return nil
         case .camera(let file, let details):
             guard let session = camera.session else { return nil }
-            let recording = try await Self.recording(of: file, details, item, quality: quality, session: session)
+            let copy = localClip(of: item, in: camera.files).map { BookmarkAutoDownloader.localFileURL(for: $0) }
+            let recording = try await Self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
             if case .bookmark(let bookmark) = item.content { download(bookmark, named: file.name, from: session) }
             return recording
         case .named(let name, let bookmark):
@@ -187,10 +200,14 @@ final class RecordingActions {
     }
 
     /// Both qualities are signed up front, so the player can switch between them.
+    /// - Parameter copy: The clip on this device, which is High.
     private static func recording(
-        of file: SearchFile, _ details: ClipDetails, _ item: RecordingItem, quality: RecordingQuality, session: CameraSession
+        of file: SearchFile, _ details: ClipDetails, _ item: RecordingItem, copy: URL?, quality: RecordingQuality,
+        session: CameraSession
     ) async throws -> PlayableRecording {
-        let high = PlayableRecording.Variant(url: try await session.recordingURL(of: file), file: file)
+        let address: URL
+        if let copy { address = copy } else { address = try await session.recordingURL(of: file) }
+        let high = PlayableRecording.Variant(url: address, file: file)
         var low: PlayableRecording.Variant?
         // safe: without the Low clip's address, High still plays.
         if let clip = details.low, let url = try? await session.recordingURL(of: clip) { low = .init(url: url, file: clip) }
@@ -201,10 +218,32 @@ final class RecordingActions {
         )
     }
 
-    private static func localCopy(of bookmark: RecordingBookmark, _ item: RecordingItem) -> PlayableRecording {
-        PlayableRecording(
-            bookmark: bookmark, cameraName: item.camera.label, url: BookmarkAutoDownloader.localFileURL(for: bookmark)
+    /// It plays at once. The camera is asked for its Low clip only when the person picks that.
+    private static func localCopy(of bookmark: RecordingBookmark, _ item: RecordingItem, _ camera: Camera) -> PlayableRecording {
+        let file: SearchFile?, low: SearchFile?
+        switch item.content {
+        case .clip(let clip, let details):
+            file = clip
+            low = details.low
+        case .bookmark:
+            file = RecordingsAutoPlay.recording(for: bookmark, in: camera.files)
+            low = file.flatMap { camera.details[$0.id]?.low }
+        }
+        return PlayableRecording(
+            bookmark: bookmark, id: item.id, cameraName: item.camera.label,
+            url: BookmarkAutoDownloader.localFileURL(for: bookmark), file: file, low: low,
+            detections: item.detections.isEmpty ? nil : item.detections
         )
+    }
+
+    /// The address of a clip that wasn't needed until now. Nil after the person was told why.
+    func address(of file: SearchFile, on session: CameraSession) async -> URL? {
+        do {
+            return try await session.recordingURL(of: file)
+        } catch {
+            say(ConnectFailureMessage.text(for: error))
+            return nil
+        }
     }
 
     /// So that the next time it plays without the camera.
@@ -229,6 +268,7 @@ final class RecordingActions {
             return
         }
         bookmarks.append(bookmark)
+        NotificationCenter.default.post(name: Self.bookmarksChanged, object: self)
         Task {
             let outcome = await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session)
             say(outcome == .notLoggedIn ? "Bookmarked." : "Bookmarked — downloading…")
@@ -243,7 +283,10 @@ final class RecordingActions {
         bookmarks.removeAll { ids.contains($0.id) }
         Task {
             for bookmark in chosen {
-                if await removeBookmark(bookmark) { continue }
+                if await removeBookmark(bookmark) {
+                    NotificationCenter.default.post(name: Self.bookmarksChanged, object: self)
+                    continue
+                }
                 removed.remove(bookmark.id)
                 bookmarks.append(bookmark)
                 say(Self.removeFailed)
@@ -323,7 +366,7 @@ final class RecordingActions {
             do {
                 source = try await PlayableRecordingTransferable.fullDownload(from: url, camera: bookmark.cameraID)
             } catch {
-                throw SaveFailed(text: "Couldn't download the clip from the camera. Try again.", cause: error)
+                throw SaveFailed(text: ClipMessage.notLoaded, cause: error)
             }
         }
         // A bookmark covers its whole recording, so without the file they start together.
@@ -345,22 +388,16 @@ final class RecordingActions {
             showsSavePanel = true
             return
         }
-        switch await ClipPhotosSaver.save(videoFileURL: clip) {
-        case .saved: say("Saved to Photos.")
-        case .denied: say("Photos access denied. Enable it in Settings to save clips.")
-        case .unsupported: say("Save to Photos isn't supported on this platform.")
-        case .noFile: say("Couldn't prepare the clip file.")
-        case .failed: say(ClipPhotosSaver.failed)
-        }
+        say(ClipMessage.text(for: await ClipPhotosSaver.save(videoFileURL: clip)))
     }
 
     fileprivate func savePanelClosed(_ result: Result<URL, any Error>?) {
         savePanelClip = nil   // It holds the whole clip.
         switch result {
-        case .success: say("Saved.")
+        case .success: say(ClipMessage.saved)
         case .failure(let error):
             log.error("Couldn't write a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-            say("Couldn't save the clip there. Choose another folder, then try again.")
+            say(ClipMessage.notSaved)
         case nil: break
         }
     }
@@ -400,13 +437,69 @@ final class RecordingActions {
 
 extension View {
     /// The player, the messages and the questions of `actions`.
-    func recordingActions(_ actions: RecordingActions) -> some View {
-        modifier(RecordingActionsPresenter(actions: actions))
+    /// - Parameters:
+    ///   - neighbors: The clips on the screen, in their order.
+    ///   - open: Plays one of them.
+    func recordingActions(
+        _ actions: RecordingActions, neighbors: [RecordingItem], open: @escaping (RecordingItem) -> Void
+    ) -> some View {
+        modifier(RecordingActionsPresenter(actions: actions, neighbors: neighbors, open: open))
+    }
+
+    /// Only the messages, and the question before a bookmark is removed.
+    /// - Parameter isInFront: False while a clip covers this view, because two views can't ask at once.
+    func recordingMessages(_ actions: RecordingActions, isInFront: Bool = true) -> some View {
+        modifier(RecordingMessages(actions: actions, isInFront: isInFront))
+    }
+}
+
+/// What is said about a clip that is saved or shared. The system's own texts can name the
+/// file, and with it the camera, or quote the camera's address.
+enum ClipMessage {
+    static let saved = "Saved."
+    static let notLoaded = "Couldn't get the clip. Check the connection and this device's free space, then try again."
+    static let notSaved = "Couldn't save the clip there. Check the free space or choose another folder."
+
+    static func text(for result: ClipPhotosSaver.Result) -> String {
+        switch result {
+        case .saved: "Saved to Photos."
+        case .denied: "Photos access denied. Enable it in Settings to save clips."
+        case .unsupported: "Save to Photos isn't supported on this platform."
+        case .noFile: "Couldn't prepare the clip file."
+        case .failed: ClipPhotosSaver.failed
+        }
     }
 }
 
 private struct RecordingActionsPresenter: ViewModifier {
     @Bindable var actions: RecordingActions
+    let neighbors: [RecordingItem]
+    let open: (RecordingItem) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // Only iPhone and iPad play over this view. On the Mac it is nil again at once.
+            .recordingMessages(actions, isInFront: actions.nowPlaying == nil)
+            .fileExporter(
+                isPresented: $actions.showsSavePanel,
+                document: actions.savePanelClip,
+                contentTypes: [.mpeg4Movie],
+                defaultFilename: actions.savePanelClip?.suggestedFilename
+            ) { result in
+                actions.savePanelClosed(result)
+            } onCancellation: {
+                actions.savePanelClosed(nil)
+            }
+            .onDisappear { actions.cancelSaving() }
+            .clipPlayer($actions.nowPlaying, neighbors: neighbors, open: open)
+            // The clip over this view shows this screen's messages, and changes its bookmarks.
+            .environment(actions)
+    }
+}
+
+private struct RecordingMessages: ViewModifier {
+    let actions: RecordingActions
+    let isInFront: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -421,15 +514,9 @@ private struct RecordingActionsPresenter: ViewModifier {
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: actions.message)
-            .sheet(item: $actions.nowPlaying) { recording in
-                RecordingPlayerSheet(recording: recording)
-                    // The camera has enough to do with the clip.
-                    .onAppear { ClipPictures.shared.setPlaying(recording.id, true) }
-                    .onDisappear { ClipPictures.shared.setPlaying(recording.id, false) }
-            }
             .confirmationDialog(
                 "Remove bookmark?",
-                isPresented: Binding { !actions.removing.isEmpty } set: { if !$0 { actions.removing = [] } },
+                isPresented: Binding { isInFront && !actions.removing.isEmpty } set: { if !$0 { actions.removing = [] } },
                 presenting: actions.removing
             ) { bookmarks in
                 Button("Remove bookmark", role: .destructive) { actions.remove(bookmarks) }
@@ -441,19 +528,12 @@ private struct RecordingActionsPresenter: ViewModifier {
                     Text("Removes the bookmark. The original recording on the camera isn't affected.")
                 }
             }
-            .fileExporter(
-                isPresented: $actions.showsSavePanel,
-                document: actions.savePanelClip,
-                contentTypes: [.mpeg4Movie],
-                defaultFilename: actions.savePanelClip?.suggestedFilename
-            ) { result in
-                actions.savePanelClosed(result)
-            } onCancellation: {
-                actions.savePanelClosed(nil)
-            }
             .onReceive(NotificationCenter.default.publisher(for: BookmarkAutoDownloader.didSaveClip)) { note in
                 if let bookmark = note.object as? UUID { actions.clipSaved(bookmark) }
             }
-            .onDisappear { actions.cancelSaving() }
+            .onReceive(NotificationCenter.default.publisher(for: RecordingActions.bookmarksChanged)) { note in
+                guard note.object as? RecordingActions !== actions else { return }
+                Task { await actions.reloadBookmarks() }
+            }
     }
 }

@@ -37,7 +37,6 @@ public struct AllRecordingsView: View {
             .searchable(
                 text: $searchText, placement: searchPlacement, prompt: "Search recordings — e.g. \"packages this week\""
             )
-            .recordingActions(actions)
             .onAppear {
                 if filter.cameras.isEmpty { filter.cameras = initiallySelectedCameras }
             }
@@ -80,6 +79,7 @@ public struct AllRecordingsView: View {
         ) {
             EmptyView()
         })
+        .recordingActions(actions, neighbors: sections.flatMap(\.items), open: handlers.open)
     }
 
     private var searchPlacement: SearchFieldPlacement {

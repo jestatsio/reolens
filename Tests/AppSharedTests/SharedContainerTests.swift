@@ -112,4 +112,11 @@ struct ReolensSceneCodableTests {
         let decoded = try JSONDecoder().decode(ReolensScene.self, from: data)
         #expect(decoded == scene)
     }
+
+    @Test("clip case preserves its ID")
+    func clipRoundTrips() throws {
+        let scene = ReolensScene.clip(id: "A1")
+        let decoded = try JSONDecoder().decode(ReolensScene.self, from: JSONEncoder().encode(scene))
+        #expect(decoded == scene)
+    }
 }

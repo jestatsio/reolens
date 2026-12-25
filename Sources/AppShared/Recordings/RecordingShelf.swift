@@ -37,10 +37,14 @@ struct RecordingItem: Identifiable, Hashable, Sendable {
     }
 
     /// "Person, Animal", "Motion", or "Recording" without a kind.
-    var title: String {
-        let kinds = detections
-        if kinds.isEmpty { return "Recording" }
-        let telling = kinds.filter { $0 != .motion }
+    var title: String { detections.kindsLabel ?? "Recording" }
+}
+
+extension [DetectionType] {
+    /// "Person, Animal", or "Motion" when nothing says more. Nil without a kind.
+    var kindsLabel: String? {
+        if isEmpty { return nil }
+        let telling = filter { $0 != .motion }
         return (telling.isEmpty ? [.motion] : telling).map(\.label).joined(separator: ", ")
     }
 }
