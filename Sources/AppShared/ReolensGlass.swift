@@ -22,38 +22,6 @@ public extension View {
                          in: .rect(cornerRadius: ReolensGlass.tileBadgeRadius))
     }
 
-    /// Only for the recordings screens until they get their new look. Don't use
-    /// it in a new view.
-    ///
-    /// 0.5.1: chips now adopt the interactive Liquid Glass variant so
-    /// they morph subtly on press, matching system pill behavior
-    /// elsewhere in the OS.
-    @ViewBuilder
-    func reolensGlassChip(selected: Bool = false, tint: Color = .accentColor) -> some View {
-        if selected {
-            self
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .glassEffect(.regular.tint(tint.opacity(0.55)).interactive(),
-                             in: .capsule)
-        } else {
-            self
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .glassEffect(.regular.interactive(), in: .capsule)
-        }
-    }
-
-    /// Only for the recordings screens until they get their new look. Don't use
-    /// it in a new view: a system toolbar brings its own glass.
-    func reolensGlassToolbar() -> some View {
-        self.background {
-            Rectangle()
-                .fill(.clear)
-                .glassEffect(.regular, in: .rect(cornerRadius: 0))
-        }
-    }
-
     /// Apply Liquid Glass to a small toast / HUD — the snapshot-
     /// saved confirmation, retry hint, etc.
     func reolensGlassToast() -> some View {

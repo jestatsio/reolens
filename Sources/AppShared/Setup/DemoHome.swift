@@ -175,7 +175,10 @@ final class DemoAnswers: URLProtocol {
               let channel = search["channel"] as? Int,
               let first = date(search["StartTime"]), let last = date(search["EndTime"])
         else { return nil }
-        let clips = SampleCamera.clips(before: Date(timeIntervalSince1970: seconds)).filter { $0.channel.number == channel }
+        // Only High clips.
+        let isHigh = search["streamType"] as? String != "sub"
+        let clips = SampleCamera.clips(before: Date(timeIntervalSince1970: seconds))
+            .filter { isHigh && $0.channel.number == channel }
         let month = ReolinkTime(date: first)
         // One digit for each day of the month: 1 if there is a recording.
         let days = Set(clips.map { ReolinkTime(date: $0.start) }.filter { $0.year == month.year && $0.mon == month.mon }.map(\.day))

@@ -365,7 +365,7 @@ private struct MenuBarPopoverView: View {
     }
 
     /// Secondary-line detection label. Prefers the AI tag rendered
-    /// through `DetectionType.label` ("Person", "Vehicle", "Pet")
+    /// through `DetectionType.label` ("Person", "Vehicle", "Animal")
     /// when present; falls back to "Motion" for motion-only events
     /// and to the raw tag string when the AI category isn't one we
     /// know how to map (older firmware that ships a custom string).

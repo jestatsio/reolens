@@ -327,10 +327,12 @@ public struct LiveCameraAPI: CameraAPI {
         var found: [RecordingID: RecordingResource] = [:]   // a clip can span midnight
         for day in try Self.days(from: query.from, to: query.to) {
             do {
-                let envelope = try await session.client.send(
-                    Commands.search(channel: channel, onlyStatus: false, streamType: "main", start: day.start, end: day.end),
-                    as: SearchEnvelope.self
-                )
+                let envelope = try await session.searchLine.run {
+                    try await session.client.send(
+                        Commands.search(channel: channel, onlyStatus: false, streamType: "main", start: day.start, end: day.end),
+                        as: SearchEnvelope.self
+                    )
+                }
                 let clips = try await Self.labeled(
                     envelope.SearchResult.File ?? [], day: day, channel: channel, uid: uid,
                     source: session, needed: Self.needsTriggers(query), askDevice: &askDevice

@@ -23,8 +23,8 @@ private let log = Logger(subsystem: "com.reolens.app", category: "recordings-loa
 ///   Baichuan overlap → live aiEventLog fallback) by `SearchFile.id` so
 ///   the view doesn't re-walk the alarm-video list on every render.
 ///
-/// Stays in the view: UI-only state — `aiFilter`, `nowPlaying`,
-/// `showingBookmarks`, sheet/popover bindings. The view consumes
+/// Stays in the view: UI-only state — the filter, the alert that opened it,
+/// sheet/popover bindings. The view consumes
 /// `loader.files` etc. via `@Observable` change notifications.
 @MainActor
 @Observable
@@ -50,15 +50,21 @@ public final class RecordingsLoader {
     // MARK: - Outputs
 
     public private(set) var files: [SearchFile] = []
+    /// The day that `files` belong to. The last day's stay until the new ones are there.
+    private(set) var filesDay: Date?
+    /// Low clip and kinds of each clip, from when the Low clips were looked up. After a
+    /// reload of the same day, those from before stay until the new ones are there.
+    private(set) var details: [SearchFile.ID: ClipDetails] = [:]
     public private(set) var subFiles: [SearchFile] = []
     public private(set) var alarmVideoEntries: [BaichuanAlarmVideoFile] = []
-    public private(set) var monthStatuses: [SearchStatus] = []
     public private(set) var eventLog: [HubEvent] = []
     public private(set) var eventsUnsupported: Bool = false
     public private(set) var alarmVideoLoading: Bool = false
     public private(set) var phase: LoadPhase = .idle
     /// Whether the search for the Low clips of `files` still runs.
     private(set) var subFilesLoading = false
+    /// Whether a Low clip or a kind can still be added to `details`.
+    var isLoadingDetails: Bool { subFilesLoading || alarmVideoLoading }
     public private(set) var lastRawResponse: String?
 
     /// True iff the view should display the spinner. The main Search
@@ -82,8 +88,7 @@ public final class RecordingsLoader {
     private let channelUID: String?
     /// Read by each `reload()`, so it can change while the screen is open.
     var captureRawResponses = false
-    /// Longer than most searches take.
-    var waitWhileBusy: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(2)) }
+    var waitWhileBusy: @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
     /// 0.6.0 — Identity used by cross-day ingestion. Optional so
     /// existing call sites can adopt the loader without simultaneously
     /// turning on the index; when nil the loader skips index writes.
@@ -98,16 +103,18 @@ public final class RecordingsLoader {
     /// publishing — a stale reload (rapid date flip) is dropped on the
     /// floor rather than overwriting the latest day's data.
     private var currentGeneration: Int = 0
+    /// The Low clips and the alarms of the day. They wait in the hub's line for searches,
+    /// where those of a day that nobody looks at anymore would hold up the next one.
+    @ObservationIgnored private var lookups: [Task<Void, Never>] = []
+    /// Only the last of two that overlap may set `details`.
+    private var detailsRevision = 0
 
     // MARK: - Memoization
 
     /// Per-file detection cache keyed by `SearchFile.id`. Invalidated
     /// whenever the inputs that feed `effectiveDetections(for:)` change
     /// (file list, alarm-video list, event log, or live aiEventLog).
-    /// `fingerprint` makes the invalidation explicit instead of relying
-    /// on identity comparisons that would miss in-place list mutation.
     private var detectionCache: [String: [DetectionType]] = [:]
-    private var detectionCacheFingerprint: Int = 0
 
     // MARK: - Init
 
@@ -135,7 +142,7 @@ public final class RecordingsLoader {
     /// reload's published writes via the generation counter, then runs
     /// the canonical main → sub + parallel-enrichment sequence.
     public func reload() async {
-        currentGeneration &+= 1
+        cancel()
         let generation = currentGeneration
 
         phase = .loading
@@ -156,6 +163,7 @@ public final class RecordingsLoader {
         guard let (start, end) = Self.searchWindow(for: selectedDate) else {
             publish(generation: generation) {
                 self.files = []
+                self.filesDay = Calendar.current.startOfDay(for: self.selectedDate)
                 self.phase = .ready
             }
             return
@@ -185,34 +193,35 @@ public final class RecordingsLoader {
         }
 
         switch mainOutcome {
-        case .success(let mainFiles, let raw, let statuses):
+        case .success(let mainFiles, let raw, _):
             let sortedFiles = mainFiles.sorted {
                 ($0.startDate ?? .distantPast) > ($1.startDate ?? .distantPast)
             }
             publish(generation: generation) {
                 self.lastRawResponse = raw
                 self.files = sortedFiles
-                if !statuses.isEmpty {
-                    self.monthStatuses = statuses
-                }
+                // Not `selectedDate`, which can be another day by now.
+                if self.filesDay != start { self.details = [:] }
+                self.filesDay = start
                 // Sub & enrichment haven't fired yet — reset their
                 // outputs so a date flip from a busy day to a quiet
                 // day doesn't leave stale tags on rows.
                 self.subFiles = []
                 self.subFilesLoading = true
                 self.alarmVideoEntries = []
+                self.alarmVideoLoading = true
                 if !self.eventsUnsupported {
                     self.eventLog = []
                 }
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
                 self.phase = .ready
             }
             // 0.6.0 — Cross-day ingest. Fire-and-forget; the index is
             // an actor so writes are serialized internally. Skips when
             // `cameraID` wasn't supplied (call sites that haven't
             // opted in yet).
-            ingestIntoIndex(sortedFiles, day: selectedDate)
-        case .failure(let message), .busy(let message):
+            ingestIntoIndex(sortedFiles, day: start)
+        case .failure(let message), .busy(let message), .unreachable(let message):
             publishError(message, generation: generation)
             return
         }
@@ -220,38 +229,55 @@ public final class RecordingsLoader {
         // Background enrichment — three parallel tasks. Each guards
         // its publication against the generation counter so a stale
         // reload never decorates the newer day's rows.
-        Task { @MainActor [weak self] in
+        let lowClips: Task<Void, Never> = Task { @MainActor [weak self] in
             await self?.loadSubStream(start: start, end: end, generation: generation)
         }
         Task { @MainActor [weak self] in
             await self?.loadEvents(start: start, end: end, generation: generation)
         }
-        Task { @MainActor [weak self] in
+        let alarms: Task<Void, Never> = Task { @MainActor [weak self] in
             await self?.loadAlarmVideos(start: start, end: end, generation: generation)
         }
+        lookups = [lowClips, alarms]
     }
 
     /// Cancel any in-flight reload by bumping the generation. Already-
     /// scheduled `Task`s will detect the mismatch and drop their writes.
+    /// The day's searches also leave the hub's line.
     public func cancel() {
         currentGeneration &+= 1
+        for lookup in lookups { lookup.cancel() }
+        lookups = []
+    }
+
+    /// Longer than most searches take.
+    nonisolated static func waitForBusyHub() async {
+        try? await Task.sleep(for: .seconds(2))
     }
 
     /// Find the sub-stream `SearchFile` whose time range overlaps the
     /// most with `file`. Stream chunkers can emit ±2–6s offset segment
     /// boundaries, so equality matching fails; longest-overlap wins.
     public func subFileMatch(for file: SearchFile) -> SearchFile? {
+        Self.subFileMatch(for: file, in: subFiles)
+    }
+
+    /// Shared with `ClipDetails`. Of two that overlap equally long the earlier one wins,
+    /// whatever order the camera lists them in.
+    nonisolated static func subFileMatch(for file: SearchFile, in subFiles: [SearchFile]) -> SearchFile? {
         guard let mainStart = file.startDate, let mainEnd = file.endDate else { return nil }
-        var best: (sub: SearchFile, overlap: TimeInterval)?
+        var best: (sub: SearchFile, start: Date, overlap: TimeInterval)?
         for sub in subFiles {
             guard let subStart = sub.startDate, let subEnd = sub.endDate else { continue }
             let lo = max(mainStart, subStart)
             let hi = min(mainEnd, subEnd)
             let overlap = hi.timeIntervalSince(lo)
             guard overlap > 0 else { continue }
-            if best == nil || overlap > best!.overlap {
-                best = (sub, overlap)
+            if let best {
+                let isEarlier = (subStart, sub.name) < (best.start, best.sub.name)
+                guard overlap > best.overlap || (overlap == best.overlap && isEarlier) else { continue }
             }
+            best = (sub, subStart, overlap)
         }
         return best?.sub
     }
@@ -268,42 +294,9 @@ public final class RecordingsLoader {
         return computed
     }
 
-    /// 0.6.0 Slice 13b — `files` filtered by the supplied AI tag set.
-    /// Empty filter returns all files. Centralized here so iOS +
-    /// macOS shells stop duplicating the identical filter loop.
-    public func filtered(by aiFilter: Set<DetectionType>) -> [SearchFile] {
-        guard !aiFilter.isEmpty else { return files }
-        return files.filter { file in
-            let detections = Set(effectiveDetections(for: file))
-            return !detections.isDisjoint(with: aiFilter)
-        }
-    }
-
-    /// 0.6.0 Slice 13b — Live AI events from this session that fell
-    /// on `selectedDate` for the loader's channel. Feeds the
-    /// timeline strip's event-tick overlay. Reads through the data
-    /// source's `currentAIEventLog` (production: `CameraSession.ai
-    /// EventLog`; tests: a scripted array on the fake) so neither
-    /// platform view has to thread `session.aiEventLog` separately.
-    public func dayEvents() -> [TimestampedAIEvent] {
-        let cal = Calendar.current
-        let startOfDay = cal.startOfDay(for: selectedDate)
-        let endOfDay = cal.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay
-        return source.currentAIEventLog.filter { ev in
-            ev.channelID == channel
-            && ev.timestamp >= startOfDay
-            && ev.timestamp < endOfDay
-        }
-    }
-
-    /// Returns every Baichuan alarm-video entry whose time range
-    /// overlaps `file`. Falls back to filename match when timestamps
-    /// are missing.
-    public func alarmVideosOverlapping(_ file: SearchFile) -> [BaichuanAlarmVideoFile] {
-        Self.alarmVideos(alarmVideoEntries, overlapping: file)
-    }
-
-    private static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
+    /// Every Baichuan alarm-video entry whose time range overlaps `file`.
+    /// Falls back to filename match when timestamps are missing.
+    private nonisolated static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
         guard let fileStart = file.startDate, let fileEnd = file.endDate else {
             return entries.filter { $0.fileName == file.name }
         }
@@ -324,8 +317,8 @@ public final class RecordingsLoader {
     }
 
     /// What triggered `file`, from the first source that knows. Shared with
-    /// the API's recording search.
-    static func detections(
+    /// the API's recording search and `ClipDetails`.
+    nonisolated static func detections(
         for file: SearchFile,
         channel: Int,
         alarmVideos: [BaichuanAlarmVideoFile],
@@ -363,13 +356,15 @@ public final class RecordingsLoader {
     }
 
     private func loadSubStream(start: Date, end: Date, generation: Int) async {
-        let outcome = await source.search(
-            channel: channel,
-            streamType: "sub",
-            start: start,
-            end: end,
-            captureRaw: false
-        )
+        let outcome = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
+            await source.search(
+                channel: channel,
+                streamType: "sub",
+                start: start,
+                end: end,
+                captureRaw: false
+            )
+        }
         guard generation == currentGeneration else { return }
         subFilesLoading = false
         switch outcome {
@@ -382,12 +377,30 @@ public final class RecordingsLoader {
                 }
             }
             log.info("Sub-stream Search returned \(subResults.count) files")
-        case .failure(let message), .busy(let message):
-            log.info("Sub-stream Search unavailable on channel \(self.channel): \(message, privacy: .public). Falling back to main-only.")
+        case .failure, .busy, .unreachable:
+            log.info("Sub-stream Search unavailable on channel \(self.channel). Falling back to main-only.")
             publish(generation: generation) {
                 self.subFiles = []
             }
         }
+        await updateDetails(generation: generation)
+    }
+
+    /// Off the main actor, because it reads every clip's dates, and that is slow.
+    private func updateDetails(generation: Int) async {
+        guard generation == currentGeneration, !subFilesLoading else { return }
+        detailsRevision &+= 1
+        let revision = detailsRevision
+        var found = await ClipDetails.matched(
+            files, channel: channel, alarmVideos: alarmVideoEntries, lowClips: subFiles,
+            liveEvents: source.currentAIEventLog, eventLog: eventLog
+        )
+        guard generation == currentGeneration, revision == detailsRevision else { return }
+        if alarmVideoLoading {
+            // On a refresh, the kinds from before are better than none in the meantime.
+            for (id, old) in details where found[id]?.detections.isEmpty == true { found[id]?.detections = old.detections }
+        }
+        details = found
     }
 
     private func loadEvents(start: Date, end: Date, generation: Int) async {
@@ -401,7 +414,7 @@ public final class RecordingsLoader {
                 if events.isEmpty {
                     self.eventsUnsupported = true
                 }
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
             }
         case .unsupported:
             publish(generation: generation) {
@@ -414,17 +427,10 @@ public final class RecordingsLoader {
                 self.eventsUnsupported = true
             }
         }
+        await updateDetails(generation: generation)
     }
 
     private func loadAlarmVideos(start: Date, end: Date, generation: Int) async {
-        publish(generation: generation) { self.alarmVideoLoading = true }
-        defer {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.publish(generation: generation) { self.alarmVideoLoading = false }
-            }
-        }
-
         do {
             let entries = try await source.findAlarmVideos(
                 channel: channel,
@@ -435,14 +441,18 @@ public final class RecordingsLoader {
             guard generation == currentGeneration else { return }
             publish(generation: generation) {
                 self.alarmVideoEntries = entries
-                self.bumpDetectionFingerprint()
+                self.forgetDetections()
             }
             // 0.6.0 — Enrich the cross-day index with the AI tags we
             // just got back.
-            mergeAlarmVideosIntoIndex(entries, day: selectedDate)
+            mergeAlarmVideosIntoIndex(entries, day: start)
         } catch {
+            // Canceled, or another day is shown by now.
+            guard generation == currentGeneration else { return }
             log.info("findAlarmVideos for channel \(self.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
+        publish(generation: generation) { self.alarmVideoLoading = false }
+        await updateDetails(generation: generation)
     }
 
     private func ingestIntoIndex(_ files: [SearchFile], day: Date) {
@@ -486,10 +496,8 @@ public final class RecordingsLoader {
     }
 
     /// Invalidate the per-file detection cache. Called whenever any of
-    /// the inputs that feed `effectiveDetections(for:)` change. Cheap —
-    /// O(1) — because we just bump the generation and drop the dict.
-    private func bumpDetectionFingerprint() {
-        detectionCacheFingerprint &+= 1
+    /// the inputs that feed `effectiveDetections(for:)` change.
+    private func forgetDetections() {
         detectionCache.removeAll(keepingCapacity: true)
     }
 
@@ -548,6 +556,10 @@ public protocol RecordingsDataSource: AnyObject, Sendable {
         channelUID: String?
     ) async throws -> [BaichuanAlarmVideoFile]
 
+    /// The days of this month that have clips, for the calendar's dots.
+    /// Empty when the camera can't say.
+    @MainActor func days(withClipsIn month: Date, channel: Int) async -> Set<Int>
+
     /// Speculative CGI `GetEvents` probe. Returns `.unsupported` when
     /// the firmware doesn't carry a historical event list so the
     /// loader can stop retrying for the rest of the session.
@@ -567,6 +579,9 @@ public enum RecordingsSearchOutcome: Sendable {
     /// The hub still does another search, and refused this one. The text is
     /// for the user, as in `failure`.
     case busy(String)
+    /// The device didn't answer at all, so its other cameras won't either. The
+    /// text is for the user, as in `failure`.
+    case unreachable(String)
 }
 
 /// Result of a CGI `GetEvents` probe. Three-state because the

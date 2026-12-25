@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 #if os(iOS) || os(visionOS)
 import Photos
@@ -14,7 +15,7 @@ private let log = Logger(subsystem: "com.reolens.app", category: "clip-photos-sa
 /// than a raw `CGImage`.
 ///
 /// macOS has no native "save to camera roll" surface — the
-/// `BookmarksSheet` menu hides the Photos destination on that platform,
+/// menu of a clip's picture offers a save panel on that platform instead,
 /// and this enum's macOS branch returns `.unsupported` so any
 /// accidental call surfaces as a no-op with diagnostics.
 public enum ClipPhotosSaver {
@@ -24,8 +25,11 @@ public enum ClipPhotosSaver {
         case denied
         case unsupported
         case noFile
-        case failed(String)
+        case failed
     }
+
+    /// For `Result.failed`. The system's own text can name the file, and with it the camera.
+    static let failed = "Couldn't save to Photos. Check that this device has free space, then try again."
 
     /// Save the staged MP4 at `videoFileURL` to the Photos library.
     /// Caller is expected to have already produced the file via
@@ -64,10 +68,11 @@ public enum ClipPhotosSaver {
             log.info("Saved clip \(videoFileURL.lastPathComponent, privacy: .private) to Photos")
             return .saved
         } catch {
-            return .failed(error.localizedDescription)
+            log.error("Couldn't save a clip to Photos: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            return .failed
         }
         #else
-        log.info("Photos save unsupported on this platform; staged file remained at \(videoFileURL.path, privacy: .public)")
+        log.info("Photos save unsupported on this platform")
         return .unsupported
         #endif
     }

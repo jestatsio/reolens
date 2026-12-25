@@ -279,6 +279,30 @@ struct ClipPicturesTests {
         #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
     }
 
+    @Test("A refresh gives the clips on screen their tries back, and asks for no others")
+    func refresh() async {
+        defer { removeFolder() }
+        for _ in 1...2 {
+            pictures.disappeared(door("a"))
+            appear(door("a"))
+            await extractor.finish(door("a"), nil)
+            await waitUntil { pictures.picture(for: door("a")) != .waiting }
+        }
+        appear(door("gone"), yard("x"))
+        pictures.disappeared(door("gone"))
+        await extractor.finish(yard("x"), jpeg)
+        await waitUntil { pictures.picture(for: yard("x")) == .ready(jpeg) }
+        #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
+        let before = extractor.asked.filter { $0 != door("gone") }
+
+        pictures.retryShown()
+        #expect(pictures.picture(for: door("a")) == .waiting)
+        #expect(pictures.picture(for: yard("x")) == .ready(jpeg))
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
+        #expect(extractor.asked.filter { $0 != door("gone") } == before + [door("a")])
+    }
+
     @Test("Without an address there is no picture and nothing is asked for, but that uses up no try")
     func noAddress() async {
         defer { removeFolder() }
@@ -295,6 +319,58 @@ struct ClipPicturesTests {
         appear(door("a"))
         await extractor.finish(door("a"), jpeg)
         await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
+    }
+
+    @Test("One without a picture tries again by itself when its source changes, and goes with its view")
+    func sourceChanges() async {
+        defer { removeFolder() }
+        pictures.appeared(door("a")) { nil }
+        await waitUntil { pictures.picture(for: door("a")) != .waiting }
+        pictures.sourceChanged(door("a")) { URL(string: "http://camera.test/a") }
+        #expect(pictures.picture(for: door("a")) == .waiting)
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
+        // It counts as one view.
+        pictures.disappeared(door("a"))
+        #expect(pictures.picture(for: door("a")) == .waiting)
+
+        // Off screen, nothing is loaded.
+        pictures.sourceChanged(door("b")) { URL(string: "http://camera.test/b") }
+        await settle()
+        #expect(extractor.asked == [door("a")])
+    }
+
+    @Test("A source that changes while the old one is asked is used right after")
+    func sourceChangesWhileLoading() async {
+        defer { removeFolder() }
+        let answer = AsyncSignal()
+        var isAsked = false
+        pictures.appeared(door("a")) {
+            isAsked = true
+            await answer.wait()
+            return nil
+        }
+        await waitUntil { isAsked }
+        pictures.sourceChanged(door("a")) { URL(string: "http://camera.test/a") }
+        answer.release()
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
+    }
+
+    @Test("A changed source doesn't bring a third try")
+    func sourceChangesAfterTwoTries() async {
+        defer { removeFolder() }
+        let source: ClipPictures.Source = { URL(string: "http://camera.test/a") }
+        appear(door("a"))
+        await extractor.finish(door("a"), nil)
+        await waitUntil { pictures.picture(for: door("a")) != .waiting }
+        pictures.sourceChanged(door("a"), source: source)
+        await extractor.finish(door("a"), nil)
+        await waitUntil { pictures.picture(for: door("a")) != .waiting }
+        pictures.sourceChanged(door("a"), source: source)
+        await settle()
+        #expect(extractor.asked.count == 2)
+        #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
     }
 
     @Test("One failure doesn't stop the line")

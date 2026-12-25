@@ -88,7 +88,7 @@ public struct AppSectionView: View {
             )
         } else {
             let sessions = store.orderedCameras().compactMap { store.session(for: $0.id) }
-            AllRecordingsView(sessions: sessions)
+            AllRecordingsView(sessions: sessions, places: store.places)
                 .connecting(sessions)
         }
     }

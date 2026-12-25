@@ -78,7 +78,11 @@ struct ReolensApp: App {
                     // any background mode.
                     Task { await DigestScheduler.shared.reconcileSchedule() }
                     DescriptionSwitch.shared.start()
-                    Task.detached(priority: .background) { RecordingDownloader.removeOldCache() }
+                    Task.detached(priority: .background) {
+                        RecordingDownloader.removeOldCache()
+                        // Clips that were cut to share them, and that nobody needs anymore.
+                        ClipExportCoordinator.pruneStaging()
+                    }
                     // 0.5.1 — proactively fetch a snapshot for every
                     // non-battery camera in the background so first-
                     // open tiles aren't stuck on "No preview yet".
@@ -169,7 +173,7 @@ struct ReolensApp: App {
         // single camera. `WindowGroup(for: ReolensScene.self)` opens a
         // fresh window keyed by the scene value; SwiftUI handles
         // multi-window state automatically. Used by the sidebar
-        // context-menu's "Open in New Window" item.
+        // context-menu's "Open in New Window" item, and for clips.
         WindowGroup(for: ReolensScene.self) { $scene in
             CameraSceneHost(scene: scene ?? .main)
                 .environment(store)
@@ -177,6 +181,8 @@ struct ReolensApp: App {
                 .handlesExternalEvents(preferring: [], allowing: [])
         }
         .windowToolbarStyle(.unified(showsTitle: true))
+        // For a clip. A group can have only one size for all of its windows.
+        .defaultSize(width: 1280, height: 720)
 
         .commands {
             // Replace the default About item with our own custom panel.
@@ -196,12 +202,8 @@ struct ReolensApp: App {
             // the menu wiring decoupled from any one view's state
             // while still giving power users keyboard control.
             CommandMenu("Camera") {
-                Button("Refresh Live Tiles") {
-                    NotificationCenter.default.post(name: .reolensRefreshLiveTiles, object: nil)
-                }
-                .keyboardShortcut("r", modifiers: [.command])
                 // It asks the user's own cameras.
-                .disabled(!home.showsScreens || home.demo != nil)
+                RefreshCommand(refreshesTiles: home.showsScreens && home.demo == nil)
 
                 Divider()
 
@@ -337,5 +339,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         return true
+    }
+}
+
+/// ⌘R: the recordings while they show, or else the live tiles.
+private struct RefreshCommand: View {
+    let refreshesTiles: Bool
+    @FocusedValue(\.refreshRecordings) private var refreshRecordings
+
+    var body: some View {
+        Button(refreshRecordings == nil ? "Refresh Live Tiles" : "Refresh Recordings") {
+            if let refreshRecordings {
+                refreshRecordings()
+            } else {
+                NotificationCenter.default.post(name: .reolensRefreshLiveTiles, object: nil)
+            }
+        }
+        .keyboardShortcut("r", modifiers: [.command])
+        .disabled(refreshRecordings == nil && !refreshesTiles)
     }
 }

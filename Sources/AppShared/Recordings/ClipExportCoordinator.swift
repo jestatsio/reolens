@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "clip-export-coordinator")
 
@@ -27,17 +28,19 @@ public enum ClipExportDestination: String, Sendable, CaseIterable {
     /// library. Requires `NSPhotoLibraryAddUsageDescription` and
     /// `PHAuthorizationStatus.authorized` (or `.limited`).
     case photos
-    /// Both platforms: hand the staged URL to the system share-sheet
-    /// (`UIActivityViewController` on iOS, `NSSharingServicePicker` on
-    /// macOS).
-    case shareSheet
-    /// macOS: hand the staged URL to a SwiftUI `.onDrag` modifier so
-    /// the user can drop the clip into Finder / another app.
-    case dragOut
     /// macOS: stage the file, then move it to a user-chosen
     /// destination obtained from `NSSavePanel`. Preserves the 0.5.0
     /// Save-As… flow.
     case savePanel
+
+    /// Where a bookmark's clip is saved: in Photos, or with a save panel on the Mac.
+    static var forSaving: ClipExportDestination {
+        #if os(macOS)
+        .savePanel
+        #else
+        .photos
+        #endif
+    }
 }
 
 /// What the caller asks the coordinator to do.
@@ -67,9 +70,14 @@ public struct StagedExport: Sendable, Equatable {
     }
 }
 
-public enum ClipExportCoordinatorError: Error, Sendable, Equatable {
+public enum ClipExportCoordinatorError: LocalizedError, Sendable, Equatable {
     case stagingDirectoryUnavailable
-    case exporterFailed(String)
+    case exporterFailed
+
+    /// It names no file. The system shows it, too, when sharing a clip fails.
+    static let sentence = "Couldn't prepare the clip. Check that this device has free space, then try again."
+
+    public var errorDescription: String? { Self.sentence }
 }
 
 public enum ClipExportCoordinator {
@@ -170,7 +178,7 @@ public enum ClipExportCoordinator {
             )
             return dir
         } catch {
-            log.error("Could not create staging directory at \(dir.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            log.error("Could not create staging directory: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             throw ClipExportCoordinatorError.stagingDirectoryUnavailable
         }
     }
@@ -199,7 +207,7 @@ public enum ClipExportCoordinator {
     /// the resulting `StagedExport` to the destination handler.
     ///
     /// Errors surface as `ClipExportCoordinatorError.exporterFailed`
-    /// so the BookmarksSheet status row can render one consistent
+    /// so the message about it can render one consistent
     /// shape regardless of which downstream layer failed.
     public static func stage(_ request: ClipExportRequest) async throws -> StagedExport {
         let output = try stagedURL(for: request)
@@ -209,10 +217,12 @@ public enum ClipExportCoordinator {
                 stagedURL: result.outputURL,
                 durationSeconds: result.durationSeconds
             )
-        } catch let error as ClipExporter.ExportError {
-            throw ClipExportCoordinatorError.exporterFailed(String(describing: error))
+        } catch ClipExporter.ExportError.exportFailed(let codes) {
+            log.error("Couldn't cut a clip: \(codes, privacy: .public)")
+            throw ClipExportCoordinatorError.exporterFailed
         } catch {
-            throw ClipExportCoordinatorError.exporterFailed(error.localizedDescription)
+            log.error("Couldn't cut a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            throw ClipExportCoordinatorError.exporterFailed
         }
     }
 
@@ -247,7 +257,7 @@ public enum ClipExportCoordinator {
                 try FileManager.default.removeItem(at: entry)
                 removed += 1
             } catch {
-                log.warning("Could not prune staged export \(entry.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                log.warning("Could not prune staged export: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
             }
         }
         return removed

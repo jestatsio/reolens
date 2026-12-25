@@ -3,7 +3,7 @@ import AVFoundation
 import AVKit
 
 /// Platform-bridge view that hosts an externally-owned `AVPlayer`.
-/// Used by the shared `RecordingPlayerSheet` so playback chrome,
+/// Used by `ClipView` so playback chrome,
 /// keyboard shortcuts, AirPlay routing, Picture-in-Picture, and
 /// VoiceOver all come from the system AVKit views rather than a
 /// hand-rolled wrapper. iOS uses `AVPlayerViewController`; macOS

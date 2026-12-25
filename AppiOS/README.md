@@ -119,7 +119,7 @@ that stay platform-specific are called out below.
   recordings list + per-day segment strip with AI event markers.
   Tap a segment to play.
 - ✅ AI event filter chips on recordings + per-AI-tag notification
-  toggles (Person / Vehicle / Pet / Package / Face / Visitor).
+  toggles (Person / Vehicle / Animal / Package / Face / Visitor).
 - ✅ Continuity / Handoff — start a camera on iPhone, hand off to
   Mac via the system Handoff icon, and vice versa.
 - ✅ iCloud Keychain Sync opt-in (Settings → "iCloud Keychain Sync"
