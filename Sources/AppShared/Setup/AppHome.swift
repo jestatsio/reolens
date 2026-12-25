@@ -54,9 +54,8 @@ public final class AppHome {
     /// Call it at launch, when the app becomes active, and when the camera list changes.
     public func refresh() {
         guard demo == nil else { return }
-        let hasPassword = store.hasAnyPassword
         guard hasDecided else {
-            guard hasPassword != nil else { return }
+            guard let hasPassword = store.hasAnyPassword else { return }
             hasDecided = true
             screen = .choose(
                 hasPassword: hasPassword, progress: progress,
@@ -66,7 +65,8 @@ public final class AppHome {
         }
         // iCloud brought the cameras and passwords late. This is a new device, not
         // an update, so it has seen What's New.
-        if screen == .setup, openedByItself, setupPath.isEmpty, progress == .never, hasPassword == true {
+        if screen == .setup, openedByItself, setupPath.isEmpty, progress == .never,
+           store.hasAnyPassword == true {
             closeWhatsNew()
         }
     }

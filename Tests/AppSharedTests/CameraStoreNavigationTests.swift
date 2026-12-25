@@ -45,10 +45,10 @@ struct CameraStoreNavigationTests {
         preferences = AppPreferences(defaults: throwaway.defaults)
     }
 
-    func makeStore() -> CameraStore {
+    func makeStore(keychainStore: CameraKeychainStore? = nil) -> CameraStore {
         let persistence = CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil))
         try! persistence.update { _ in [porch, yard] }
-        return CameraStore(listPersistence: persistence, preferences: preferences)
+        return CameraStore(listPersistence: persistence, preferences: preferences, keychainStore: keychainStore)
     }
 
     /// Built directly: `session(for:)` would read the Keychain.
@@ -135,7 +135,7 @@ struct CameraStoreNavigationTests {
     @Test("an alert tap closes the wizard for this launch, but not for a camera that is gone")
     func alertTapDuringSetup() {
         let defaults = MemoryDefaults()
-        let home = AppHome(store: makeStore(), footage: nil, defaults: defaults)
+        let home = AppHome(store: makeStore(keychainStore: CameraKeychainStore(items: FakeItems(), defaults: defaults)), footage: nil, defaults: defaults)
         home.runSetupAgain()
         AppIntentFocus.request(.liveCamera(deviceID: UUID()))
         home.followRequest()
