@@ -28,7 +28,6 @@ public struct AllRecordingsView: View {
     public let initiallySelectedCameras: Set<CameraFilterBar.CameraChannelKey>
 
     @Environment(CameraStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var selectedDate: Date = Date()
     @State private var rows: [ScopedRecording] = []
     @State private var bookmarks: [RecordingBookmark] = []
@@ -222,17 +221,6 @@ public struct AllRecordingsView: View {
             Text("\(filteredItems.count) item\(filteredItems.count == 1 ? "" : "s")")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-            // 0.5.1 — Close button so the All Recordings sheet (used
-            // on macOS) always has a discoverable dismiss path
-            // alongside the system's `.cancelAction` keyboard
-            // shortcut. iPad / iPhone (where the view is pushed in a
-            // NavigationStack) get the standard back button on top —
-            // the explicit Close stays visible there too so the
-            // affordance is uniform.
-            Button("Close") { dismiss() }
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close All Recordings")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

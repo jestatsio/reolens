@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Reolens finds your cameras by name.** Each camera shows up as soon as it
   is found, with the name you gave it in the Reolink app. Choose several at
   once, and Reolens signs in to all of them with one password.
+- **Rename a camera or hub.** Its menu has "Rename…", and your other devices
+  show the new name, too.
+- **Your cameras in your order, on iPhone, too.** Drag them after Edit, or
+  choose Move Up or Move Down in a camera's menu.
 - **Change a camera's address.** When a camera or hub can't be reached, "Change
   Address…" moves it to its new address. It keeps its name, password and settings.
 
@@ -43,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Mac, iPhone and iPad share one camera screen and one grid.** Live,
   Recordings and Settings are a picker at the top. The second tab bar on
   iPhone and iPad is gone. On the Mac, the grid's controls are in the toolbar.
+- **Live, Activity, Recordings and Settings on every device.** They are tabs on
+  iPhone, and in the sidebar on iPad and Mac. Devices is gone: you add, rename
+  and remove cameras where you watch them. The Mac keeps its Settings window.
+- **One camera list on every device,** with search, connection, battery, motion
+  and the last alert. Reolens opens the camera you watched last on the Mac, too.
+- **Removing a camera asks first.**
 - **The notification log is now Activity.** Tap an alert to open its camera at
   that time, or live video while the alert is less than a minute old. New
   alerts appear by themselves, and one menu holds the filters.
@@ -73,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   opens the hub's grid.
 - **Activity says so when its log can't be read,** instead of claiming there
   are no alerts.
+- **Fullscreen video stays when you turn a large iPhone.**
+- **"Open in New Window" works on iPad.**
 - **Battery cameras play in fullscreen on iPhone and iPad.**
 - **A camera in its own window connects by itself.**
 - **VoiceOver says whether a camera in the grid is offline, asleep, not

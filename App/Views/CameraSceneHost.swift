@@ -27,19 +27,3 @@ struct CameraSceneHost: View {
         }
     }
 }
-
-/// 0.5.0 — small wrapper around `@Environment(\.openWindow)` so the
-/// sidebar context menus can stay agnostic about scene-routing. Lives
-/// here next to the host so the value type and the opener move
-/// together.
-struct OpenInNewWindowButton: View {
-    let scene: ReolensScene
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Open in New Window", systemImage: "rectangle.badge.plus") {
-            openWindow(value: scene)
-        }
-    }
-}
-
