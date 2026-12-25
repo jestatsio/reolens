@@ -149,9 +149,9 @@ struct ClipDetailsTests {
         let hub = Hub()
         let yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")
         let quiet = Camera(deviceID: door.deviceID, channel: 2, label: "Driveway")
-        hub.alarmVideos = [alarm(8, "people")]
+        hub.alarmVideos = [alarm(9, "people")]
         let recordings = [
-            ScopedRecording(file: try file("a", 8), cameraKey: yard), ScopedRecording(file: try file("a", 9), cameraKey: door),
+            ScopedRecording(file: try file("a", 9), cameraKey: yard), ScopedRecording(file: try file("a", 8), cameraKey: door),
         ]
 
         var answers: [Camera] = [], details: [Camera: [SearchFile.ID: ClipDetails]] = [:]
@@ -159,10 +159,11 @@ struct ClipDetailsTests {
             answers.append(answer.camera)
             details[answer.camera] = answer.details
         }
-        #expect(answers == [door, yard])
+        // The clip at the top of the screen is the yard's.
+        #expect(answers == [yard, door])
         // Nothing was found for the door, and it says so.
         #expect(details == [door: ["a": ClipDetails()], yard: ["a": ClipDetails(detections: [.person])]])
-        #expect(hub.asked == ["alarms 0", "low 0", "alarms 1", "low 1"])
+        #expect(hub.asked == ["alarms 1", "low 1", "alarms 0", "low 0"])
         #expect(hub.mostAtOnce == 1)
     }
 
@@ -217,6 +218,63 @@ struct ClipDetailsTests {
         #expect(await index.query(.init(tagFilter: [.person])).map(\.fileName) == ["a"])
     }
 
+    // MARK: - The list of clips
+
+    private func clips(
+        _ sources: [(Hub, Camera)], waitWhileBusy: @escaping @MainActor () async -> Void = { Issue.record("waited") }
+    ) async -> [Camera: [String]?] {
+        var answers: [Camera: [String]?] = [:]
+        let stream = AllRecordingsLoader.clipsStream(
+            from: sources.map { AllRecordingsLoader.ChannelSource(source: $0.0, camera: $0.1, channelUID: nil) },
+            day: day, waitWhileBusy: waitWhileBusy
+        )
+        for await answer in stream { answers.updateValue(answer.clips?.map(\.file.name), forKey: answer.camera) }
+        return answers
+    }
+
+    @Test("a camera that didn't answer isn't one without clips, and a hub is asked for one camera at a time")
+    func list() async throws {
+        let hub = Hub(), yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")
+        let garage = Camera(deviceID: door.deviceID, channel: 2, label: "Garage")
+        hub.highAnswers = [found(try file("a", 8)), .failure("no answer"), found()]
+        #expect(await clips([(hub, door), (hub, yard), (hub, garage)]) == [door: ["a"], yard: nil, garage: []])
+        #expect(hub.asked == ["main 0", "main 1", "main 2"])
+        #expect(hub.mostAtOnce == 1)
+    }
+
+    @Test("the list asks a busy hub once more, and then counts it as no answer")
+    func listBusy() async throws {
+        let hub = Hub()
+        var waits = 0
+        hub.highAnswers = [.busy("busy"), found(try file("a", 8))]
+        let second = await clips([(hub, door)]) { waits += 1 }
+        #expect(second == [door: ["a"]])
+        hub.highAnswers = [.busy("busy"), .busy("busy"), found()]
+        let none = await clips([(hub, door)]) { waits += 1 }
+        #expect(none == [door: nil])
+        #expect(waits == 2)
+        #expect(hub.asked.count == 4)
+    }
+
+    @Test("a hub that can't be reached is given up on at its first camera, and another device isn't")
+    func listUnreachable() async throws {
+        let hub = Hub(), other = Hub()
+        let yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")
+        let garage = Camera(deviceID: UUID(), channel: 0, label: "Garage")
+        hub.highAnswers = [.unreachable("no connection"), found(try file("a", 8))]
+        other.highAnswers = [found(try file("b", 8))]
+        #expect(await clips([(hub, door), (hub, yard), (other, garage)]) == [door: nil, yard: nil, garage: ["b"]])
+        #expect(hub.asked == ["main 0"])
+    }
+
+    @Test("a device that isn't connected isn't searched, and none of its cameras has answered")
+    func listNotConnected() async {
+        let hub = Hub(), yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")
+        hub.isConnected = false
+        #expect(await clips([(hub, door), (hub, yard)]) == [door: nil, yard: nil])
+        #expect(hub.asked.isEmpty)
+    }
+
     // MARK: - Calendar
 
     @Test("the calendar marks the days of any camera, and asks a hub for one camera at a time")
@@ -245,6 +303,7 @@ private final class Hub: RecordingsDataSource {
     var clipDays: [Int: Set<Int>] = [:]
     /// In order. After the last one nothing is found.
     var lowAnswers: [RecordingsSearchOutcome] = []
+    var highAnswers: [RecordingsSearchOutcome] = []
     /// Holds back every answer.
     var gate: AsyncSignal?
     var currentAIEventLog: [TimestampedAIEvent] = []
@@ -273,6 +332,7 @@ private final class Hub: RecordingsDataSource {
 
     func search(channel: Int, streamType: String, start: Date, end: Date, captureRaw: Bool) async -> RecordingsSearchOutcome {
         await answer("\(streamType == "sub" ? "low" : streamType) \(channel)")
+        if streamType == "main", !highAnswers.isEmpty { return highAnswers.removeFirst() }
         return lowAnswers.isEmpty ? .success([], rawPretty: "", statuses: []) : lowAnswers.removeFirst()
     }
 

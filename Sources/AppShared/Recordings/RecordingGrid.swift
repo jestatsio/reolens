@@ -267,7 +267,7 @@ private struct RecordingTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ClipPictureView(request: item.pictureRequest, source: picture, offers: .init(low: lowClip, hasCopy: hasCopy))
+            ClipPictureView(request: item.pictureRequest, source: picture, offers: .init(low: item.lowClip, hasCopy: hasCopy))
                 .overlay(alignment: .bottomTrailing) {
                     if let length = item.lengthLabel {
                         Text(length)
@@ -313,12 +313,6 @@ private struct RecordingTile: View {
     }
 }
 
-extension RecordingTile {
-    private var lowClip: String? {
-        if case .clip(_, let details) = item.content { details.low?.name } else { nil }
-    }
-}
-
 /// White on a dark shape, so that it reads on any picture.
 private struct OnPicture: ViewModifier {
     func body(content: Content) -> some View {
@@ -335,13 +329,16 @@ private struct OnPicture: ViewModifier {
 extension RecordingItem {
     /// "Person, Front Door, 3:26 PM, 36 seconds, bookmarked"
     func spoken(showsCamera: Bool, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        let length = shownSeconds.map {
-            Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale))
-        }
+        let length = shownSeconds.map { Self.lengthText($0, locale: locale) }
         return [
             title, showsCamera ? camera.label : nil, timeLabel(locale: locale, timeZone: timeZone), length,
             isBookmarked ? "bookmarked" : nil,
         ].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// "36 seconds"
+    static func lengthText(_ seconds: Int, locale: Locale) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale))
     }
 
     /// "3:26 PM"
@@ -359,6 +356,11 @@ extension RecordingItem {
 
     private var shownSeconds: Int? {
         length.flatMap { $0 >= 0 ? Int($0.rounded()) : nil }
+    }
+
+    /// The Low clip that its picture can come from.
+    var lowClip: String? {
+        if case .clip(_, let details) = content { details.low?.name } else { nil }
     }
 
     /// Named after the High clip, as `ClipPictureRequest` asks for.

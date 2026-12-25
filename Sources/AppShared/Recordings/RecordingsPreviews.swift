@@ -53,7 +53,7 @@ struct RecordingsDemo: View {
     }
 
     /// The drawn pictures are saved already.
-    private static let noAddress: ClipPictures.Source = { nil }
+    static let noAddress: ClipPictures.Source = { nil }
 
     // MARK: - Invented clips
 
@@ -89,14 +89,18 @@ struct RecordingsDemo: View {
         )
     }
 
-    private static func drawPicture(of item: RecordingItem) async {
+    static func drawPicture(of item: RecordingItem) async {
+        guard let jpeg = drawnPicture(of: item) else { return }
+        let request = item.pictureRequest
+        await ThumbnailCache.shared.write(jpeg, camera: request.camera, channel: request.channel, clip: request.clip)
+    }
+
+    static func drawnPicture(of item: RecordingItem) -> Data? {
         let hour = item.start.map { Calendar.gregorian.component(.hour, from: $0) } ?? 12
         let renderer = ImageRenderer(content: DrawnScene(
             symbol: item.detections.first { $0 != .motion }?.systemImage ?? "leaf.fill", isNight: hour < 7 || hour > 17
         ))
-        guard let jpeg = renderer.cgImage.flatMap(ClipFrame.jpegData) else { return }
-        let request = item.pictureRequest
-        await ThumbnailCache.shared.write(jpeg, camera: request.camera, channel: request.channel, clip: request.clip)
+        return renderer.cgImage.flatMap(ClipFrame.jpegData)
     }
 }
 

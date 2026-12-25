@@ -24,6 +24,9 @@ struct CameraSceneHost: View {
                 .environment(\.opensAlerts, .none)
         case .digest:
             ContentView()
+        case .clip(let id):
+            // By ID, so that a window never goes on with the view of another clip.
+            ClipWindow(id: id).id(id)
         }
     }
 }

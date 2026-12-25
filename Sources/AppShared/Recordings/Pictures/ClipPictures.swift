@@ -15,6 +15,10 @@ final class ClipPictures {
 
     enum Picture: Equatable {
         case ready(Data), waiting, none
+
+        var isReady: Bool {
+            if case .ready = self { true } else { false }
+        }
     }
 
     /// The clip's address. Nil: no login, or not allowed for this camera.
@@ -38,6 +42,9 @@ final class ClipPictures {
     /// Low costs less, but its picture is less sharp. Measuring on real cameras
     /// decides whether it stays.
     static let usesLowClip = true
+
+    /// What shows until a clip has its own picture.
+    @ObservationIgnored let lastPictures: LastPictures
 
     /// The pictures of the clips on screen, and of no others.
     private var pictures: [ClipPictureRequest: Picture] = [:]
@@ -63,9 +70,11 @@ final class ClipPictures {
     init(
         cache: ThumbnailCache,
         mayLoad: @escaping @MainActor () -> Bool,
-        extract: @escaping @Sendable (URL, UUID) async throws -> Data
+        extract: @escaping @Sendable (URL, UUID) async throws -> Data,
+        lastPictures: LastPictures = LastPictures()
     ) {
         self.cache = cache
+        self.lastPictures = lastPictures
         self.mayLoad = mayLoad
         self.extract = extract
     }
@@ -104,6 +113,16 @@ final class ClipPictures {
         }
     }
 
+    /// The person asked for everything again, so every clip on screen without a picture gets
+    /// its tries back.
+    func retryShown() {
+        for request in views.keys {
+            failures[request] = nil
+            tryAgain(request)
+        }
+        startLines()
+    }
+
     private func tryAgain(_ request: ClipPictureRequest) {
         guard pictures[request] == Picture.none, !hasGivenUp(on: request) else { return }
         pictures[request] = Picture.waiting
@@ -122,7 +141,7 @@ final class ClipPictures {
         lines[request.camera]?.removeAll { $0 == request }
     }
 
-    /// `true` once when a window with this clip opens, `false` once when it closes.
+    /// `true` once when a clip starts to load or play from the camera, `false` once when that ends.
     func setPlaying(_ clip: String, _ isPlaying: Bool) {
         let count = playing[clip, default: 0] + (isPlaying ? 1 : -1)
         playing[clip] = count > 0 ? count : nil
@@ -144,12 +163,14 @@ final class ClipPictures {
     /// Removes a camera's saved pictures. One that is still loading is stopped
     /// first, or it would bring the camera's folder back.
     func purge(camera: UUID) async {
+        lastPictures.forget { $0 == camera }
         await stop { $0 == camera }
         await cache.purge(camera: camera)
     }
 
     /// The same for every camera that isn't in `cameras`.
     func purge(keeping cameras: Set<UUID>) async {
+        lastPictures.forget { !cameras.contains($0) }
         await stop { !cameras.contains($0) }
         await cache.purge(keeping: cameras)
     }
@@ -172,7 +193,7 @@ final class ClipPictures {
 
     private var isPaused: Bool { !playing.isEmpty || !mayLoad() }
 
-    /// Two tries, until the app starts again.
+    /// Two tries, until the person refreshes or the app starts again.
     private func hasGivenUp(on request: ClipPictureRequest) -> Bool {
         failures[request, default: 0] >= 2
     }

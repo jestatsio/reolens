@@ -29,24 +29,12 @@ struct RecordingExportRouterTests {
         let recording = sampleRecording(cameraName: "Driveway", startEpoch: 1747700000)
         let basename = RecordingExportRouter.suggestedBasename(
             for: recording,
-            quality: .high,
-            trimmed: false
+            quality: .high
         )
         #expect(basename.contains("Driveway"))
-        #expect(basename.contains("HD"))
+        #expect(basename.hasSuffix("HD"))
+        #expect(RecordingExportRouter.suggestedBasename(for: recording, quality: .low).hasSuffix("SD"))
         #expect(!basename.contains(".mp4"))
-    }
-
-    @Test("Trimmed basename gets a clip suffix")
-    func trimmedBasename() {
-        let recording = sampleRecording(cameraName: "Driveway", startEpoch: 1747700000)
-        let basename = RecordingExportRouter.suggestedBasename(
-            for: recording,
-            quality: .low,
-            trimmed: true
-        )
-        #expect(basename.contains("SD"))
-        #expect(basename.hasSuffix("clip"))
     }
 
     @Test("Full filename ends with .mp4")
@@ -54,8 +42,7 @@ struct RecordingExportRouterTests {
         let recording = sampleRecording(cameraName: "Driveway", startEpoch: 1747700000)
         let filename = RecordingExportRouter.suggestedFilename(
             for: recording,
-            quality: .high,
-            trimmed: false
+            quality: .high
         )
         #expect(filename.hasSuffix(".mp4"))
     }
@@ -65,8 +52,7 @@ struct RecordingExportRouterTests {
         let recording = sampleRecording(cameraName: "Front Door / Camera!", startEpoch: 1747700000)
         let basename = RecordingExportRouter.suggestedBasename(
             for: recording,
-            quality: .high,
-            trimmed: false
+            quality: .high
         )
         // Sanitizer maps disallowed chars to underscores and collapses
         // runs, so "Front Door / Camera!" becomes "Front_Door_Camera".

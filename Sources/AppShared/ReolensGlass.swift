@@ -118,15 +118,3 @@ public extension View {
         GlassEffectContainer { content() }
     }
 }
-
-/// 0.5.0 — `GlassEffectContainer` wrapper for grouping multiple
-/// glass-surfaced views. Use this around clusters of small glass
-/// chips/buttons so the continuous-morph effect can blend them
-/// when they overlap (the detail-view action bar).
-public struct ReolensGlassGroup<Content: View>: View {
-    @ViewBuilder var content: Content
-    public init(@ViewBuilder _ content: () -> Content) { self.content = content() }
-    public var body: some View {
-        GlassEffectContainer { content }
-    }
-}

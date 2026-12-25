@@ -62,7 +62,11 @@ struct ReolensiOSApp: App {
                     // handles the daily fire.
                     await DigestScheduler.shared.reconcileSchedule()
                     DescriptionSwitch.shared.start()
-                    Task.detached(priority: .background) { RecordingDownloader.removeOldCache() }
+                    Task.detached(priority: .background) {
+                        RecordingDownloader.removeOldCache()
+                        // Clips that were cut to share them, and that nobody needs anymore.
+                        ClipExportCoordinator.pruneStaging()
+                    }
 
                     // CloudKit motion-event subscription (0.4.1).
                     // Installs idempotently on every launch — CloudKit
@@ -185,6 +189,9 @@ private struct CameraSceneHostiOS: View {
             .environment(\.opensAlerts, .none)
         case .digest:
             RootView()
+        case .clip(let id):
+            // Only the Mac opens these.
+            ClipWindow(id: id).id(id)
         }
     }
 }

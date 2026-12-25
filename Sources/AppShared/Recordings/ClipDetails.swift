@@ -52,18 +52,12 @@ extension ClipDetails {
     private static func searchLow(
         _ source: any RecordingsDataSource, channel: Int, from start: Date, to end: Date, waitWhileBusy: @MainActor () async -> Void
     ) async -> [SearchFile] {
-        for isLastTry in [false, true] {
-            if Task.isCancelled { break }
-            switch await source.search(channel: channel, streamType: "sub", start: start, end: end, captureRaw: false) {
-            case .success(let found, _, _):
-                return found
-            case .busy where !isLastTry:
-                await waitWhileBusy()
-            case .busy(let message), .failure(let message):
-                log.info("No Low clips for channel \(channel): \(message, privacy: .public)")
-                return []
-            }
+        if Task.isCancelled { return [] }
+        let answer = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
+            await source.search(channel: channel, streamType: "sub", start: start, end: end, captureRaw: false)
         }
+        if case .success(let found, _, _) = answer { return found }
+        log.info("No Low clips for channel \(channel)")
         return []
     }
 

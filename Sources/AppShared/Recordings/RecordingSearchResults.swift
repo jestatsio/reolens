@@ -12,26 +12,50 @@ final class RecordingSearch {
     private(set) var prompt: String?
 
     @ObservationIgnored private let index: RecordingIndex
-    @ObservationIgnored private let history: NLSearchHistory
+    let history: NLSearchHistory
+    @ObservationIgnored private let waitForTyping: @MainActor () async -> Void
+    /// What the person has asked for, and not only typed.
+    @ObservationIgnored private var asked: String?
 
-    init(index: RecordingIndex = .shared, history: NLSearchHistory = .shared) {
+    /// - Parameter waitForTyping: Until the person pauses. Every letter starts a new search.
+    init(
+        index: RecordingIndex, history: NLSearchHistory,
+        waitForTyping: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(300)) }
+    ) {
         self.index = index
         self.history = history
+        self.waitForTyping = waitForTyping
     }
 
     func run(_ text: String, cameras: [RecordingNLSearcher.CameraHint]) async {
         let text = Self.trimmed(text)
+        if text != asked { asked = nil }
         guard !text.isEmpty else {
             hits = []
             prompt = nil
             return
         }
+        await waitForTyping()
+        if Task.isCancelled { return }
         let found = await index.query(RecordingNLSearcher().plan(prompt: text, availableCameras: cameras))
         if Task.isCancelled { return }
         hits = found
         prompt = text
+        record()
+    }
+
+    /// For the suggestions, once the person has submitted this text or chosen it there. Its
+    /// answer can still be on its way.
+    func remember(_ text: String) {
+        asked = Self.trimmed(text)
+        record()
+    }
+
+    private func record() {
+        guard let prompt, prompt == asked else { return }
+        asked = nil
         // Only what found something is worth suggesting again.
-        if !found.isEmpty { history.record(text) }
+        if !hits.isEmpty { history.record(prompt) }
     }
 
     /// Whether the answer to `text` isn't there yet.
@@ -85,7 +109,12 @@ struct RecordingSearchResults: View {
                 )
             }
         } else {
-            message { NothingFound(text: $text) }
+            message {
+                NothingFound(text: text, history: search.history) {
+                    text = $0
+                    search.remember($0)
+                }
+            }
         }
     }
 
@@ -99,8 +128,9 @@ struct RecordingSearchResults: View {
 }
 
 private struct NothingFound: View {
-    @Binding var text: String
-    private let history = NLSearchHistory.shared
+    let text: String
+    let history: NLSearchHistory
+    let choose: (String) -> Void
 
     /// Only what `RecordingNLSearcher` understands.
     private static let suggestions = ["packages this week", "vehicles yesterday", "people today"]
@@ -141,7 +171,7 @@ private struct NothingFound: View {
     }
 
     private func suggestion(_ prompt: String, systemImage: String) -> some View {
-        Button { text = prompt } label: {
+        Button { choose(prompt) } label: {
             HStack(spacing: 8) {
                 Image(systemName: systemImage).foregroundStyle(.secondary)
                 Text(prompt)

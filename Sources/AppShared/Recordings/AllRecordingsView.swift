@@ -9,27 +9,22 @@ import SwiftUI
 public struct AllRecordingsView: View {
     /// The cameras and hubs whose recordings show.
     public let sessions: [CameraSession]
-    /// What the camera filter starts with.
-    public let initiallySelectedCameras: Set<CameraChannelKey>
 
     @Environment(CameraStore.self) private var store
-    @State private var model = AllRecordingsModel()
+    @State private var model: AllRecordingsModel
     @State private var actions = RecordingActions()
-    @State private var search = RecordingSearch()
+    @State private var search: RecordingSearch
     @State private var day = Date()
     @State private var filter = RecordingFilter()
     @State private var searchText = ""
     @State private var shelf = Remembered<ShelfInput, [RecordingShelf.Section]>()
 
-    /// The recordings of one hub.
-    public init(session: CameraSession, initiallySelectedCameras: Set<CameraChannelKey> = []) {
-        self.init(sessions: [session], initiallySelectedCameras: initiallySelectedCameras)
-    }
-
-    /// The recordings of several cameras and hubs.
-    public init(sessions: [CameraSession], initiallySelectedCameras: Set<CameraChannelKey> = []) {
+    public init(sessions: [CameraSession]) {
         self.sessions = sessions
-        self.initiallySelectedCameras = initiallySelectedCameras
+        // The only place that says where this screen keeps things. They have no default, so
+        // that another home can't end up in this one's index or searches.
+        self._model = State(wrappedValue: AllRecordingsModel(cache: .shared, index: .shared))
+        self._search = State(wrappedValue: RecordingSearch(index: .shared, history: .shared))
     }
 
     public var body: some View {
@@ -37,14 +32,18 @@ public struct AllRecordingsView: View {
             .searchable(
                 text: $searchText, placement: searchPlacement, prompt: "Search Recordings"
             )
-            .recordingActions(actions)
-            .onAppear {
-                if filter.cameras.isEmpty { filter.cameras = initiallySelectedCameras }
-            }
+            .onSubmit(of: .search) { search.remember(searchText) }
+            .onAppear { model.appeared() }
             .task(id: scope.reloadKey(day: day)) { await model.reload(scope, day: day) }
             .task(id: sessions.map(\.entry.id)) { await loadBookmarks() }
             .task(id: searchText) { await search.run(searchText, cameras: searchHints) }
-            .onDisappear { model.stop() }
+            // Back after it hadn't answered. One whose cameras weren't known changes the
+            // reload key instead.
+            .onChange(of: connected) { before, now in
+                guard now.subtracting(before).contains(where: { model.isMissing($0) }) else { return }
+                Task { await model.reload(scope, day: day) }
+            }
+            .onDisappear { model.disappeared() }
     }
 
     private var screen: some View {
@@ -53,10 +52,12 @@ public struct AllRecordingsView: View {
         let sections = sections(cameras: cameras, bookmarks: bookmarks)
         let shown = sections.reduce(0) { $0 + $1.items.count }
         // Clips of all days come from this device, so nothing is loading there.
-        let isLoading = !showsAllDays && model.isLoading(with: sessions.map(\.status))
+        let isLoading = !showsAllDays && model.isLoading(with: askedSessions.map(\.expectedStatus))
+        let missing = missing(cameras).text, unsearchable = unsearchable(cameras)
         let state = RecordingsState(
             shown: shown, hasClips: !model.rows.isEmpty, filter: filter, isLoading: isLoading,
-            isLoadingDetails: model.isLoadingDetails, hasLoadedBookmarks: actions.hasLoadedBookmarks
+            isLoadingDetails: model.isLoadingDetails, hasLoadedBookmarks: actions.hasLoadedBookmarks, missing: missing,
+            cannotSearch: unsearchable.reason
         )
         return Group {
             if isSearching {
@@ -65,10 +66,15 @@ public struct AllRecordingsView: View {
                 )
             } else {
                 RecordingsShelfView(
-                    state: state, day: day, sections: sections, showsCamera: true, handlers: handlers,
-                    showAll: showAll, refresh: refresh
+                    state: state, day: day, note: unsearchable.note, sections: sections, showsCamera: true,
+                    handlers: handlers, showAll: showAll, refresh: refresh
                 ) {
-                    if let digest = model.digest, !filter.bookmarksOnly { TodayDigestRow(digest: digest) }
+                    if !filter.bookmarksOnly {
+                        if let missing {
+                            MissingClipsRow(text: missing, isLoading: isLoading) { Task { await refresh() } }
+                        }
+                        if let digest = model.digest { TodayDigestRow(digest: digest) }
+                    }
                 }
             }
         }
@@ -80,6 +86,7 @@ public struct AllRecordingsView: View {
         ) {
             EmptyView()
         })
+        .recordingActions(actions, neighbors: sections.flatMap(\.items), handlers: handlers)
     }
 
     private var searchPlacement: SearchFieldPlacement {
@@ -92,6 +99,9 @@ public struct AllRecordingsView: View {
 
     // MARK: - Cameras
 
+    /// Those that can be asked for their clips. The others still have their bookmarks here.
+    private var askedSessions: [CameraSession] { sessions.filter { !$0.hasNoWebAPI } }
+
     private var cameras: [CameraChannelKey] {
         sessions.flatMap { session in
             CameraChannelKey.all(
@@ -102,22 +112,43 @@ public struct AllRecordingsView: View {
     }
 
     private var scope: AllRecordingsModel.Scope {
-        let asked = cameras.compactMap { camera in session(of: camera).map { (session: $0, camera: camera) } }
+        let sessions = askedSessions
+        let asked = cameras.compactMap { camera in
+            sessions.first { $0.entry.id == camera.deviceID }.map { (session: $0, camera: camera) }
+        }
+        let sources = asked.map { session, camera in
+            AllRecordingsLoader.ChannelSource(
+                source: session, camera: camera,
+                channelUID: session.liveChannels.first { $0.channel == camera.channel }?.uid
+            )
+        }
         return AllRecordingsModel.Scope(
             hubs: Set(sessions.map(\.entry.id)),
             cameras: asked.map(\.camera),
-            sources: asked.map { session, camera in
-                AllRecordingsLoader.ChannelSource(
-                    source: session, camera: camera,
-                    channelUID: session.liveChannels.first { $0.channel == camera.channel }?.uid
-                )
-            },
-            clips: { day in
-                AllRecordingsLoader.loadStreaming(
-                    tasks: asked.map { AllRecordingsLoader.ChannelTask(session: $0.session, camera: $0.camera) }, day: day
-                )
-            }
+            sources: sources,
+            clips: { AllRecordingsLoader.clipsStream(from: sources, day: $0) }
         )
+    }
+
+    private var connected: Set<UUID> { Set(sessions.filter { $0.status == .connected }.map(\.entry.id)) }
+
+    private func missing(_ cameras: [CameraChannelKey]) -> MissingClips {
+        MissingClips(devices: devices(askedSessions, cameras), unanswered: model.unanswered, filter: filter)
+    }
+
+    private func unsearchable(_ cameras: [CameraChannelKey]) -> UnsearchableCameras {
+        UnsearchableCameras(
+            devices: devices(sessions.filter(\.hasNoWebAPI), cameras), others: devices(askedSessions, cameras), filter: filter
+        )
+    }
+
+    private func devices(_ sessions: [CameraSession], _ cameras: [CameraChannelKey]) -> [MissingClips.Device] {
+        sessions.map { session in
+            MissingClips.Device(
+                name: session.entry.displayName, id: session.entry.id, status: session.expectedStatus,
+                cameras: cameras.filter { $0.deviceID == session.entry.id }
+            )
+        }
     }
 
     private func session(of camera: CameraChannelKey) -> CameraSession? {
@@ -133,8 +164,20 @@ public struct AllRecordingsView: View {
     // MARK: - Loading
 
     private func refresh() async {
-        await loadBookmarks()
-        await model.reload(scope, day: day, force: true)
+        ClipPictures.shared.retryShown()
+        connectAgain()
+        await model.refresh({ scope }, day: { day }, after: { await loadBookmarks() })
+    }
+
+    /// Not awaited, because a device that is gone takes long to give up on. One that refused its
+    /// password isn't asked again by this, and one without a web API has nothing to search.
+    private func connectAgain() {
+        for session in askedSessions {
+            switch session.status {
+            case .disconnected, .error: Task { await session.connect() }
+            case .connecting, .connected: break
+            }
+        }
     }
 
     private func loadBookmarks() async {
@@ -227,8 +270,8 @@ public struct AllRecordingsView: View {
         let files = files(of: camera)
         return RecordingActions.Camera(
             session: session(of: camera), files: files,
-            // Without a clip, the camera may just not have answered.
-            loadedDay: files.isEmpty || model.isLoading ? nil : model.shownDay,
+            // Without a clip, the camera may not have been asked yet.
+            loadedDay: files.isEmpty || model.isLoading || !model.hasAnswered(camera) ? nil : model.shownDay,
             details: details(of: camera), name: camera.label
         )
     }

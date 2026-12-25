@@ -24,6 +24,7 @@ public struct RecordingsView: View {
     @State private var shelf = Remembered<ShelfInput, [RecordingShelf.Section]>()
     @State private var showingRawResponse = false
     @State private var measuringPictures = false
+    @State private var isOnScreen = true
 
     /// - Parameter scrollTarget: The time of the alert that opens this screen.
     public init(session: CameraSession, channel: ChannelStatus, scrollTarget: Date? = nil) {
@@ -45,11 +46,14 @@ public struct RecordingsView: View {
 
     public var body: some View {
         screen
-            .recordingActions(actions)
-            .task(id: loader.selectedDate) { await reload() }
+            .task(id: LoadKey(day: loader.selectedDate, canSearch: canSearch)) { await reload() }
             .task { await actions.loadBookmarks(of: [camera.deviceID]) }
             // SwiftUI cancels only the load in `task`, not one from a button.
-            .onDisappear { loader.cancel() }
+            .onAppear { isOnScreen = true }
+            .onDisappear {
+                isOnScreen = false
+                loader.cancel()
+            }
             // An alert about the camera whose recordings are on screen already.
             .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
@@ -73,7 +77,8 @@ public struct RecordingsView: View {
         let state = RecordingsState(
             shown: shown, hasClips: !loader.files.isEmpty, filter: filter, isLoading: isLoading,
             isLoadingDetails: loader.isLoadingDetails, hasLoadedBookmarks: actions.hasLoadedBookmarks,
-            error: loader.errorMessage
+            error: loader.errorMessage,
+            cannotSearch: canSearch ? nil : UnsearchableCameras(names: [channel.title]).reason
         )
         return RecordingsShelfView(
             state: state, day: loader.selectedDate, sections: sections, showsCamera: false, handlers: handlers,
@@ -85,23 +90,35 @@ public struct RecordingsView: View {
             day: $loader.selectedDate, filter: $filter, cameras: [], bookmarks: bookmarks.count,
             subtitle: state.subtitle(shown: shown, isLoading: isLoading && !filter.bookmarksOnly),
             picksDay: !filter.bookmarksOnly,
-            daysWithClips: { await session.days(withClipsIn: $0, channel: channel.channel) },
+            daysWithClips: { await canSearch ? session.days(withClipsIn: $0, channel: channel.channel) : [] },
             refresh: refresh
         ) {
             if store.developerMode { developerItems }
         })
+        .recordingActions(actions, neighbors: sections.flatMap(\.items), handlers: handlers)
     }
 
     // MARK: - Loading
 
+    private struct LoadKey: Equatable {
+        let day: Date
+        /// Known for sure only once the camera has connected.
+        let canSearch: Bool
+    }
+
+    private var canSearch: Bool { !session.hasNoWebAPI }
+
     private func reload() async {
+        guard canSearch else { return }
         loader.captureRawResponses = store.developerMode
         await loader.reload()
         playAlert()
     }
 
     private func refresh() async {
+        ClipPictures.shared.retryShown()
         await actions.loadBookmarks(of: [camera.deviceID])
+        guard isOnScreen else { return }
         await reload()
     }
 
@@ -167,7 +184,7 @@ public struct RecordingsView: View {
             session: session, files: loader.files, loadedDay: loader.phase == .ready ? loader.filesDay : nil,
             details: loader.details, name: cameraScopedName,
             // The list has the same problem, and shows it.
-            loginFailed: { await loader.reload() }
+            loginFailed: { if canSearch { await loader.reload() } }
         )
     }
 
