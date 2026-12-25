@@ -12,7 +12,7 @@ struct AppHomeTests {
         let places = HomePlaces(
             keychain: CameraKeychainStore(items: items, defaults: defaults), hubExpansion: HubExpansionStore(kv: nil, defaults: defaults),
             searches: NLSearchHistory(defaults: defaults), alerts: NotificationHistory(storeURL: nil),
-            recordings: RecordingIndex(storeURL: nil), sample: nil)
+            recordings: RecordingIndex(storeURL: nil), recordingLists: RecordingsCache(), sample: nil)
         let store = CameraStore(
             listPersistence: CameraListPersistence(backend: list, errors: AppErrorRecorder(storeURL: nil)),
             preferences: AppPreferences(defaults: defaults), places: places)

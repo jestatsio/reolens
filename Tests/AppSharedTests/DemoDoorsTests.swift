@@ -54,8 +54,12 @@ struct DemoDoorsTests {
             "CameraStore.swift",                        // skips it for a sample camera
             "PerCameraNotificationsSection.swift", "CamerasSettings.swift", "CameraIntents.swift", "LiveCameraAPI.swift", // the user's home
         ],
+        "BookmarkAutoDownloader.shared": [
+            "BookmarkAutoDownloader.swift", "RecordingActions.swift", // only for a bookmark, and the demo has none
+        ],
+        "ThumbnailCache.shared": ["RecordingsPreviews.swift"],         // Xcode previews
         "RecordingBookmarkStore.": [
-            "BookmarkAutoDownloader.swift", "RecordingActions.swift", // hidden and not loaded in the demo
+            "BookmarkAutoDownloader.swift", "RecordingActions.swift", // hidden in the demo; ClipView knows its clips by the camera
         ],
     ]
     @Test("No other file names them", arguments: doors.keys.sorted())

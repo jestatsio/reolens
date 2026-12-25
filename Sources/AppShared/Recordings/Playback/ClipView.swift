@@ -66,15 +66,17 @@ struct ClipView: View {
             }
             .task(id: recording.id) {
                 lastPicture = nil
-                if let sample = store?.places.sample {
-                    lastPicture = await SampleStill.read(sample.still(recording.channel))
+                if isDemo {
+                    if let sample = store?.places.sample {
+                        lastPicture = await SampleStill.read(sample.still(recording.channel))
+                    }
                     return
                 }
                 let picture = await ClipPictureView.lastPicture(of: recording.cameraID, channel: recording.channel)
                 if !Task.isCancelled { lastPicture = picture }
             }
             .task(id: recording.cameraID) {
-                if shared == nil, store?.places.sample == nil { await own.loadBookmarks(of: [recording.cameraID]) }
+                if shared == nil, !isDemo { await own.loadBookmarks(of: [recording.cameraID]) }
             }
     }
 
@@ -158,6 +160,9 @@ struct ClipView: View {
 
     private var actions: RecordingActions { shared ?? own }
 
+    /// Not by the store: on the Mac, a clip's window has the user's, also for a clip of the demo.
+    private var isDemo: Bool { recording.cameraID == DemoHome.cameraID }
+
     private var hasCamera: Bool { store?.cameras.contains { $0.id == recording.cameraID } == true }
 
     private var session: CameraSession? { hasCamera ? store?.session(for: recording.cameraID) : nil }
@@ -166,6 +171,7 @@ struct ClipView: View {
     private var bookmarks: [RecordingBookmark] { actions.bookmarks.filter(recording.isClip(of:)) }
 
     private var isOnDevice: Bool {
+        if isDemo { return false }
         guard actions.hasLoadedBookmarks else { return recording.highQuality?.url.isFileURL == true }
         return bookmarks.contains { actions.onDevice.contains($0.id) }
     }
