@@ -79,7 +79,7 @@ public final class RecordingPlaybackEngine {
     /// while a streaming variant is active.
     private var loaderPollTask: Task<Void, Never>?
 
-    /// `startsAt` is in seconds from the start of the file. With `playsAtOnce: false` the
+    /// `startsAt` is in seconds from the start of the recording. With `playsAtOnce: false` the
     /// player waits, paused, on its first picture. With `keepsClip: false` `stop()`
     /// deletes what was loaded, and nothing is added to the clip cache.
     public init(recording: PlayableRecording, startsAt: TimeInterval = 0, playsAtOnce: Bool = true, keepsClip: Bool = true) {
@@ -96,7 +96,7 @@ public final class RecordingPlaybackEngine {
     /// variant (useful for an explicit "Retry" button).
     public func start() {
         currentQuality = recording.initialQuality
-        load(quality: currentQuality, resumingFrom: startsAt)
+        load(quality: currentQuality, resumingFrom: max(0, startsAt + recording.start(in: currentQuality)))
     }
 
     /// Tear down playback and cancel any in-flight downloads.
@@ -112,7 +112,8 @@ public final class RecordingPlaybackEngine {
     public func switchQuality(to quality: RecordingQuality) {
         guard quality != currentQuality,
               recording.variant(for: quality) != nil else { return }
-        let resumeTime = player?.currentTime().seconds
+        let shift = recording.start(in: quality) - recording.start(in: currentQuality)
+        let resumeTime = player.map { max(0, $0.currentTime().seconds + shift) }
         load(quality: quality, resumingFrom: resumeTime?.isFinite == true ? resumeTime : nil)
     }
 

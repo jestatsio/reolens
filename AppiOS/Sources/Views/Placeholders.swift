@@ -49,6 +49,11 @@ struct LivePlaceholderView: View {
         .sheet(item: $passwordEntryEntry) { entry in
             EnterPasswordSheet(entry: entry)
         }
+        .overlay {
+            if !store.cameras.isEmpty, store.orderedCameras(matching: searchText).isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            }
+        }
         .searchable(text: $searchText, placement: .automatic, prompt: "Search cameras")
     }
 
@@ -64,12 +69,10 @@ struct LivePlaceholderView: View {
         // when most are empty. Empty slots have no name and no
         // typeInfo — filter so we don't show useless "Channel N"
         // rows in the Live tab.
-        let channels = (session?.channels ?? []).filter { ch in
-            (ch.name?.isEmpty == false) || (ch.typeInfo?.isEmpty == false)
-        }
+        let channels = session?.liveChannels ?? []
         if channels.count > 1 {
             DisclosureGroup(isExpanded: bindingForExpansion(deviceID: entry.id)) {
-                ForEach(channels, id: \.channel) { ch in
+                ForEach(store.channels(of: entry.id, matching: searchText), id: \.channel) { ch in
                     NavigationLink(value: CameraChannelTarget(deviceID: entry.id, channel: ch.channel)) {
                         Label(
                             ch.name ?? "Channel \(ch.channel + 1)",
@@ -123,9 +126,11 @@ struct LivePlaceholderView: View {
     /// 0.5.1 — hubs auto-expand by default; collapse state syncs
     /// across devices through `HubExpansionStore` (iCloud KV).
     private func bindingForExpansion(deviceID: UUID) -> Binding<Bool> {
-        Binding(
-            get: { store.hubExpansion.isExpanded(deviceID: deviceID) },
-            set: { store.hubExpansion.setExpanded($0, for: deviceID) }
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Binding(
+            // A collapsed hub would hide the camera that was found.
+            get: { isSearching || store.hubExpansion.isExpanded(deviceID: deviceID) },
+            set: { if !isSearching { store.hubExpansion.setExpanded($0, for: deviceID) } }
         )
     }
 }
@@ -231,6 +236,11 @@ struct DevicesPlaceholderView: View {
         }
         .sheet(item: $passwordEntryEntry) { entry in
             EnterPasswordSheet(entry: entry)
+        }
+        .overlay {
+            if !store.cameras.isEmpty, store.orderedCameras(matching: searchText).isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            }
         }
         .searchable(text: $searchText, placement: .automatic, prompt: "Search cameras")
     }

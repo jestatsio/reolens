@@ -75,6 +75,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Cameras no longer disappear when two of your devices save the camera list
   at the same time.** Reolens now joins both lists. A camera you removed just
   before may come back once.
+- **Dual-lens cameras are no longer upside down in live video.** If you turned
+  one yourself to correct that, turn it back once. Apple TV shows them upright
+  too.
+- **Live video shows the whole picture.** It cut off the sides of dual-lens
+  cameras. In the 2×2 to 5×5 layouts those still fill their tiles.
+- **Privacy zones are drawn on the whole picture, as the camera sees it.**
+  Zones could end up in another place on dual-lens cameras.
+- **You can leave the weekly schedules on the Mac.** They had no way back. A
+  camera that doesn't share its schedule says so. Dragging over the hours now
+  changes the ones under the pointer, and a whole day fits on an iPhone.
+- **Search finds the cameras on a hub** by their own names.
+- **⌘1 to ⌘9 also open the cameras on a hub.**
+- **Low and High play the same moment** of a recording, also when the camera
+  cut the two at different times.
+- **The recording player shows the camera's name** and the date once.
+- **The notification history says when it can't be read.** It looked empty.
+- **VoiceOver reads Live, Recordings and Settings** instead of the names of
+  their symbols.
+- **Open Reolens in the Mac's menu bar shows the window you have.**
 - **Long recordings start after about a second.** Reolens used to load the
   whole clip first and could give up on a slow connection.
 - **A recording that stops loading says so** instead of waiting forever.

@@ -32,8 +32,12 @@ public struct WeeklyScheduleEditor: View {
         self.readOnlyReason = readOnlyReason
     }
 
-    @State private var dragOrigin: WeeklySchedule.CellCoord?
+    /// Where the last drag began.
+    @State private var dragStart: CGPoint?
+    /// How far it has painted.
+    @State private var dragEnd = CGPoint.zero
     @State private var dragSetValue: Bool = true
+    @State private var gridWidth: CGFloat = 0
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -58,6 +62,8 @@ public struct WeeklyScheduleEditor: View {
             ForEach(0..<7, id: \.self) { day in
                 Text(Self.weekdayLabel(day))
                     .font(.caption.monospacedDigit().weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.3)
                     .frame(width: 32, height: 18, alignment: .trailing)
                     .padding(.trailing, 4)
             }
@@ -71,7 +77,10 @@ public struct WeeklyScheduleEditor: View {
                 ForEach(0..<24, id: \.self) { hour in
                     Text("\(hour)")
                         .font(.system(size: 9).monospacedDigit())
-                        .frame(width: 14, height: 14)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: 14)
+                        .frame(height: 14)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -83,6 +92,9 @@ public struct WeeklyScheduleEditor: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+        .contentShape(.rect)
+        .gesture(dragGesture)
     }
 
     private func cell(day: Int, hour: Int) -> some View {
@@ -90,13 +102,14 @@ public struct WeeklyScheduleEditor: View {
         let isOn = schedule.isEnabled(at: coord)
         return Rectangle()
             .fill(isOn ? Color.accentColor : Color.secondary.opacity(0.18))
-            .frame(width: 14, height: 18)
+            // Narrower on an iPhone, so that all 24 hours fit.
+            .frame(maxWidth: 14)
+            .frame(height: 18)
             .contentShape(.rect)
             .onTapGesture {
                 guard readOnlyReason == nil else { return }
                 schedule.toggle(coord)
             }
-            .gesture(dragGesture)
             // 0.6.1 — Each cell announces day/hour/state so VoiceOver
             // users can navigate the grid. Without this the 168 cells
             // are an opaque visual mass. AGENTS.md §9: never convey
@@ -106,7 +119,7 @@ public struct WeeklyScheduleEditor: View {
             .accessibilityLabel("\(Self.weekdayLabel(day)) \(String(format: "%02d:00", hour))")
             .accessibilityValue(isOn ? "On" : "Off")
             .accessibilityHint(readOnlyReason == nil
-                               ? "Double-tap to toggle."
+                               ? "Turns this hour on or off."
                                : "Read-only on this firmware.")
             .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     }
@@ -115,23 +128,44 @@ public struct WeeklyScheduleEditor: View {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
                 guard readOnlyReason == nil else { return }
-                let coord = coordinate(from: value.location)
-                if dragOrigin == nil {
-                    dragOrigin = coord
-                    dragSetValue = !schedule.isEnabled(at: coord)
+                // A drag that scrolling takes over doesn't end, so look for a
+                // new start.
+                if dragStart != value.startLocation {
+                    dragStart = value.startLocation
+                    dragEnd = value.startLocation
+                    dragSetValue = !schedule.isEnabled(at: Self.cell(at: value.startLocation, gridWidth: gridWidth))
                 }
-                schedule.set(coord, to: dragSetValue)
+                paint(to: value.location)
             }
-            .onEnded { _ in
-                dragOrigin = nil
+            .onEnded { value in
+                if dragStart != nil { paint(to: value.location) }
+                dragStart = nil
             }
     }
 
-    /// Snap a touch point back to a (day, hour) cell. Hard-coded to
-    /// the cell dimensions above; if those change, update here too.
-    private func coordinate(from point: CGPoint) -> WeeklySchedule.CellCoord {
-        let hour = max(0, min(23, Int(point.x / 15)))
-        let day = max(0, min(6, Int((point.y - 14) / 20)))
+    private func paint(to point: CGPoint) {
+        guard readOnlyReason == nil else { return }
+        var painted = schedule
+        for cell in Self.cells(from: dragEnd, to: point, gridWidth: gridWidth) { painted.set(cell, to: dragSetValue) }
+        schedule = painted
+        dragEnd = point
+    }
+
+    /// All cells on the way, since a quick finger is reported only every few cells.
+    /// In steps smaller than half a cell, which is at least 11 points wide.
+    nonisolated static func cells(from start: CGPoint, to end: CGPoint, gridWidth: CGFloat) -> [WeeklySchedule.CellCoord] {
+        let steps = max(1, Int(max(abs(end.x - start.x), abs(end.y - start.y)) / 5))
+        return (0...steps).map { step in
+            let part = CGFloat(step) / CGFloat(steps)
+            return cell(at: CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part), gridWidth: gridWidth)
+        }
+    }
+
+    /// The cell under a point of `grid`, or the nearest one. Follows the sizes
+    /// above: 16 points of header, rows of 20, and 1 point between two hours.
+    nonisolated static func cell(at point: CGPoint, gridWidth: CGFloat) -> WeeklySchedule.CellCoord {
+        let hour = max(0, min(23, Int(point.x / max(1, (gridWidth + 1) / 24))))
+        let day = max(0, min(6, Int((point.y - 16) / 20)))
         return WeeklySchedule.CellCoord(weekday: day, hour: hour)
     }
 
@@ -172,7 +206,10 @@ public struct WeeklyScheduleEditor: View {
 public enum SchedulePhase: Equatable, Sendable {
     case loading
     case ready
+    /// The schedule is known, but the camera refused a change to it.
     case unsupported
+    /// The camera doesn't tell its schedule.
+    case unavailable
     case error(String)
 }
 

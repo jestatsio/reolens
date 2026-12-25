@@ -8,7 +8,7 @@ import AppShared
 /// `CameraSession` / `CameraStore`.
 extension Notification.Name {
     static let reolensRefreshLiveTiles = Notification.Name("com.reolens.command.refreshLiveTiles")
-    /// `userInfo["index": Int]` — zero-based index into `CameraStore.cameras`.
+    /// `userInfo["index": Int]` — zero-based index into `CameraStore.allCameras`.
     static let reolensSwitchToCamera = Notification.Name("com.reolens.command.switchToCamera")
 }
 
