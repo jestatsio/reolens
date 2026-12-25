@@ -65,16 +65,8 @@ public struct ChannelSettingsView: View {
             if !supportedAITypes.isEmpty {
                 Section("AI Detection") {
                     Text("This channel can detect:").font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        ForEach(supportedAITypes, id: \.self) { d in
-                            Label(d.label, systemImage: d.systemImage)
-                                .labelStyle(.titleAndIcon)
-                                .font(.caption)
-                                // 0.5.0 Liquid Glass — AI capability
-                                // badges read as glass chips matching
-                                // the AI-event filter row.
-                                .reolensGlassChip()
-                        }
+                    ForEach(supportedAITypes, id: \.self) { d in
+                        Label(d.label, systemImage: d.systemImage)
                     }
                 }
             }

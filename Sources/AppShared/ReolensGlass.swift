@@ -1,22 +1,12 @@
 import SwiftUI
 
-/// 0.5.0 Theme D2 — Liquid Glass design tokens.
+/// Reolens's own Liquid Glass, in one place.
 ///
-/// Centralizes Reolens's adoption of the Liquid Glass
-/// material so every surface (toolbars, sidebars, tile chrome,
-/// popover, sheets, widgets) renders against the same shape, tint,
-/// and corner-radius vocabulary. Pulling the choices into one place
-/// keeps the visual language coherent and makes a future tweak a
-/// one-file edit. AGENTS.md §1 (platform parity): identical helpers
-/// work on macOS, iPadOS, iOS.
+/// Glass is for what floats above content: controls and badges on video, and short
+/// messages. The system draws it for toolbars, sidebars, tabs, menus and sheets.
+/// Lists, rows and settings are plain, and glass never sits on glass.
 public enum ReolensGlass {
-
-    // MARK: - Shape tokens
-
     public static let tileBadgeRadius: CGFloat = 10
-    public static let toolbarItemRadius: CGFloat = 12
-    public static let sheetChromeRadius: CGFloat = 18
-    public static let cardRadius: CGFloat = 16
 }
 
 public extension View {
@@ -32,46 +22,8 @@ public extension View {
                          in: .rect(cornerRadius: ReolensGlass.tileBadgeRadius))
     }
 
-    /// Apply Liquid Glass to a card-shaped surface (settings rows,
-    /// sheet sections, the trust-changed alert).
-    func reolensGlassCard() -> some View {
-        self.glassEffect(.regular, in: .rect(cornerRadius: ReolensGlass.cardRadius))
-    }
-
-    /// Apply Liquid Glass to a sheet's outer chrome — the
-    /// rounded-rect title bar + bottom action row that frames the
-    /// scrollable content.
-    func reolensGlassSheetChrome() -> some View {
-        self.glassEffect(.regular, in: .rect(cornerRadius: ReolensGlass.sheetChromeRadius))
-    }
-
-    /// Apply Liquid Glass to a button or interactive control so it
-    /// reads as a tappable surface even on top of arbitrary content.
-    /// Use this on the toolbar's icon-only buttons + the menu-bar
-    /// popover's footer buttons.
-    func reolensGlassControl(tint: Color? = nil) -> some View {
-        self
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .glassEffect(tint.map { .regular.tint($0.opacity(0.35)) } ?? .regular,
-                         in: .rect(cornerRadius: ReolensGlass.toolbarItemRadius))
-    }
-
-    /// Apply Liquid Glass to a popover or panel background — the
-    /// container surface for the menu-bar quick-glance, the snapshot
-    /// HUD, etc.
-    func reolensGlassPanel() -> some View {
-        self.background {
-            Rectangle()
-                .fill(.clear)
-                .glassEffect(.regular, in: .rect(cornerRadius: 0))
-                .ignoresSafeArea()
-        }
-    }
-
-    /// Apply Liquid Glass to a capsule-shaped chip — used by AI
-    /// event filter chips, AI-capability badges in Channel Settings,
-    /// and the bookmark-tag pills on recording rows.
+    /// Only for the recordings screens until they get their new look. Don't use
+    /// it in a new view.
     ///
     /// 0.5.1: chips now adopt the interactive Liquid Glass variant so
     /// they morph subtly on press, matching system pill behavior
@@ -92,10 +44,8 @@ public extension View {
         }
     }
 
-    /// Apply Liquid Glass to a toolbar / header bar that lives above
-    /// scrollable content. Differs from `reolensGlassPanel` in that
-    /// it doesn't ignore safe area — the bar sits inside its
-    /// parent's layout.
+    /// Only for the recordings screens until they get their new look. Don't use
+    /// it in a new view: a system toolbar brings its own glass.
     func reolensGlassToolbar() -> some View {
         self.background {
             Rectangle()
@@ -123,24 +73,5 @@ public extension View {
         } else {
             background(.quaternary, in: shape)
         }
-    }
-
-    /// Group a related set of glass surfaces so they morph together
-    /// when they overlap during gestures or transitions.
-    func reolensGlassContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        GlassEffectContainer { content() }
-    }
-}
-
-/// 0.5.0 — `GlassEffectContainer` wrapper for grouping multiple
-/// glass-surfaced views. Use this around clusters of small glass
-/// chips/buttons so the continuous-morph effect can blend them
-/// when they overlap (filter chip rows, the recordings toolbar, the
-/// detail-view action bar).
-public struct ReolensGlassGroup<Content: View>: View {
-    @ViewBuilder var content: Content
-    public init(@ViewBuilder _ content: () -> Content) { self.content = content() }
-    public var body: some View {
-        GlassEffectContainer { content }
     }
 }

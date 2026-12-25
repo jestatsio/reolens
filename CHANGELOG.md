@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **One camera list on every device,** with search, connection, battery, motion
   and the last alert. Reolens opens the camera you watched last on the Mac, too.
 - **Removing a camera asks first.**
+- **The daily summary and the changed-certificate question look like the rest of
+  the system,** with larger text that follows your text size. VoiceOver reads the
+  summary's chart.
 - **The notification log is now Activity.** Tap an alert to open its camera at
   that time, or live video while the alert is less than a minute old. New
   alerts appear by themselves, and one menu holds the filters.

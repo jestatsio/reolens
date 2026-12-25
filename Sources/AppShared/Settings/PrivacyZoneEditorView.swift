@@ -56,10 +56,6 @@ public struct PrivacyZoneEditorView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(.separator, lineWidth: 1)
         }
-        // 0.5.0 Liquid Glass — the rectangle-drawing surface reads as
-        // a glass card lifted above the surrounding Form so the user
-        // sees it as the focal point of the section.
-        .reolensGlassCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Motion privacy zone editor")
     }
