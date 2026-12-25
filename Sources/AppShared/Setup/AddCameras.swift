@@ -102,6 +102,11 @@ final class AddCameras {
         attempts[.found(host)] = nil
     }
 
+    func chooseNone() {
+        for host in chosen { attempts[.found(host)] = nil }
+        chosen = []
+    }
+
     /// The typed address changed, so what happened with the old one is over.
     func typedChanged() { attempts[.typed] = nil }
 

@@ -42,7 +42,7 @@ public struct EnterPasswordSheet: View {
             Form {
                 Section("Device") {
                     LabeledContent("Name", value: entry.displayName)
-                    LabeledContent("Host", value: "\(entry.host):\(entry.port)")
+                    LabeledContent("Address", value: "\(entry.host):\(entry.port)")
                     LabeledContent("Username", value: entry.username)
                 }
                 Section("Password") {
