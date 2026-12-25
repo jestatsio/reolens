@@ -38,53 +38,54 @@ public struct TrustChangedSheet: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.shield.fill")
-                    .font(.title2)
-                    .foregroundStyle(.orange)
-                Text("Camera certificate changed")
-                    .font(.title3.weight(.semibold))
-            }
-            Text(deviceName.map { "\"\($0)\" presented a different TLS certificate than the one Reolens recorded on first use." } ?? "This camera presented a different TLS certificate than the one Reolens recorded on first use.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Text("This usually means the camera was reset or its firmware was reflashed. If you didn't reset the camera, cancel and verify what's on your network before trusting the new certificate.")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Expected").font(.caption.weight(.semibold))
-                Text(request.expected)
-                    .font(.system(.caption2, design: .monospaced))
-                    .textSelection(.enabled)
-                Text("Observed").font(.caption.weight(.semibold))
-                Text(request.observed)
-                    .font(.system(.caption2, design: .monospaced))
-                    .textSelection(.enabled)
-                    .foregroundStyle(.orange)
-            }
-            .padding(10)
-            // 0.5.0 Liquid Glass — fingerprint comparison block reads
-            // as a glass card inside the trust-changed dialog.
-            .reolensGlassCard()
-            HStack {
-                Button("Cancel", role: .cancel) {
-                    store.pendingTrustChange = nil
-                    dismiss()
+        NavigationStack {
+            Form {
+                Section {
+                    Label {
+                        Text(deviceName.map { "\"\($0)\" presented a different TLS certificate than the one Reolens recorded on first use." } ?? "This camera presented a different TLS certificate than the one Reolens recorded on first use.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.shield.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Warning")
+                    }
+                } footer: {
+                    Text("This usually means the camera was reset or its firmware was reflashed. If you didn't reset the camera, cancel and verify what's on your network before trusting the new certificate.")
                 }
-                Spacer()
-                Button("Trust new certificate") {
-                    store.trust(request.observed, for: request.deviceID)
-                    store.pendingTrustChange = nil
-                    dismiss()
+                Section("Expected") { fingerprint(request.expected) }
+                Section("Observed") { fingerprint(request.observed) }
+                // In the form and not in the toolbar: on the Mac, the toolbar's
+                // main button is also the one that Return presses.
+                Section {
+                    Button("Trust new certificate") {
+                        store.trust(request.observed, for: request.deviceID)
+                        store.pendingTrustChange = nil
+                        dismiss()
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Camera certificate changed")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) {
+                        store.pendingTrustChange = nil
+                        dismiss()
+                    }
+                }
             }
         }
-        .padding(20)
-        .frame(minWidth: 380, idealWidth: 460)
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 480)
+        #endif
+    }
+
+    private func fingerprint(_ text: String) -> some View {
+        Text(text)
+            .font(.callout.monospaced())
+            .textSelection(.enabled)
     }
 
     private var deviceName: String? {

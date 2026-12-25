@@ -237,11 +237,6 @@ private struct MenuBarPopoverView: View {
             }
             .padding(12)
         }
-        // 0.5.0 — Liquid Glass background for the popover container.
-        // The Recent-events list renders directly over the user's
-        // desktop without an opaque wrapper, matching the rest of
-        // macOS 26's quick-glance HUDs.
-        .reolensGlassPanel()
     }
 
     /// Latest events from every running camera session, newest first,

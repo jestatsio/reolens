@@ -21,161 +21,107 @@ public struct DigestDetailView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            ScrollView {
+        NavigationStack {
+            Group {
                 if let digest {
-                    content(digest: digest)
+                    Form { content(digest) }
+                        .formStyle(.grouped)
                 } else {
-                    emptyState
+                    ContentUnavailableView(
+                        "No digest yet",
+                        systemImage: "moon.zzz",
+                        description: Text("Your overnight digest will appear here once the scheduler has run at least once.")
+                    )
+                }
+            }
+            .navigationTitle("Overnight digest")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
         }
-        .frame(minWidth: 380, idealWidth: 480, minHeight: 420, idealHeight: 580)
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 480, minHeight: 420, idealHeight: 580)
+        #endif
         .task {
             digest = SharedContainer.readMostRecentDigest()
         }
     }
 
-    private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Overnight digest")
-                    .font(.title3.weight(.semibold))
-                if let digest {
-                    Text(digest.day, format: .dateTime.weekday(.wide).month().day())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(16)
-        .reolensGlassPanel()
-    }
-
     @ViewBuilder
-    private func content(digest: SharedContainer.DailyDigestRecord) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            headline(digest: digest)
-            if !digest.hourlyBuckets.isEmpty {
+    private func content(_ digest: SharedContainer.DailyDigestRecord) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(digest.totalEvents)")
+                    .font(.largeTitle.weight(.semibold))
+                    .monospacedDigit()
+                Text(digest.totalEvents == 1 ? "motion event" : "motion events")
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            if digest.totalEvents > 0 {
+                LabeledContent("Peak activity", value: "\(digest.peakHour):00")
+            }
+        } header: {
+            Text(digest.day, format: .dateTime.weekday(.wide).month().day())
+        }
+        if !digest.hourlyBuckets.isEmpty {
+            Section("By hour") {
                 hourlyChart(buckets: digest.hourlyBuckets, peakHour: digest.peakHour)
             }
-            if !digest.perCameraCounts.isEmpty {
-                perCameraSection(counts: digest.perCameraCounts)
-            }
-            if !digest.perTagCounts.isEmpty {
-                perTagSection(counts: digest.perTagCounts)
+        }
+        if !digest.perCameraCounts.isEmpty {
+            Section("Per camera") {
+                ForEach(digest.perCameraCounts, id: \.cameraName) { row in
+                    LabeledContent {
+                        Text("\(row.count)").monospacedDigit()
+                    } label: {
+                        Label(row.cameraName, systemImage: "video")
+                    }
+                }
             }
         }
-        .padding(16)
-    }
-
-    private func headline(digest: SharedContainer.DailyDigestRecord) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("\(digest.totalEvents)")
-                .font(.system(size: 48, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-            Text(digest.totalEvents == 1 ? "motion event" : "motion events")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            if digest.totalEvents > 0 {
-                Text("Peak activity at \(digest.peakHour):00")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+        if !digest.perTagCounts.isEmpty {
+            Section("By detection") {
+                ForEach(digest.perTagCounts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }, id: \.key) { entry in
+                    LabeledContent(entry.key.capitalized) {
+                        Text("\(entry.value)").monospacedDigit()
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .reolensGlassCard()
     }
 
     private func hourlyChart(buckets: [Int], peakHour: Int) -> some View {
         let maxCount = max(buckets.max() ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("By hour")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+        return VStack(spacing: 4) {
             HStack(alignment: .bottom, spacing: 2) {
-                ForEach(0..<24, id: \.self) { hour in
-                    VStack(spacing: 2) {
-                        Rectangle()
-                            .fill(hour == peakHour ? Color.accentColor : Color.accentColor.opacity(0.45))
-                            .frame(height: max(2, CGFloat(buckets[hour]) / CGFloat(maxCount) * 60))
-                        if hour % 6 == 0 {
-                            Text("\(hour)")
-                                .font(.system(size: 8))
-                                .foregroundStyle(.tertiary)
-                        } else {
-                            Text(" ")
-                                .font(.system(size: 8))
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
+                ForEach(buckets.indices, id: \.self) { hour in
+                    Rectangle()
+                        .fill(hour == peakHour ? Color.accentColor : Color.accentColor.opacity(0.45))
+                        .frame(height: max(2, CGFloat(buckets[hour]) / CGFloat(maxCount) * 60))
+                        .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 80)
-        }
-        .padding(12)
-        .reolensGlassCard()
-    }
-
-    private func perCameraSection(counts: [SharedContainer.DailyDigestRecord.PerCameraCount]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Per camera")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            ForEach(counts, id: \.cameraName) { row in
-                HStack {
-                    Image(systemName: "video.fill")
-                        .foregroundStyle(.tint)
-                        .font(.caption)
-                    Text(row.cameraName)
-                        .font(.callout)
-                    Spacer()
-                    Text("\(row.count)")
-                        .font(.callout.weight(.semibold).monospacedDigit())
+            .frame(height: 60, alignment: .bottom)
+            HStack(spacing: 0) {
+                ForEach([0, 6, 12, 18], id: \.self) { hour in
+                    Text("\(hour):00")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 4)
             }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
-        .padding(12)
-        .reolensGlassCard()
-    }
-
-    private func perTagSection(counts: [String: Int]) -> some View {
-        let sorted = counts.sorted { $0.value > $1.value }
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("By detection")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                ForEach(sorted, id: \.key) { entry in
-                    HStack(spacing: 4) {
-                        Text(entry.key.capitalized)
-                            .font(.caption.weight(.medium))
-                        Text("\(entry.value)")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    .reolensGlassChip()
-                }
-                Spacer()
-            }
-        }
-        .padding(12)
-        .reolensGlassCard()
-    }
-
-    private var emptyState: some View {
-        ContentUnavailableView(
-            "No digest yet",
-            systemImage: "moon.zzz",
-            description: Text("Your overnight digest will appear here once the scheduler has run at least once.")
-        )
-        .padding(48)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Motion events by hour")
+        .accessibilityValue(buckets.indices.filter { buckets[$0] > 0 }
+            .map { "\($0):00, \(buckets[$0])" }.joined(separator: "; "))
     }
 }
