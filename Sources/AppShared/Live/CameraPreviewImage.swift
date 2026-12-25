@@ -1,4 +1,3 @@
-import Combine
 import ImageIO
 import SwiftUI
 
@@ -51,9 +50,7 @@ struct CameraPreviewImage: View {
             // Again when a camera that slept can be asked.
             .task(id: snapshotURL == nil) { await load() }
             // Refresh, the regular round, and live video save new ones.
-            .onReceive(NotificationCenter.default.publisher(for: CameraPreviewService.didSave)
-                .filter { [cameraID, channel] in CameraPreviewService.isAbout($0, cameraID: cameraID, channel: channel) }
-                .receive(on: DispatchQueue.main)) { _ in Task { await readSaved() } }
+            .onReceive(CameraPreviewService.saves(cameraID: cameraID, channel: channel)) { Task { await readSaved() } }
             .onDisappear { takenAt = nil }
     }
 

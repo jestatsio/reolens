@@ -140,7 +140,7 @@ public actor EventSummarizer {
         case .motion: isOne ? "motion event" : "motion events"
         case .person: isOne ? "person" : "people"
         case .vehicle: isOne ? "vehicle" : "vehicles"
-        case .pet: isOne ? "pet" : "pets"
+        case .pet: isOne ? "animal" : "animals"
         case .face: isOne ? "face" : "faces"
         case .packageDelivery: isOne ? "package" : "packages"
         case .visitor: isOne ? "visitor" : "visitors"
