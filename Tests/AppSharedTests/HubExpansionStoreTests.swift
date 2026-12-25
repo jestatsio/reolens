@@ -9,13 +9,9 @@ import Foundation
 @Suite("HubExpansionStore — default-on + persistence")
 struct HubExpansionStoreTests {
 
-    /// Each test gets its own fresh store so other tests don't leak
-    /// state into this one. Uses a unique storage key per test by
-    /// piggy-backing on UserDefaults's removeObject before init.
+    /// In memory only, so that no test changes the real settings.
     private static func makeStore() -> HubExpansionStore {
-        // Wipe the canonical key so this test runs in a clean state.
-        UserDefaults.standard.removeObject(forKey: "com.reolens.collapsedHubs")
-        return HubExpansionStore()
+        HubExpansionStore(kv: nil, defaults: MemoryDefaults())
     }
 
     @Test("All hubs are expanded by default on a fresh install")
