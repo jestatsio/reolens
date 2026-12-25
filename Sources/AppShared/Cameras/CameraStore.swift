@@ -370,7 +370,7 @@ public final class CameraStore {
         await CameraPreviewService.shared.purge(cameraID: $0)
         await ClipPictures.shared.purge(camera: $0)
     }
-    /// Removes the saved clip pictures of cameras that aren't in the list.
+    /// Removes the saved live and clip pictures of cameras that aren't in the list.
     private let purgePictures: @Sendable (Set<UUID>) async -> Void
     /// The cameras whose pictures were last kept.
     @ObservationIgnored private var picturesKeptFor: Set<UUID>?
@@ -388,7 +388,10 @@ public final class CameraStore {
         if let purgePictures {
             self.purgePictures = purgePictures
         } else if listPersistence === CameraListPersistence.shared {
-            self.purgePictures = { await ClipPictures.shared.purge(keeping: $0) }
+            self.purgePictures = {
+                await CameraPreviewService.shared.purge(keeping: $0)
+                await ClipPictures.shared.purge(keeping: $0)
+            }
         } else {
             self.purgePictures = { _ in }
         }
@@ -1048,10 +1051,19 @@ public final class CameraStore {
     /// Cameras also leave the list on other devices, or while the app is
     /// closed. A list that may be missing some says nothing about that.
     private func removeStrayPictures() {
-        guard listPersistence.lastReadWasComplete, let saved else { return }
+        guard listPersistence.lastReadWasComplete, let saved else {
+            // A camera can come back for a moment here, so the same list counts as new again.
+            picturesKeptFor = nil
+            return
+        }
         let ids = Set(saved.map(\.id))
         guard ids != picturesKeptFor else { return }
         picturesKeptFor = ids
+        // Left open, one would take a new picture of a camera that was removed.
+        for (id, session) in sessions where !ids.contains(id) {
+            sessions[id] = nil
+            Task { await session.disconnect() }
+        }
         pictureCleanup = Task { [purgePictures, previous = pictureCleanup] in
             await previous?.value
             // The list can have changed meanwhile. This would remove a new camera's pictures.
