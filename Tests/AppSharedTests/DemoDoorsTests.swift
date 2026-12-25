@@ -19,7 +19,7 @@ struct DemoDoorsTests {
         "EventDescriptions.shared": [
             "ActivityView.swift",           // skips it in the demo
             "LateDescriptions.swift",       // fetched by the user's Activity and Recordings only
-            "AllRecordingsView.swift", "ClipView.swift", // skip it in the demo
+            "AllRecordingsView.swift", "ClipView.swift", "FollowView.swift", // skip it in the demo
             "DigestDetailView.swift",       // the user's own digest
             "DescriptionSwitch.swift",      // the user pressed the switch
         ],
@@ -50,7 +50,7 @@ struct DemoDoorsTests {
             "CameraStore.swift",                        // the cleanup, not in the demo
             "ClipPictureView.swift",                    // skips it in the demo
             "AllRecordingsView.swift", "RecordingsView.swift", // try again what is on screen: nothing in the demo
-            "ClipPlayback.swift",                       // only says that a clip plays
+            "ClipPlayback.swift", "FollowView.swift",    // only say that a clip plays
         ],
         "CameraNotificationPreferences.shared": [
             "CameraStore.swift",                        // skips it for a sample camera

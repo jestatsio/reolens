@@ -14,6 +14,7 @@ public struct ActivityView: View {
     @State private var unreadable = false
     @State private var filter = ActivityFeed.Filter()
     @State private var opened: ActivityFeed.Target?
+    @State private var following: FollowRequest?
     @State private var showingClearConfirm = false
     /// Only ever true on the Mac, while the list is scrolled away from its top.
     @State private var holdsNew = false
@@ -90,6 +91,7 @@ public struct ActivityView: View {
                 // search the hub at once, and it refuses the second.
                 .environment(\.opensAlerts, .none)
         }
+        .followScreen($following)
         .alert("Clear all alerts?", isPresented: $showingClearConfirm) {
             Button("Clear All", role: .destructive) {
                 filter = .init()
@@ -111,6 +113,7 @@ public struct ActivityView: View {
         let row = ActivityRow(record: record, description: description, time: time)
             .frame(maxWidth: .infinity, alignment: .leading)
         if let target = ActivityFeed.target(for: record, cameras: store.cameras) {
+            let canFollow = target.clipAt != nil && canSearch(record.cameraID)
             Button {
                 // Anew, because the alert may be a minute old by now.
                 opened = ActivityFeed.target(for: record, cameras: store.cameras)
@@ -120,9 +123,39 @@ public struct ActivityView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(label)
             .accessibilityHint(target.clipAt == nil ? "Opens live video." : "Opens the recording.")
+            .contextMenu { if canFollow { FollowButton { follow(record) } } }
+            if canFollow {
+                FollowButton { follow(record) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
         } else {
             row.accessibilityElement(children: .ignore).accessibilityLabel(label)
         }
+    }
+
+    private func canSearch(_ device: UUID) -> Bool { store.session(for: device).map { !$0.hasNoWebAPI } ?? false }
+
+    /// That day on all cameras, starting with this alert.
+    private func follow(_ record: NotificationRecord) {
+        let sessions = store.orderedCameras().compactMap { store.session(for: $0.id) }.filter { !$0.hasNoWebAPI }
+        var cameras = sessions.flatMap { session in
+            CameraChannelKey.all(
+                of: session.liveChannels, on: session.entry.id, named: session.entry.displayName,
+                isOnlyDevice: sessions.count == 1
+            )
+        }
+        var camera = cameras.first { $0.isCamera(record.cameraID, channel: record.channel) }
+        if camera == nil {
+            // Its hub hasn't said yet which cameras it has.
+            let known = CameraChannelKey(deviceID: record.cameraID, channel: record.channel, label: record.cameraName)
+            cameras.append(known)
+            camera = known
+        }
+        following = FollowRequest(
+            sessions: sessions, cameras: cameras, day: record.timestamp,
+            alert: camera.map { FollowView.Alert(camera: $0, time: record.timestamp) }
+        )
     }
 
     private var showNew: some View {

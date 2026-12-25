@@ -11,16 +11,20 @@ import AVKit
 /// react to identity changes (quality swap → new player).
 public struct AVPlayerSurface: View {
     public let player: AVPlayer
+    private let showsControls: Bool
 
-    public init(player: AVPlayer) {
+    /// - Parameter showsControls: Without them there is no Picture in Picture and nothing
+    ///   in Now Playing either.
+    public init(player: AVPlayer, showsControls: Bool = true) {
         self.player = player
+        self.showsControls = showsControls
     }
 
     public var body: some View {
         #if os(iOS) || os(visionOS)
-        AVPlayerViewControllerRepresentable(player: player)
+        AVPlayerViewControllerRepresentable(player: player, showsControls: showsControls)
         #else
-        AVPlayerViewRepresentable(player: player)
+        AVPlayerViewRepresentable(player: player, showsControls: showsControls)
         #endif
     }
 }
@@ -28,12 +32,14 @@ public struct AVPlayerSurface: View {
 #if os(iOS) || os(visionOS)
 private struct AVPlayerViewControllerRepresentable: UIViewControllerRepresentable {
     let player: AVPlayer
+    let showsControls: Bool
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
         vc.player = player
-        vc.showsPlaybackControls = true
-        vc.allowsPictureInPicturePlayback = true
+        vc.showsPlaybackControls = showsControls
+        vc.allowsPictureInPicturePlayback = showsControls
+        vc.updatesNowPlayingInfoCenter = showsControls
         // Recordings don't use entry-from-PiP gestures yet, but
         // future deep-link support benefits from the OS knowing this
         // is a candidate.
@@ -50,11 +56,13 @@ private struct AVPlayerViewControllerRepresentable: UIViewControllerRepresentabl
 #else
 private struct AVPlayerViewRepresentable: NSViewRepresentable {
     let player: AVPlayer
+    let showsControls: Bool
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
-        view.controlsStyle = .floating
-        view.showsFrameSteppingButtons = true
+        view.controlsStyle = showsControls ? .floating : .none
+        view.showsFrameSteppingButtons = showsControls
+        view.updatesNowPlayingInfoCenter = showsControls
         view.player = player
         return view
     }
