@@ -69,6 +69,10 @@ struct DemoHomeTests {
         }
         let clip = try #require(loader.files.first)
         #expect(try await session.recordingURL(of: clip) == sample.video(0))
+        // The list can come from the demo before this one.
+        let later = try #require(SampleCamera(footage: sample.footage, started: Self.noon + 600))
+        #expect(SampleCamera.clips(before: Self.noon).allSatisfy { later.video(ofClip: $0.fileName) == later.video($0.channel.number) })
+        #expect(later.video(ofClip: "Mp4Record/other.mp4") == nil)
         let key = CameraFilterBar.CameraChannelKey(deviceID: DemoHome.cameraID, channel: 1, label: "Driveway")
         let all = await AllRecordingsLoader.load(tasks: [.init(session: session, camera: key)], day: Self.noon)
         #expect(all.map(\.file.triggers) == [[.vehicle]])

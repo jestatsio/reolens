@@ -104,9 +104,10 @@ public struct SampleCamera: Sendable {
         footage.appending(path: "demo-\(Self.channels[channel].slug).\(type)")
     }
 
-    /// The video of a clip. Nil when no clip has this name.
+    /// The video of a clip. Goes by the camera's part of the name only: a list of
+    /// recordings from an earlier demo, which has other times, may still be in use.
     func video(ofClip fileName: String) -> URL? {
-        Self.clips(before: started).first { $0.fileName == fileName }.map { video($0.channel.number) }
+        Self.channels.first { fileName.hasPrefix("demo-\($0.slug)-") }.map { video($0.number) }
     }
 
     var channelStatuses: [ChannelStatus] {
@@ -178,19 +179,18 @@ final class DemoAnswers: URLProtocol {
         let month = ReolinkTime(date: first)
         // One digit for each day of the month: 1 if there is a recording.
         let days = Set(clips.map { ReolinkTime(date: $0.start) }.filter { $0.year == month.year && $0.mon == month.mon }.map(\.day))
-        return ["SearchResult": [
-            "channel": channel,
-            "Status": [["year": month.year, "mon": month.mon, "table": (1...31).map { days.contains($0) ? "1" : "0" }.joined()] as [String: Any]],
-            "File": clips.filter { (first...max(first, last)).contains($0.start) }.map { clip in
-                [
-                    "name": clip.fileName,
-                    "type": "main",
-                    "StartTime": time(clip.start),
-                    "EndTime": time(clip.start.addingTimeInterval(SampleCamera.Clip.length)),
-                    "trigger": clip.kind.bit,
-                ] as [String: Any]
-            },
-        ] as [String: Any]]
+        let table: String = (1...31).map { days.contains($0) ? "1" : "0" }.joined()
+        let status: [String: Any] = ["year": month.year, "mon": month.mon, "table": table]
+        let files: [[String: Any]] = clips.filter { (first...max(first, last)).contains($0.start) }.map { clip in
+            [
+                "name": clip.fileName,
+                "type": "main",
+                "StartTime": time(clip.start),
+                "EndTime": time(clip.start.addingTimeInterval(SampleCamera.Clip.length)),
+                "trigger": clip.kind.bit,
+            ]
+        }
+        return ["SearchResult": ["channel": channel, "Status": [status], "File": files] as [String: Any]]
     }
 
     private static func date(_ time: Any?) -> Date? {

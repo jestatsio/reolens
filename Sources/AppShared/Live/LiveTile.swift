@@ -294,8 +294,7 @@ public struct LiveTile: View {
         } label: {
             Label("Save Snapshot", systemImage: "camera.fill")
         }
-        // The demo saves nothing outside itself.
-        .disabled(player == nil || session.sample != nil)
+        .disabled(player == nil)
         Divider()
         Button {
             store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: stream)

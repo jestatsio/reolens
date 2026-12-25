@@ -39,6 +39,10 @@ struct DemoDoorsTests {
             "ClipPictureView.swift",                    // until the new Recordings screens are in this branch
             "CameraGridView.swift",                     // pull to refresh: a sample camera has no snapshot address
         ],
+        "ClipPictures.shared": [
+            "CameraStore.swift",                        // the cleanup, not in the demo
+            "ClipPictureView.swift",                    // until the new Recordings screens are in this branch
+        ],
         "CameraNotificationPreferences.shared": [
             "CameraStore.swift",                        // skips it for a sample camera
             "PerCameraNotificationsSection.swift", "CamerasSettings.swift", "CameraIntents.swift", "LiveCameraAPI.swift", // the user's home

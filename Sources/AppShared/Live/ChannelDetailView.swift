@@ -145,7 +145,8 @@ struct ChannelDetailView: View {
     private var live: some View {
         GeometryReader { proxy in
             let isDualLens = session.isDualLens(channel: channel.channel)
-            let isOver = Self.putsControlsOverVideo(in: proxy.size, isDualLens: isDualLens)
+            let isOver = Self.putsControlsOverVideo(
+                in: proxy.size, isDualLens: isDualLens, hasNote: session.sample != nil)
             let size = Self.videoSize(
                 in: proxy.size,
                 controlsHeight: showsControls && !isOver ? controlsHeight : 0,
@@ -200,8 +201,10 @@ struct ChannelDetailView: View {
 
     /// Below the video where it is too small for them, as on an upright iPhone.
     /// The round pad and its margins are 156 high.
-    static func putsControlsOverVideo(in space: CGSize, isDualLens: Bool) -> Bool {
-        space.width >= 480 && videoSize(in: space, controlsHeight: 0, isDualLens: isDualLens).height >= 156
+    /// - Parameter hasNote: The demo has a line of text below them.
+    static func putsControlsOverVideo(in space: CGSize, isDualLens: Bool, hasNote: Bool = false) -> Bool {
+        space.width >= 480
+            && videoSize(in: space, controlsHeight: 0, isDualLens: isDualLens).height >= (hasNote ? 204 : 156)
     }
 
     private static let spacing: CGFloat = 12
@@ -235,6 +238,8 @@ struct ChannelDetailView: View {
         VStack(spacing: 8) {
             CameraControls(session: session, channel: channel.channel, place: place, fade: fade)
                 .disabled(session.sample != nil)
+                // They draw themselves, so nothing else shows that they are off.
+                .opacity(session.sample == nil ? 1 : 0.5)
             if session.sample != nil { demoNote(isOverVideo: place != .belowVideo) }
         }
     }
