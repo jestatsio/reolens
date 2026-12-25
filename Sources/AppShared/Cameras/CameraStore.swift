@@ -363,7 +363,7 @@ public final class CameraStore {
     /// Tests replace it: the shared service creates a folder in the user's caches.
     @ObservationIgnored package var purgePreviews: @Sendable (UUID) async -> Void = {
         await CameraPreviewService.shared.purge(cameraID: $0)
-        await ThumbnailCache.shared.purge(camera: $0)
+        await ClipPictures.shared.purge(camera: $0)
     }
     /// Removes the saved clip pictures of cameras that aren't in the list.
     private let purgePictures: @Sendable (Set<UUID>) async -> Void
@@ -383,7 +383,7 @@ public final class CameraStore {
         if let purgePictures {
             self.purgePictures = purgePictures
         } else if listPersistence === CameraListPersistence.shared {
-            self.purgePictures = { await ThumbnailCache.shared.purge(keeping: $0) }
+            self.purgePictures = { await ClipPictures.shared.purge(keeping: $0) }
         } else {
             self.purgePictures = { _ in }
         }
@@ -1011,6 +1011,12 @@ public final class CameraStore {
         picturesKeptFor = ids
         pictureCleanup = Task { [purgePictures, previous = pictureCleanup] in
             await previous?.value
+            // The list can have changed meanwhile. This would remove a new camera's pictures.
+            guard self.saved.map({ Set($0.map(\.id)) }) == ids else {
+                // Not done, so the same list must count as new when it comes back.
+                if self.picturesKeptFor == ids { self.picturesKeptFor = nil }
+                return
+            }
             await purgePictures(ids)
         }
     }

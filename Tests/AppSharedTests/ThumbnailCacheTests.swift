@@ -63,6 +63,25 @@ struct ThumbnailCacheTests {
         #expect(await cache.read(camera: door, channel: 0, clip: "third.mp4") == third)
     }
 
+    @Test("Once over the limit, a tenth of the room is made free, so the next writes needn't look again")
+    func makesRoomToSpare() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Room for ten of the ten-byte pictures.
+        let cache = ThumbnailCache(directory: folder, capacityBytes: 100)
+        func picture(_ number: Int) -> Data { Data("picture-\(number)-".utf8) }
+        for number in 0..<10 {
+            await cache.write(picture(number), camera: door, channel: 0, clip: "\(number)")
+            try setDate(Date(timeIntervalSinceNow: Double(number - 100)), ofPictureHolding: picture(number))
+        }
+        await cache.write(Data("one more--".utf8), camera: yard, channel: 0, clip: "more")
+
+        // Down to 90 bytes, not just to 100.
+        #expect(await cache.read(camera: door, channel: 0, clip: "0") == nil)
+        #expect(await cache.read(camera: door, channel: 0, clip: "1") == nil)
+        for number in 2..<10 { #expect(await cache.read(camera: door, channel: 0, clip: "\(number)") == picture(number)) }
+        #expect(await cache.read(camera: yard, channel: 0, clip: "more") != nil)
+    }
+
     @Test("The first write counts the pictures that are already there")
     func countsWhatIsThere() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
