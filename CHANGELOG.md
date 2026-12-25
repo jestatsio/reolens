@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A recording that stops loading says so** instead of waiting forever.
 - **A camera removed on one device is gone from the others at once.** Reolens
   ends its connection there and deletes its last live picture from the app.
+- **An address with a port in it no longer ends the app.** Typing
+  `192.168.1.5:8080` as the address could make live video crash Reolens. The
+  form now asks for the port in its own field, and cameras saved like that work.
 
 ## [0.10.5] — 2026-12-24
 
