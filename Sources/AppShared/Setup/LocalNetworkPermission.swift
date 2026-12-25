@@ -52,6 +52,8 @@ public enum LocalNetworkPermission {
         #if os(macOS)
         return .granted
         #else
+        // The probe asks the network for web servers. A test must not.
+        guard !UserDefaults.standard.bool(forKey: "ReolensUITestMode") else { return .granted }
         return await probe(timeoutSeconds: timeoutSeconds)
         #endif
     }
