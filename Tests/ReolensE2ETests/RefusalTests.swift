@@ -818,6 +818,16 @@ extension EndToEndTests {
             await session.disconnect()
         }
 
+        @Test("A channel number no camera can have is left out")
+        func impossibleChannels() async {
+            await camera.alwaysAnswer("GetChannelstatus", with: .text(
+                #"[{"cmd":"GetChannelstatus","code":0,"value":{"count":4,"status":[{"channel":0,"online":1},{"channel":255,"online":1},{"channel":256,"online":1},{"channel":-1,"online":1}]}}]"#))
+            let session = makeSession()
+            await session.connect()
+            #expect(session.channels.map(\.channel) == [0, 255])
+            await session.disconnect()
+        }
+
         // MARK: - Pictures
 
         @Test("A picture's address never carries the password")

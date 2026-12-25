@@ -57,7 +57,7 @@ public struct TrustChangedSheet: View {
                 // main button is also the one that Return presses.
                 Section {
                     Button("Trust new certificate") {
-                        store.clearTLSFingerprint(for: request.deviceID)
+                        store.trust(request.observed, for: request.deviceID)
                         store.pendingTrustChange = nil
                         dismiss()
                     }

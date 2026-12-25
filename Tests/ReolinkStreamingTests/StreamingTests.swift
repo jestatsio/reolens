@@ -42,6 +42,19 @@ struct SDPTests {
         #expect(parsed.firstVideoTrack?.rtpmap?.codec == "H264")
     }
 
+    @Test("A clock rate that doesn't fit counts as the usual one", arguments: ["0", "-1", "9999999999"])
+    func strange_clock_rate(rate: String) {
+        let sdp = SDPParser.parse("v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/\(rate)\r\n")
+        #expect(sdp.firstVideoTrack?.rtpmap?.clockRate == 90_000)
+    }
+
+    @Test("A length no answer has doesn't end the app", arguments: [Int.max, RTSPMessageParser.maxBody + 1])
+    func strange_length(length: Int) {
+        let answer = Data("RTSP/1.0 200 OK\r\nContent-Length: \(length)\r\n\r\nv=0".utf8)
+        let result = RTSPMessageParser.parse(answer)
+        #expect(result?.0.body == "" && result?.consumed == answer.count)
+    }
+
     @Test func parses_with_trailing_nul_byte() {
         // Reolink firmware sometimes pads body to declared Content-Length with NULs.
         let sdp = "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=1\r\n\0\0\0"
