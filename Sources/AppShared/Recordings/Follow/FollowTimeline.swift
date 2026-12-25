@@ -53,6 +53,9 @@ struct FollowTimeline: View {
     /// While a finger moves the time. The window stands still then. Also ends when the system
     /// takes the touch away.
     @GestureState private var drag: Drag?
+    /// The same for the end of the gesture, when `drag` may be gone already. One that was
+    /// cut off stays here, so it goes by where it began.
+    @State private var last: (start: CGPoint, drag: Drag)?
 
     private struct Drag {
         /// The person can also have meant to scroll the rows.
@@ -173,8 +176,14 @@ struct FollowTimeline: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 8)
                             .updating($drag) { value, drag, _ in drag = moved(drag, value, width: width, range: range) }
+                            .onChanged { value in
+                                let known = last?.start == value.startLocation ? last?.drag : nil
+                                last = (value.startLocation, moved(known, value, width: width, range: range))
+                            }
                             .onEnded { value in
-                                let end = moved(drag, value, width: width, range: range)
+                                let known = last?.start == value.startLocation ? last?.drag : nil
+                                last = nil
+                                let end = moved(known, value, width: width, range: range)
                                 if end.isSideways { seek(end.time) }
                             }
                     )
