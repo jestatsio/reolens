@@ -35,7 +35,17 @@ extension View {
     /// Clears the widgets of cameras that have been out of the list for a while, once a
     /// day while the app is open. Goes on the main window's content, with the owner's own store.
     public func widgetsForgetOldCameras(of store: CameraStore) -> some View {
-        task(id: store.knownCameraIDs) {
+        modifier(ForgettingOldCameras(store: store))
+    }
+}
+
+/// A modifier of its own, because the apps can't be linked in a release build when a
+/// public function of this module returns `task(id:)` itself.
+private struct ForgettingOldCameras: ViewModifier {
+    let store: CameraStore
+
+    func body(content: Content) -> some View {
+        content.task(id: store.knownCameraIDs) {
             guard let listed = store.knownCameraIDs else { return }
             repeat {
                 await CameraPreviewService.forgetCameras(except: listed)
