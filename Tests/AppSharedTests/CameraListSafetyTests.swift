@@ -195,6 +195,7 @@ struct CameraListSafetyTests {
         #expect(store.sessions[porch.id] === second)
 
         // Another device trusted it, and this session still expects the old one.
+        store.pendingTrustChange = change
         store.certificateChanged(change, in: second)
         #expect(store.pendingTrustChange == nil)
         #expect(store.sessions[porch.id] !== second)
