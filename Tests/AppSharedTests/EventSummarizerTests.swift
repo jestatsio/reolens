@@ -22,7 +22,7 @@ import Testing
         ([DetectionType.vehicle: 2, .person: 1], "3 clips today: 2 vehicles, 1 person."),
         ([.person: 2, .packageDelivery: 1], "3 clips today: 2 people, 1 package."),
         ([.motion: 3], "3 clips today: 3 motion events."),
-        ([.pet: 1, .face: 2], "3 clips today: 2 faces, 1 pet."),
+        ([.pet: 1, .face: 2], "3 clips today: 2 faces, 1 animal."),
         ([:], "3 clips today."),
     ]) func counts(triggers: [DetectionType: Int], headline: String) async {
         let result = await digest([camera("Porch", clips: 3, triggers)])
