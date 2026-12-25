@@ -15,6 +15,9 @@ public final class AppHome {
     /// The cameras on screen.
     public var current: CameraStore { demo ?? store }
 
+    /// Whether the app's screens are there, with the user's cameras or the demo's.
+    public var showsScreens: Bool { demo != nil || screen == .app }
+
     private(set) var screen = FirstScreen.app
     /// The steps after Welcome. Empty while Welcome is on screen.
     var setupPath: [SetupStep] = []

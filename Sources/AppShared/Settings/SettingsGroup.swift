@@ -41,7 +41,7 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
         case .viewing: ["Live Previews", "Show Camera Names", "Playback Quality", "Recordings", "Cellular"]
         case .passwords: ["Share camera passwords", "Keychain", "Apple TV", "Sync", "Camera List"]
         case .advanced: ["Developer Mode", "Diagnostics", "Local API"]
-        case .about: ["Version"]
+        case .about: ["Version", "What's New", "Setup", "Demo"]
         }
     }
 
