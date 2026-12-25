@@ -53,30 +53,52 @@ In scope:
 - Privilege escalation on the host OS via the app's entitlements.
 - Tampering with the App Store distribution.
 - Privacy regressions: Reolens making network calls to anywhere other
-  than your Reolink devices, iCloud, or Apple's own services.
+  than your Reolink devices, iCloud, or Apple's own services. While it
+  looks for cameras, it also asks each address on the local network,
+  without a login.
 - iCloud sync schema regressions that would expose camera passwords
-  to other devices.
+  to other devices, without the user having turned on sharing.
 - **App Group container leakage (0.5.0).** Widgets and the Live
   Activity extension read snapshots and recent motion-event metadata
   from `group.com.reolens.Reolens`. Any path that lets data outside
-  of (a) recent snapshot JPEGs, (b) recent motion-event metadata, or
-  (c) daily digest records into that container, or that lets the
-  extensions write *back* to the container, is in scope.
+  of (a) recent snapshot JPEGs, (b) recent motion-event metadata,
+  (c) daily digest records, (d) the alert log, (e) the recording search
+  index, (f) AI descriptions, or (g) small settings and delivery notes
+  shared with the notification extension into that container, or that
+  lets the widget or Live Activity extension write *back* to it, is in
+  scope.
 - **CloudKit motion-event relay regressions.** The relay publishes
   to the user's private CloudKit database. Any change that increases
   the per-record payload beyond the documented `MotionEvent` /
   `MotionEventRecordID` shape, that bypasses the per-camera rate
   limit, or that publishes after the multi-account guard has fired
   is in scope.
+- **AI description leakage (0.11.0).** A description says what the
+  picture of an alert or a clip shows. Any path that puts the text
+  anywhere other than (a) the encrypted field
+  `MotionEvent.aiDescription` in the user's private CloudKit database,
+  (b) `event-descriptions.v1.json` in the App Group, (c) Spotlight's
+  index on the device, (d) the Mac's Local API, for a client with its
+  token, or (e) the alert and the screens that show it, is in scope. So is a picture that leaves the
+  device to be described, a description that a locked device shows in
+  search, and text that stays on a device after AI Descriptions was
+  turned off, once the app has run there. Alerts that were already
+  delivered are the exception: they keep their text until they are
+  cleared.
+- **Apple Watch and Apple TV (0.11.0).** The Watch app gets names,
+  times, what was detected and small pictures only. Apple TV keeps passwords in memory only. A
+  password, address or user name that reaches the Watch, or that the TV
+  writes to a file, `UserDefaults` or a log, is in scope.
 - **Live Activity push token leakage (0.5.1).**
   `LiveActivityPushTokenRegistry` persists per-activity APNs tokens
   to the iCloud Drive ubiquity container
-  (`live-activity-tokens_v1.json`). Tokens are tied to specific
+  (`live-activity-tokens_v1.json`), or to `Documents/Reolens` on the
+  device when iCloud Drive is off. Tokens are tied to specific
   Activity IDs and rotate when iOS tears down and rebuilds the
   activity. Any path that (a) logs the raw token at any level,
-  (b) writes the token outside this designated file, or (c)
+  (b) writes the token outside these designated files, or (c)
   serializes anything beyond `activityID + cameraID + pushTokenHex
-  + issuedAt` is in scope. Token storage outside iCloud Drive
+  + issuedAt` is in scope. Token storage anywhere else
   (e.g. into `cameras.json`, `UserDefaults`, or the App Group) is
   a regression.
 - **Background bookmark-download payload widening (0.5.1).** The
@@ -115,44 +137,55 @@ report alleging any of them is broken is automatically in scope:
 1. **By default, camera passwords never leave the device.** They live
    in Keychain with `kSecAttrSynchronizable: false`; they are not written to
    `cameras.json`, `UserDefaults`, logs at any level, or any network
-   payload other than RTSP/HTTP authentication to the specific
-   Reolink device. The user can opt in to one exception, off by
-   default: iCloud Keychain sync, which shares passwords with their
-   other Apple devices. Turning it off keeps new passwords on the device
-   and leaves the shared copies in iCloud Keychain. Versions before 0.10.4 also offered "Stream on
-   Apple TV", which stores them encrypted in the user's private iCloud
-   (CloudKit) database. It can no longer be turned on, and turning it
-   off removes them. Any left by an older version are removed at
-   launch, on the device that turned it off.
+   payload other than signing in to the specific Reolink device. An
+   encrypted backup or a direct transfer to a new device takes them
+   along. The user can opt in to one exception, off by
+   default: "Share camera passwords". It shares them with the user's
+   iPhone, iPad and Mac through iCloud Keychain, and with their Apple TV
+   through encrypted fields in their private iCloud (CloudKit) database.
+   The Apple TV copy also has each camera's name, address and user name,
+   encrypted too. Turning it off keeps the passwords on the device,
+   leaves the shared copies in iCloud Keychain, and deletes the Apple TV
+   copy. That needs a connection. If it fails, Settings offers Remove.
+   The switch is for one device: another one that still shares uploads
+   the Apple TV copy again.
 2. **iCloud sync carries metadata only.** `cameras.json` contains
-   display name, host, port, username, grid layout, channel order,
-   rotations — never a password.
+   display name, host, port, username, how the camera is reached, its
+   Reolink UID, its certificate fingerprint and display settings such as
+   grid layout, channel order and rotations — never a password.
 3. **No third-party analytics, no remote crash reporting.** The app
    talks to your Reolink devices, iCloud, and Apple's TestFlight /
-   App Store — that's it.
+   App Store. While it looks for cameras, it also asks each address on
+   the local network, without a login. That's it.
 4. **Drag and intent payloads carry IDs, never credentials.** The
-   `com.reolens.channelDrag`, `com.reolens.deviceDrag`, and App
-   Intents `OpenCameraIntent` paths all transport only UUIDs / channel
-   integers.
+   `com.reolens.channelDrag` and App Intents `OpenCameraIntent` paths
+   transport only UUIDs / channel integers.
 5. **Widget / Live Activity extensions are filesystem-only.** They
    have no `com.apple.security.network.client` entitlement and no
    Keychain access. Their only data source is the
    `group.com.reolens.Reolens` App Group container, which is
    device-local and never CloudKit-synced. AGENTS.md §16 codifies
    the full constraint set.
-6. **On-device-only AI (0.5.1).** The Today digest uses Apple's
-   `FoundationModels` framework, which runs **on-device**. No
-   recording metadata, AI tags, camera names, or any other data
-   crosses the device boundary. The `FoundationModels` framework
-   itself enforces this contract; we never proxy the inference to a
-   cloud model.
+6. **On-device-only AI.** AI descriptions, off by default, use Apple's
+   on-device model, on the user's own Mac, iPhone or iPad. The picture
+   is never sent to a cloud model, including Apple's Private Cloud
+   Compute. An alert's sentence reaches the user's other devices in an
+   encrypted field of their private CloudKit database. A clip's sentence
+   never goes to iCloud. On a Mac, a client of the Local API with its
+   token can read both. Nothing else in the app uses a model.
 7. **Live Activity push channel is opt-in-by-OS.**
    `pushType: .token` tells iOS to issue a push token for the
-   activity; the OS decides whether to honor it. Reolens does not
-   send pushes today (no server infrastructure); the registry
-   merely persists tokens for a future sender. Until that sender
-   exists, the local Baichuan-event-driven update path is the only
-   updater.
+   activity; the OS decides whether to honor it. Reolens has no
+   server and sends no pushes, and the registry is only for diagnostics.
+   The app itself updates the activity, from the camera's own events or
+   from an alert that the always-on Mac sent through iCloud.
+
+What the camera's own protocols can't protect: with HTTP, the web login
+sends the password unencrypted over the local network. HTTPS protects the web
+connection, and Reolens checks the camera's certificate there. It doesn't
+cover live video (RTSP) or Reolink's own protocol on port 9000. Those send a
+hash instead of the password, and a device in the camera's place could use it
+to guess a weak one. Use a long password for your cameras.
 
 See [`AGENTS.md`](AGENTS.md) for the full engineering principles.
 
@@ -169,13 +202,12 @@ Once a fix is released:
 
 ## Supported versions
 
-| Release | Platform floors                | Status                                                                                  |
-|---------|--------------------------------|-----------------------------------------------------------------------------------------|
-| 0.10.x  | macOS 26 / iOS 26 / iPadOS 26  | **Current.** Receives all security fixes and feature work.                              |
-| 0.9.x   | macOS 26 / iOS 26 / iPadOS 26  | **Maintenance.** Security fixes only.                                                   |
-| 0.4.x   | macOS 14 / iOS 18 / iPadOS 18  | **Security backports only** (the old-OS track; see below).                              |
-| other   | various                        | End of life. No backports.                                                              |
+| Release | Minimum system                                             | Status                                                      |
+|---------|------------------------------------------------------------|-------------------------------------------------------------|
+| 0.11.x  | macOS 27 / iOS 27 / iPadOS 27 / tvOS 26 / watchOS 11       | **Current.** Receives all security fixes and feature work.  |
+| 0.4.x   | macOS 14 / iOS 18 / iPadOS 18                              | **Security backports only**, for systems before 26.         |
+| other   | various                                                    | End of life. No backports.                                  |
 
-The 0.5.0 deployment-floor bump exists so the app can adopt Liquid Glass plus the ActivityKit / WidgetKit / ControlWidget APIs Apple shipped in iOS 26 / macOS 26. Users who can't upgrade their OS should stay on the 0.4.x track. Any security fix that applies to both tracks will land on `main` (which targets 0.10.x) and be cherry-picked to the `release/0.4.x` branch for backport.
+Security fixes for 0.10.x ended with the release of 0.11.0. A security fix that applies to 0.4.x lands on `main` first and is then brought to a release branch made from the last 0.4 tag.
 
 Outside this support matrix, we will not backport.

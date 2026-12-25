@@ -37,7 +37,7 @@ still proves the server is up):
 Authorization: Bearer <token>
 ```
 
-Tokens are generated in the app (Settings → Local API) and stored in
+Tokens are generated in the app (Settings → Advanced) and stored in
 the Keychain. They stay copyable there; Regenerate replaces one without
 touching the other. They are compared in constant time.
 
@@ -157,7 +157,7 @@ bearer token, so no Reolink credentials are exposed to Home Assistant.
 ## Status
 
 Shipping since 0.9.0 (macOS, opt-in): the in-process adapter (`LiveCameraAPI`),
-the HTTP facade (`ReolensServer`), and the Settings → Local API toggle.
+the HTTP facade (`ReolensServer`), and the Local API switch in Settings → Advanced.
 0.10.0 adds first-party consumers of this contract — the `reolens-cli`
 command-line tool and MCP server ([docs/cli-mcp.md](../cli-mcp.md)) — with no
 wire changes. 0.10.2 returns recording clips as bytes. 0.11.0 adds
