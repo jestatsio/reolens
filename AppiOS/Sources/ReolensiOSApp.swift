@@ -195,6 +195,16 @@ private struct CameraSceneHostiOS: View {
             }
             // The main window opens alerts.
             .environment(\.opensAlerts, .none)
+            // Spotlight always uses the window that was used last, and has no way to ask for the
+            // main one as a notification does.
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                guard EventSpotlight.handle(activity: activity) else { return }
+                let main = UIApplication.shared.connectedScenes.first {
+                    $0.activationConditions.prefersToActivateForTargetContentIdentifierPredicate
+                        .evaluate(with: EventNotifier.mainWindowID)
+                }
+                UIApplication.shared.requestSceneSessionActivation(main?.session, userActivity: nil, options: nil)
+            }
         case .digest:
             RootView()
         case .clip(let id):
