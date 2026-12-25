@@ -200,7 +200,8 @@ struct ChannelDetailView: View {
                     }
                 }
                 .padding(fold == nil ? Self.spacing : 0)
-                .frame(maxWidth: .infinity)
+                // With the controls hidden, the video still stays off the bend.
+                .frame(maxWidth: .infinity, alignment: fold == nil ? .center : .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
             .background {
