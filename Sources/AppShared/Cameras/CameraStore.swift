@@ -356,6 +356,8 @@ public final class CameraStore {
 
     /// There is a saved list, but it can't be read right now.
     public private(set) var listIsUnreadable = false
+    /// Whether iCloud has answered, so that no camera is missing in the list.
+    var listIsComplete: Bool { !listIsUnreadable && listPersistence.lastReadWasComplete }
     /// Whether any camera has a password on this device. Nil when that can't be
     /// told, because the list or the Keychain can't be read.
     var hasAnyPassword: Bool? {
@@ -387,6 +389,9 @@ public final class CameraStore {
     }
     /// Removes the saved live and clip pictures of cameras that aren't in the list.
     private let purgePictures: @Sendable (Set<UUID>) async -> Void
+    /// The user's own cameras, which Apple TV and the Watch show too. Not the demo's
+    /// and not those of a test.
+    private let isUsersHome: Bool
     /// The cameras whose pictures were last kept.
     @ObservationIgnored private var picturesKeptFor: Set<UUID>?
     /// The last removal, so that tests can wait for it.
@@ -412,6 +417,7 @@ public final class CameraStore {
             self.purgePictures = { _ in }
         }
         self.listPersistence = listPersistence
+        isUsersHome = places.sample == nil && listPersistence === CameraListPersistence.shared
         self.preferences = preferences
         var places = places
         if let keychainStore { places.keychain = keychainStore }
@@ -605,6 +611,8 @@ public final class CameraStore {
     public func remove(_ id: CameraEntry.ID) {
         cameras.removeAll { $0.id == id }
         guard save() else { return }
+        // Here too, because a list that isn't complete doesn't say it in `show`.
+        if isUsersHome { Task { await TVCredentialSync.remove([id], from: self) } }
         if let session = sessions.removeValue(forKey: id) {
             Task { await session.disconnect() }
         }
@@ -640,6 +648,7 @@ public final class CameraStore {
             return false
         }
         rebuildSession(for: id)
+        if isUsersHome { TVCredentialSync.camerasChanged(store: self) }
         return true
     }
 
@@ -1071,6 +1080,12 @@ public final class CameraStore {
            cameras.contains(where: { $0.id == open }), !entries.contains(where: { $0.id == open }) {
             selection = nil
         }
+        if isUsersHome, saved != entries {
+            let removed = listPersistence.lastReadWasComplete
+                ? (saved ?? []).map(\.id).filter { id in !entries.contains { $0.id == id } } : []
+            if !removed.isEmpty { Task { await TVCredentialSync.remove(removed, from: self) } }
+            TVCredentialSync.camerasChanged(store: self)
+        }
         cameras = entries
         saved = entries
         committed = entries
@@ -1084,7 +1099,7 @@ public final class CameraStore {
             session.entry.displayName = entry.displayName
         }
         #if os(iOS)
-        if places.sample == nil { WatchLink.shared.sendSoon() }
+        if isUsersHome { WatchLink.shared.sendSoon() }
         #endif
         removeStrayPictures()
     }
@@ -1207,6 +1222,7 @@ public final class CameraStore {
         guard stored != saved else {
             // At launch iCloud may not have answered yet. Now it may have.
             removeStrayPictures()
+            if isUsersHome, listPersistence.lastReadWasComplete { Task { await TVCredentialSync.remove([], from: self) } }
             return
         }
         if isLateList(stored) {

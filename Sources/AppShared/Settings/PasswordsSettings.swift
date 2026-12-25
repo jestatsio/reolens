@@ -56,7 +56,7 @@ struct PasswordSharingSection: View {
                 }
             })) {
                 Text("Share camera passwords")
-                Text("Saves passwords in iCloud Keychain for your other devices, and a private encrypted copy in iCloud for Apple TV.")
+                Text("Saves passwords in iCloud Keychain for your other devices. For Apple TV, saves a private encrypted copy of each camera's address, user name and password in iCloud.")
             }
             .disabled(working || store.camerasAreMissing)
             if store.camerasAreMissing { Text(UnreadableCameraListView.message) }

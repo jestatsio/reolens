@@ -69,15 +69,15 @@ Don't blur this line:
 Settings > iCloud & Passwords > "Share camera passwords" (`PasswordSharing`) is the only path that shares passwords. Off by default. It covers two copies, each with the key it had in 0.10:
 
 - **iCloud Keychain** for the user's iPhone, iPad and Mac: `Sources/AppShared/Sync/Keychain.swift` (`syncEnabled` reads `com.reolens.iCloudKeychainSync`) and `CameraStore.iCloudKeychainSyncEnabled`.
-- **The encrypted CloudKit copy** for Apple TV, which has no iCloud Keychain sync for apps: `TVCredentialSync`, key `com.reolens.tvOSCredentialSync`.
+- **The encrypted CloudKit copy** for Apple TV, which has no iCloud Drive and no iCloud Keychain sync for apps: `TVCredentialSync`, key `com.reolens.tvOSCredentialSync`. It holds each camera's password and what the TV needs to connect (`CameraCredential.Camera`), and is uploaded again after each change.
 
 | Saved Apple TV value | At launch and every hour | In Settings |
 |---|---|---|
-| none | Nothing | Off |
-| `true` | Uploads. Never deletes | On |
-| `false` | **Nothing.** A saved `false` never deletes at launch | "Old copy in iCloud", with Remove |
+| none | Uploads nothing | Off |
+| `true` | Uploads | On |
+| `false` | **Uploads nothing.** A saved `false` never deletes at launch | "Old copy in iCloud", with Remove |
 
-Only turning the switch off and Remove delete the Apple TV copy. Removing a camera leaves its copy there until then. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
+With each value, the records of cameras the user removed are deleted then, if that is still waiting. Turning the switch off and Remove delete the whole Apple TV copy. Removing a camera deletes its record, also if sharing is off on that device. Without a connection, its ID waits under `com.reolens.tvOSCredentialRemovals` for the next hour or launch. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
 
 iCloud Keychain behavior:
 
@@ -186,6 +186,7 @@ When you bump the schema, write the migration in the PR description.
 
 - No `cameras.json` change. `com.reolens.startedCameraList` (`UserDefaults` key), bool, default false. **Device-local only.** True once this device found no camera list and saved a new one. It ends when another list is joined with ours, or when ours comes back with a change from another device, but only if that arrives while the app is running; a list that is already there at launch doesn't end it. While it's true, a list that names none of our cameras is joined instead of taken over (`CameraStore`).
 - `com.reolens.hasScannedNetwork` (`UserDefaults` key), bool, default false. **Device-local only.** True once a scan for cameras has finished, so the system's Local Network question is answered. Until then, iPhone and iPad scan only after a tap (`AddCameras`).
+- No `cameras.json` change. `com.reolens.tvOSCredentialRemovals` (`UserDefaults` key), list of camera IDs. **Device-local only.** Removed cameras whose `CameraCredential` record may still be in iCloud. The CloudKit field `CameraCredential.camera` is encrypted JSON of `CameraCredential.Camera`: add optional fields only, never rename or remove one.
 - When two devices save `cameras.json` at once, iCloud keeps the lists that lost as unresolved `NSFileVersion`s, or as `cameras 2.json` if both devices had just created the file. `CameraListPersistence` joins them by camera ID and marks a version as resolved (or deletes the renamed file) only after the joined list is saved. The age of a list doesn't matter, because the file can be the outdated one, so a removed camera may come back once (or at every launch, while a renamed file can't be deleted). A camera at an address, port and username that is already in the list isn't added again. The one in the file stays, with its ID, so a device that knew it under the other ID asks for the password again. Every read and every save must go through `CameraListPersistence`. A list that can't be read stays unresolved, so never call `NSFileVersion.removeOtherVersionsOfItem`.
 
 Bump the suffix on any breaking field change in a future minor release; never overload an existing `_v1` field's semantics.
