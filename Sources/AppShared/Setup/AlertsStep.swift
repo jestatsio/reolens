@@ -46,6 +46,7 @@ struct AlertsStep: View {
                     Section { Toggle("Alerts", isOn: $notifier.enabled) }
                 }
                 NotificationCategoriesSection(notifier: notifier)
+                if DescriptionStatus.current.canChange { AIDescriptionsSection() }
             }
         }
     }

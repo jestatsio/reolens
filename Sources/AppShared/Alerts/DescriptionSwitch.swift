@@ -49,6 +49,7 @@ public final class DescriptionSwitch {
     }
 
     public nonisolated static func deleteSavedText() async {
+        await LateDescriptions.shared.startOver()
         await EventDescriptions.shared.deleteAll()
     }
 

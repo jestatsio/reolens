@@ -21,8 +21,11 @@ public struct ActivityView: View {
     @State private var waiting = 0
     /// A new value starts the list anew, at its top. `ScrollPosition` can't do that on the Mac.
     @State private var listID = UUID()
+    @State private var descriptions: [EventDescription] = []
 
     private var history: NotificationHistory { store.places.alerts }
+    /// The demo has no descriptions, and must not show or fetch the user's.
+    private var isUsersHome: Bool { store.places.sample == nil }
 
     public init() {}
 
@@ -65,13 +68,20 @@ public struct ActivityView: View {
             ToolbarItem { filterMenu }
             ToolbarItem { moreMenu }
         }
-        .refreshable { await reload(all: true) }
+        .refreshable { await refresh() }
         .task {
             // Holds only the last few changes, so many alerts at once don't mean as many reloads.
             let changes = NotificationCenter.default.notifications(named: NotificationHistory.didChange, object: history)
             await reload()
             for await _ in changes { await reload() }
         }
+        .task {
+            guard isUsersHome else { return }
+            let changes = NotificationCenter.default.notifications(named: EventDescriptions.didChange)
+            descriptions = await EventDescriptions.shared.all()
+            for await _ in changes { descriptions = await EventDescriptions.shared.all() }
+        }
+        .task { if isUsersHome { await LateDescriptions.shared.fetch() } }
         .navigationDestination(item: $opened) { target in
             CameraDetailView(selection: target.selection, recordingAt: target.clipAt)
                 .id(target)
@@ -95,8 +105,9 @@ public struct ActivityView: View {
     @ViewBuilder
     private func row(for record: NotificationRecord) -> some View {
         let time = ActivityFeed.time(of: record)
-        let label = ActivityFeed.spoken(record, time: time)
-        let row = ActivityRow(record: record, time: time)
+        let description = descriptions.text(for: record)
+        let label = ActivityFeed.spoken(record, description: description, time: time)
+        let row = ActivityRow(record: record, description: description, time: time)
             .frame(maxWidth: .infinity, alignment: .leading)
         if let target = ActivityFeed.target(for: record, cameras: store.cameras) {
             Button {
@@ -187,7 +198,7 @@ public struct ActivityView: View {
 
     private var moreMenu: some View {
         Menu {
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await reload(all: true) } }
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
             Button("Clear All…", systemImage: "trash", role: .destructive) { showingClearConfirm = true }
         } label: {
             Label("More", systemImage: "ellipsis")
@@ -198,6 +209,11 @@ public struct ActivityView: View {
     private func present<Value: CaseIterable & Hashable>(_ value: KeyPath<NotificationRecord, Value>) -> [Value] {
         let used = Set(records.map { $0[keyPath: value] })
         return Value.allCases.filter(used.contains)
+    }
+
+    private func refresh() async {
+        await reload(all: true)
+        if isUsersHome { await LateDescriptions.shared.fetch() }
     }
 
     private func reload(all: Bool = false) async {
@@ -222,6 +238,7 @@ public struct ActivityView: View {
 
 struct ActivityRow: View {
     let record: NotificationRecord
+    var description: String?
     let time: String
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -245,6 +262,12 @@ struct ActivityRow: View {
                     }
                 }
                 .font(.caption)
+                if let description {
+                    Label(description, systemImage: "sparkles")
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if record.deliveryStatus != .posted {
                     Text(record.deliveryStatus.userLabel)
                         .font(.caption2.weight(.medium))

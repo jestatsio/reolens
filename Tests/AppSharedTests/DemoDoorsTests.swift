@@ -21,6 +21,12 @@ struct DemoDoorsTests {
             "HomePlaces.swift",
             "AllRecordingsView.swift",      // until the new Recordings screens are in this branch
         ],
+        "EventDescriptions.shared": [
+            "ActivityView.swift",           // skips it in the demo
+            "LateDescriptions.swift",       // fetched by the user's Activity only
+            "DescriptionSwitch.swift",      // the user pressed the switch
+        ],
+        "LateDescriptions.shared": ["ActivityView.swift", "DescriptionSwitch.swift"],
         "HubExpansionStore.shared": ["HomePlaces.swift"],
         "SystemKeychainItems()": ["Keychain.swift", "CameraKeychainStore.swift"],
         "StreamURLs(": [

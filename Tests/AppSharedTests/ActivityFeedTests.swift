@@ -103,6 +103,8 @@ struct ActivityFeedTests {
         let opened = ActivityFeed.spoken(
             record(at: Self.midnight, source: .cloudKitSilentPush, status: .tagMuted, tappedAt: Self.midnight), time: "3:05 PM")
         #expect(opened == "Person detected, Porch, 3:05 PM, AI tag muted in Settings, Relayed, Opened from notification")
+        let described = ActivityFeed.spoken(record(at: Self.midnight), description: "Person walking on path", time: "3:05 PM")
+        #expect(described == "Person detected, Porch, AI description, Person walking on path, 3:05 PM, Delivered")
     }
 
     @Test("a row says now until the clock moves on, then the time of day")

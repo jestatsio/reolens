@@ -5,7 +5,7 @@ import SwiftUI
 /// Platform differences:
 /// - The Mac has a window of its own, with the groups in a sidebar. iPhone and
 ///   iPad show them as a list. There it goes inside a `NavigationStack`.
-/// - Only the Mac has a search field. The seven groups fit on an iPhone's screen.
+/// - Only the Mac has a search field. The eight groups fit on an iPhone's screen.
 /// - Always-on Mac is a switch on the Mac, and the Mac's status elsewhere.
 public struct SettingsView<MacTools: View>: View {
     private let macTools: MacTools
@@ -95,6 +95,7 @@ public struct SettingsView<MacTools: View>: View {
             #else
             return MacStatusSettings.status()
             #endif
+        case .aiDescriptions: return AIDescriptionsSettings.status()
         case .passwords: return PasswordsSettings.status(iCloud: iCloud)
         case .viewing, .advanced: return nil
         case .about: return AboutSettings.version.map { GroupStatus($0) }
@@ -122,6 +123,7 @@ public struct SettingsView<MacTools: View>: View {
             #else
             MacStatusSettings()
             #endif
+        case .aiDescriptions: AIDescriptionsSettings()
         case .viewing: ViewingSettings()
         case .passwords: PasswordsSettings()
         case .advanced: AdvancedSettings { macTools }

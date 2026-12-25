@@ -6,10 +6,10 @@ import UIKit
 
 /// One entry of the Settings list, in the order it is shown.
 public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
-    case cameras, alerts, alwaysOnMac, viewing, passwords, advanced, about
+    case cameras, alerts, alwaysOnMac, aiDescriptions, viewing, passwords, advanced, about
 
     /// How iPhone and iPad put them together: what watches, how it looks, the rest.
-    static let sections: [[SettingsGroup]] = [[.cameras, .alerts, .alwaysOnMac], [.viewing, .passwords], [.advanced, .about]]
+    static let sections: [[SettingsGroup]] = [[.cameras, .alerts, .alwaysOnMac, .aiDescriptions], [.viewing, .passwords], [.advanced, .about]]
 
     public var id: Self { self }
 
@@ -18,6 +18,7 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
         case .cameras: "Cameras"
         case .alerts: "Alerts"
         case .alwaysOnMac: "Always-on Mac"
+        case .aiDescriptions: "AI Descriptions"
         case .viewing: "Viewing"
         case .passwords: "iCloud & Passwords"
         case .advanced: "Advanced"
@@ -38,6 +39,7 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
                         "Recording Schedule", "Detection Schedule", "Firmware", "Battery", "Hub"]
         case .alerts: ["Notifications", "Mute", "Event Types", "People", "Vehicles", "Animals", "Motion", "Daily Summary", "Digest"]
         case .alwaysOnMac: ["Menu Bar", "Login", "Hub", "Background", "Alerts"]
+        case .aiDescriptions: ["Apple Intelligence", "Beta", "Sentences"]
         case .viewing: ["Live Previews", "Show Camera Names", "Playback Quality", "Recordings", "Cellular"]
         case .passwords: ["Share camera passwords", "Keychain", "Apple TV", "Sync", "Camera List"]
         case .advanced: ["Developer Mode", "Diagnostics", "Local API"]
@@ -50,6 +52,7 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
         case .cameras: "video"
         case .alerts: "bell"
         case .alwaysOnMac: "macmini"
+        case .aiDescriptions: "sparkles"
         case .viewing: "play.rectangle"
         case .passwords: "key.icloud"
         case .advanced: "wrench.and.screwdriver"
@@ -62,6 +65,7 @@ public enum SettingsGroup: String, CaseIterable, Identifiable, Sendable {
         case .cameras: .blue
         case .alerts: .red
         case .alwaysOnMac: .green
+        case .aiDescriptions: .purple
         case .viewing: .orange
         case .passwords: .indigo
         case .advanced, .about: .gray

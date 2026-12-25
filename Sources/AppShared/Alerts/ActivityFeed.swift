@@ -69,8 +69,10 @@ enum ActivityFeed {
     }
 
     /// A whole row for VoiceOver, icons included.
-    static func spoken(_ record: NotificationRecord, time: String) -> String {
-        var parts = [record.title, record.cameraName, time, record.deliveryStatus.userLabel]
+    static func spoken(_ record: NotificationRecord, description: String? = nil, time: String) -> String {
+        var parts = [record.title, record.cameraName]
+        if let description { parts += ["AI description", description] }
+        parts += [time, record.deliveryStatus.userLabel]
         if record.source != .local { parts.append(record.source.shortLabel) }
         if record.tappedAt != nil { parts.append("Opened from notification") }
         return parts.joined(separator: ", ")

@@ -25,20 +25,39 @@ struct WhatsNewList: View {
 
     var body: some View {
         Section {
-            ForEach(WhatsNew.items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: item.symbol)
-                        .font(.title2)
-                        .foregroundStyle(.tint)
-                        .frame(width: symbolWidth)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.headline)
-                        Text(item.text).foregroundStyle(.secondary)
-                    }
-                }
-                .accessibilityElement(children: .combine)
+            ForEach(WhatsNew.items) { row($0) }
+            descriptions
+        }
+        .onActive { Task { await HubHealth.shared.refresh() } }
+    }
+
+    private func row(_ item: WhatsNew) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: item.symbol)
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: symbolWidth)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.headline)
+                Text(item.text).foregroundStyle(.secondary)
             }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The one line that also says if it works here, and turns it on.
+    @ViewBuilder
+    private var descriptions: some View {
+        let status = DescriptionStatus.current
+        row(WhatsNew(
+            symbol: "sparkles", title: "AI Descriptions (Beta)",
+            text: status.reason ?? DescriptionStatus.explanation(hasICloud: DescriptionStatus.hasICloud)))
+        if DescriptionSwitch.shared.isOn {
+            Label("On", systemImage: "checkmark")
+        } else if status.canChange {
+            Button("Turn On") { Task { await DescriptionSwitch.shared.set(true) } }
+                .accessibilityLabel("Turn On AI Descriptions")
         }
     }
 }
