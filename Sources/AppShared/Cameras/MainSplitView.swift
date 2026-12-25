@@ -7,6 +7,7 @@ import SwiftUI
 /// Settings window.
 public struct MainSplitView: View {
     @Environment(CameraStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsAddCamera = false
 
     public init() {}
@@ -14,7 +15,8 @@ public struct MainSplitView: View {
     public var body: some View {
         NavigationSplitView {
             CameraList(isSidebar: true) { showsAddCamera = true }
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+                // Wider for the largest text, or names break inside a word.
+                .navigationSplitViewColumnWidth(min: 220, ideal: typeSize.isAccessibilitySize ? 420 : 260)
         } detail: {
             NavigationStack {
                 if store.section != .live {
