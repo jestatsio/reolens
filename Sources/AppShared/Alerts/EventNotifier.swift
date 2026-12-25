@@ -777,6 +777,9 @@ public final class EventNotifier {
             WidgetCenter.shared.reloadAllTimelines()
         }
         #endif
+        #if os(iOS)
+        Task { @MainActor in WatchLink.shared.sendSoon() }
+        #endif
     }
 
     #if os(iOS)

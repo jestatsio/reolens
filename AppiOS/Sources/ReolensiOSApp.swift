@@ -31,6 +31,8 @@ struct ReolensiOSApp: App {
             store: CameraStore(), footage: Bundle.main.url(forResource: "DemoHome", withExtension: nil))
         // Here, so the window never starts with one screen and changes to another.
         home.refresh()
+        // Here, because an alert from the Mac can start the app without its window.
+        WatchLink.shared.start(store: home.store)
         _home = State(initialValue: home)
     }
 
@@ -120,6 +122,7 @@ struct ReolensiOSApp: App {
                         // would interrupt anyway. The next .active
                         // transition kicks an immediate sweep.
                         CameraPreviewPrefetcher.shared.stop()
+                        Task { await WatchLink.shared.send() }
                         // 0.6.0 — relax motion polling to 60 s while
                         // suspended (or 120 s under Low Power Mode).
                         AdaptivePollSchedule.shared.enteredBackground()
@@ -452,6 +455,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             triggerFrameRelativePath: nil
         )
         try? SharedContainer.appendMotionEvent(widgetEvent)
+        // Now, because iOS may suspend the app again right after this.
+        await WatchLink.shared.send()
         await MainActor.run {
             CameraNotificationHealth.shared.refresh()
         }
