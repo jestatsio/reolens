@@ -57,10 +57,16 @@ struct CameraEntryDraftTests {
 
     @Test("invalid hosts are rejected", arguments: [
         "", "   ", "http://192.168.1.5", "https://cam.local", "192.168 1 5", "admin:pw@192.168.1.5",
+        "192.168.1.5:8080", "cam.local:", "192.168.1.5/", "cam.local?a", "cam.local#a", "fe80::1", "[fe80::1]:80", "[fe80", "[]",
     ])
     func invalidHosts(host: String) {
         let result = draft(host: host).validate(existing: [])
         #expect(errors(result)?[.host] != nil)
+    }
+
+    @Test("addresses a camera can have are accepted", arguments: ["192.168.1.5", "cam.local", "front-door", "[fe80::1]"])
+    func validHosts(host: String) {
+        #expect(errors(draft(host: host).validate(existing: [])) == nil)
     }
 
     @Test("invalid ports are rejected", arguments: ["0", "65536", "70000", "abc", "", "-1"])
