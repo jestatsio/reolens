@@ -22,13 +22,19 @@ struct WhatsNew: Identifiable {
 /// The lines, as a section of a form.
 struct WhatsNewList: View {
     @ScaledMetric private var symbolWidth: CGFloat = 32
+    /// Apple Intelligence doesn't tell when it changes.
+    @State private var checks = 0
 
     var body: some View {
+        let _ = checks
         Section {
             ForEach(WhatsNew.items) { row($0) }
             descriptions
         }
-        .onActive { Task { await HubHealth.shared.refresh() } }
+        .onActive {
+            checks += 1
+            Task { await HubHealth.shared.refresh() }
+        }
     }
 
     private func row(_ item: WhatsNew) -> some View {
