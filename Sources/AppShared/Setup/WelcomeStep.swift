@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The first page of the wizard.
 struct WelcomeStep: View {
@@ -36,7 +41,7 @@ struct WelcomeStep: View {
         let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
         let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
         let name = (primary?["CFBundleIconFiles"] as? [String])?.last ?? primary?["CFBundleIconName"] as? String
-        return name.flatMap(UIImage.init(named:)).map(Image.init(uiImage:))
+        return name.flatMap { UIImage(named: $0) }.map { Image(uiImage: $0) }
         #endif
     }
 

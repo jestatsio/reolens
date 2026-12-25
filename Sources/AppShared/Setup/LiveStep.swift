@@ -64,7 +64,8 @@ struct LiveStep: View {
     }
 
     private func name(_ session: CameraSession?) -> String {
-        session.flatMap(Self.channel)?.title ?? entry?.displayName ?? "The camera"
+        if let session, let channel = Self.channel(of: session) { return channel.title }
+        return entry?.displayName ?? "The camera"
     }
 
     private func reason(_ message: String, session: CameraSession?) -> String {
