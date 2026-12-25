@@ -17,6 +17,7 @@ public struct AllRecordingsView: View {
     @State private var day = Date()
     @State private var filter = RecordingFilter()
     @State private var searchText = ""
+    @State private var following: FollowRequest?
     @State private var shelf = Remembered<ShelfInput, [RecordingShelf.Section]>()
 
     /// - Parameter places: Where the home of these cameras keeps things.
@@ -105,6 +106,14 @@ public struct AllRecordingsView: View {
         ) {
             EmptyView()
         })
+        .toolbar {
+            let request = followRequest(cameras)
+            // Only for one day.
+            if !showsAllDays, !request.cameras.isEmpty {
+                ToolbarItem { FollowButton { following = request } }
+            }
+        }
+        .followScreen($following)
         .recordingActions(actions, neighbors: sections.flatMap(\.items), handlers: handlers)
     }
 
@@ -168,6 +177,14 @@ public struct AllRecordingsView: View {
                 cameras: cameras.filter { $0.deviceID == session.entry.id }
             )
         }
+    }
+
+    /// This day, on the cameras that were chosen in the filter, or all.
+    private func followRequest(_ cameras: [CameraChannelKey]) -> FollowRequest {
+        let sessions = askedSessions, devices = Set(sessions.map(\.entry.id))
+        return FollowRequest(sessions: sessions, cameras: cameras.filter {
+            devices.contains($0.deviceID) && (filter.cameras.isEmpty || filter.shows($0))
+        }, day: day)
     }
 
     private func session(of camera: CameraChannelKey) -> CameraSession? {

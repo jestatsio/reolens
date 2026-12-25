@@ -16,6 +16,8 @@ final class SampleFolder {
     deinit { try? FileManager.default.removeItem(at: url) }
 }
 @MainActor
+private final class ShownRows { var rows: [FollowRow] = [] }
+@MainActor
 @Suite("The demo home", .timeLimit(.minutes(1)))
 struct DemoHomeTests {
     /// Noon, so "4 minutes ago" is today in every time zone.
@@ -81,6 +83,25 @@ struct DemoHomeTests {
         for await answer in AllRecordingsLoader.clipsStream(from: sources, day: Self.noon) { all += answer.clips ?? [] }
         #expect(all.map(\.file.triggers) == [[.vehicle]])
         #expect(await session.lowClip(for: clip, channel: 0) == nil)
+    }
+    @Test("Follow the Action shows a walk past three cameras")
+    func walk() async throws {
+        let (_, session, _, _) = try await makeHome()
+        let sources = session.liveChannels.map { channel in
+            FollowDay.Source(
+                camera: .init(deviceID: DemoHome.cameraID, channel: channel.channel, label: channel.name ?? ""), uid: nil, session: session)
+        }
+        let shown = ShownRows()
+        let day = Calendar.current.dateInterval(of: .day, for: Self.noon)!
+        await FollowDay.load(sources, day: day, until: Self.noon, quality: .low, alerts: [:]) { shown.rows.append($0) }
+        let rows = shown.rows
+        let spans = FollowOrder.sorted(rows.map(\.spans))
+        #expect(spans.map(\.camera.label) == ["Front Door", "Driveway", "Front Door", "Backyard"])
+        #expect(spans.map { Self.noon.timeIntervalSince($0.start) } == [18_600, 270, 240, 210])
+        #expect(spans.map(\.detections) == [[.person], [.vehicle], [.person], [.pet]])
+        // The garage saw nothing.
+        #expect(rows.last?.files.isEmpty == true)
+        #expect(rows.last?.state == .ready)
     }
     @Test("Anything else asked of its camera is answered inside the app")
     func refuses() async throws {
