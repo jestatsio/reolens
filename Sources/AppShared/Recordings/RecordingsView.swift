@@ -89,7 +89,7 @@ public struct RecordingsView: View {
         ) {
             if store.developerMode { developerItems }
         })
-        .recordingActions(actions, neighbors: sections.flatMap(\.items)) { play($0) }
+        .recordingActions(actions, neighbors: sections.flatMap(\.items), handlers: handlers)
     }
 
     // MARK: - Loading

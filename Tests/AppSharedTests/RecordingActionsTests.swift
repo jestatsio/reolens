@@ -98,13 +98,73 @@ struct RecordingActionsTests {
         #expect(playing.highQuality?.url == BookmarkAutoDownloader.localFileURL(for: bookmark))
     }
 
-    @Test("a bookmark that is removed in the clip's own window is gone from the other one, too")
+    @Test("a bookmark that is removed in the clip's own window goes from the grid, too")
     func removedElsewhere() async throws {
         let bookmark = try savedBookmark(), grid = await loaded()
+        let window = await loaded(RecordingActions(removeBookmark: { bookmark in
+            (try? RecordingBookmarkStore.remove(id: bookmark.id, cameraID: bookmark.cameraID)) != nil
+        }))
         #expect(grid.bookmarks == [bookmark])
-        try RecordingBookmarkStore.remove(id: bookmark.id, cameraID: bookmark.cameraID)
-        await grid.reloadBookmarks()
+        window.remove([bookmark])
+        await waitUntil { grid.bookmarks.isEmpty }
         #expect(grid.bookmarks.isEmpty)
+    }
+
+    /// Answers for the clip "slow" only once `answer` is released.
+    private func slowCamera(_ answer: AsyncSignal, asked: AsyncSignal, fails: Bool = false) -> RecordingActions {
+        RecordingActions(address: { file, _ in
+            if file.name == "slow" {
+                asked.release()
+                await answer.wait()
+                if fails { throw URLError(.timedOut) }
+            }
+            return URL(filePath: "/\(file.name)")
+        })
+    }
+
+    /// Long enough for a clip whose address has come to show up.
+    private func settle() async { for _ in 0..<50 { await Task.yield() } }
+
+    @Test("the last clip that was chosen wins, and the one before says nothing", arguments: [true, false])
+    func lastClipWins(fails: Bool) async {
+        let answer = AsyncSignal(), asked = AsyncSignal(), camera = camera(session())
+        let actions = slowCamera(answer, asked: asked, fails: fails)
+        actions.play(clip(file("slow")), in: .high, camera: camera)
+        await asked.wait()
+        let fast = clip(file("fast"))
+        actions.play(fast, in: .high, camera: camera)
+        await waitUntil { actions.nowPlaying != nil }
+        answer.release()
+        await settle()
+        #expect(actions.nowPlaying?.id == fast.id)
+        #expect(actions.message == nil)
+    }
+
+    @Test("nothing opens or complains once the screen has gone", arguments: [true, false])
+    func goneScreen(fails: Bool) async {
+        let answer = AsyncSignal(), asked = AsyncSignal()
+        let actions = slowCamera(answer, asked: asked, fails: fails)
+        actions.play(clip(file("slow")), in: .high, camera: camera(session()))
+        await asked.wait()
+        actions.cancelPlaying()
+        answer.release()
+        await settle()
+        #expect(actions.nowPlaying == nil)
+        #expect(actions.message == nil)
+    }
+
+    @Test("only a quality from the menu counts as chosen")
+    func chosenQuality() async throws {
+        let actions = RecordingActions(address: { file, _ in URL(filePath: "/\(file.name)") }), camera = camera(session())
+        let item = clip(file("high"), ClipDetails(low: file("low")))
+        actions.play(item, in: .low, camera: camera)
+        await waitUntil { actions.nowPlaying != nil }
+        #expect(actions.nowPlaying?.isQualityChosen == false)
+        actions.nowPlaying = nil
+        actions.perform(.play(.low), on: item, camera: camera)
+        await waitUntil { actions.nowPlaying != nil }
+        #expect(actions.nowPlaying?.isQualityChosen == true)
+        #expect(actions.nowPlaying?.initialQuality == .low)
     }
 
     @Test("without a copy it says why nothing plays")
@@ -135,10 +195,10 @@ struct RecordingActionsTests {
     @Test("a refresh during a removal doesn't bring the bookmark back, and after a failed one it is there once", arguments: [true, false])
     func removing(succeeds: Bool) async throws {
         let bookmark = try savedBookmark(), answer = AsyncSignal()
-        let actions = await loaded(RecordingActions { _ in
+        let actions = await loaded(RecordingActions(removeBookmark: { _ in
             await answer.wait()
             return succeeds
-        })
+        }))
         #expect(actions.bookmarks == [bookmark])
         actions.remove([bookmark])
         #expect(actions.bookmarks.isEmpty)

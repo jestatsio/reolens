@@ -57,8 +57,7 @@ enum ClipInfo {
     private static func length(of recording: PlayableRecording, locale: Locale) -> String? {
         guard let start = recording.startDate, let end = recording.endDate else { return nil }
         let seconds = Int(end.timeIntervalSince(start).rounded())
-        guard seconds > 0 else { return nil }
-        return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale))
+        return seconds > 0 ? RecordingItem.lengthText(seconds, locale: locale) : nil
     }
 
     /// "3840 × 2160"

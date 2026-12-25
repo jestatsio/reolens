@@ -122,7 +122,7 @@ final class ClipPictures {
         lines[request.camera]?.removeAll { $0 == request }
     }
 
-    /// `true` once when a window with this clip opens, `false` once when it closes.
+    /// `true` once when a clip starts to load or play from the camera, `false` once when that ends.
     func setPlaying(_ clip: String, _ isPlaying: Bool) {
         let count = playing[clip, default: 0] + (isPlaying ? 1 : -1)
         playing[clip] = count > 0 ? count : nil

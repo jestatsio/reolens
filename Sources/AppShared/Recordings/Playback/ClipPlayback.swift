@@ -2,16 +2,25 @@ import Foundation
 import Observation
 import ReolinkAPI
 
-/// The engine of the clip that is open. The strip can change the clip, and only while one
-/// is open do `ClipPictures` wait.
+/// The engine of the clip that is open, which the strip can change. `ClipPictures` wait
+/// while the camera is busy with it.
 @MainActor
 @Observable
 final class ClipPlayback {
+    /// Asks the camera where a clip is that wasn't needed until now.
+    typealias Address = @MainActor (SearchFile) async throws -> URL
+
     private(set) var engine: RecordingPlaybackEngine?
+    /// The quality that the camera is being asked for.
+    private(set) var pending: RecordingQuality?
     /// For the speed of loading.
     private(set) var startedAt: Date?
-    /// Counts what was picked in the quality menu. Only the last pick matters.
-    @ObservationIgnored private var picks = 0
+    /// Counts what was asked for. Only the last matters.
+    @ObservationIgnored private var requests = 0
+    /// The clip that `setPlaying` was told about.
+    @ObservationIgnored private var counted: PlayableRecording.ID?
+    /// Only the newest observation counts.
+    @ObservationIgnored private var observations = 0
     @ObservationIgnored private let setPlaying: @MainActor (PlayableRecording.ID, Bool) -> Void
 
     init(
@@ -23,39 +32,47 @@ final class ClipPlayback {
     /// Does nothing when the clip is open already.
     func open(_ recording: PlayableRecording) {
         guard engine?.recording.id != recording.id else { return }
-        // Before the last one ends, so that no picture starts to load between the two.
-        setPlaying(recording.id, true)
-        close()
-        engine = RecordingPlaybackEngine(recording: recording)
-        start()
-    }
-
-    /// Also for Try Again.
-    func start() {
+        forgetRequests()
+        engine?.stop()
+        let engine = RecordingPlaybackEngine(recording: recording)
+        self.engine = engine
         startedAt = Date()
-        engine?.start()
-    }
-
-    /// - Parameter address: Asks the camera, when its Low clip wasn't needed until now.
-    func choose(_ quality: RecordingQuality, address: @MainActor (SearchFile) async -> URL?) async {
-        picks += 1
-        let pick = picks
-        guard let engine, quality != engine.currentQuality else { return }
-        if quality == .low, engine.recording.lowQuality == nil {
-            guard let file = engine.recording.lowOnCamera, let url = await address(file),
-                  pick == picks, engine === self.engine else { return }
-            engine.addLow(at: url)
-        }
-        startedAt = Date()
-        engine.switchQuality(to: quality)
+        engine.start()
+        count()
     }
 
     func close() {
-        guard let engine else { return }
-        engine.stop()
-        self.engine = nil
+        forgetRequests()
+        engine?.stop()
+        engine = nil
         startedAt = nil
-        setPlaying(engine.recording.id, false)
+        count()
+    }
+
+    /// - Returns: What to tell the person, if it failed and still matters.
+    func choose(_ quality: RecordingQuality, address: Address) async -> String? {
+        forgetRequests()
+        guard let engine, quality != engine.currentQuality else { return nil }
+        return await get(quality, for: engine, address: address) { engine.switchQuality(to: quality) }
+    }
+
+    /// Try Again. Returns the same as `choose`.
+    func retry(address: Address) async -> String? {
+        forgetRequests()
+        guard let engine else { return nil }
+        return await get(engine.recording.initialQuality, for: engine, address: address) { engine.start() }
+    }
+
+    /// Gets an address if there is none for `quality`, or if its file is gone from this device.
+    /// - Returns: The clip that is open, ready to be loaded.
+    func prepare(_ quality: RecordingQuality, address: Address) async throws -> PlayableRecording {
+        guard let engine else { throw CancellationError() }
+        if let file = try engine.recording.missingFile(for: quality) {
+            let url = try await address(file)
+            guard engine === self.engine else { throw CancellationError() }
+            engine.add(quality, at: url)
+        }
+        return engine.recording
     }
 
     var progress: ClipProgress {
@@ -63,5 +80,52 @@ final class ClipPlayback {
         return ClipProgress(
             received: engine.bytesReceived, total: engine.totalBytes, startedAt: startedAt, isComplete: engine.isFullyCached
         )
+    }
+
+    // MARK: - Internals
+
+    private func forgetRequests() {
+        requests += 1
+        pending = nil
+    }
+
+    private func get(
+        _ quality: RecordingQuality, for engine: RecordingPlaybackEngine, address: Address, then play: () -> Void
+    ) async -> String? {
+        let request = requests
+        pending = quality
+        do {
+            _ = try await prepare(quality, address: address)
+            // Something else was asked for, or another clip is open.
+            guard request == requests else { return nil }
+            pending = nil
+            startedAt = Date()
+            play()
+            return nil
+        } catch {
+            guard request == requests else { return nil }
+            pending = nil
+            return (error as? ClipProblem)?.text ?? ConnectFailureMessage.text(for: error)
+        }
+    }
+
+    /// Tells `setPlaying` what has changed, now and whenever it changes again. Always in pairs.
+    private func count() {
+        observations += 1
+        let observation = observations
+        let now = withObservationTracking {
+            engine.flatMap { $0.loadsFromCamera ? $0.recording.id : nil }
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, observation == self.observations else { return }
+                self.count()
+            }
+        }
+        guard now != counted else { return }
+        let before = counted
+        counted = now
+        // The new one first, so that no picture starts to load between the two.
+        if let now { setPlaying(now, true) }
+        if let before { setPlaying(before, false) }
     }
 }

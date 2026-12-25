@@ -29,6 +29,13 @@ private func recording(
     )
 }
 
+private func bookmark(named name: String?, start time: Date = start) -> RecordingBookmark {
+    RecordingBookmark(
+        cameraID: door.deviceID, channel: 0, startEpoch: time.timeIntervalSince1970,
+        endEpoch: time.timeIntervalSince1970 + 36, sourceFileName: name
+    )
+}
+
 @Suite("What Info says about a clip")
 struct ClipInfoTests {
     private let english = Locale(identifier: "en_US")
@@ -81,6 +88,15 @@ struct ClipInfoTests {
         #expect(text(daysLater: 1) == "Yesterday, 3:26 PM")
         #expect(text(daysLater: 9) == "Dec 24, 2025, 3:26 PM")
         #expect(ClipInfo.when(nil).isEmpty)
+    }
+
+    @Test("a bookmark belongs to a clip by its name, or by its exact start without one, never to a neighbor")
+    func bookmarkOfClip() throws {
+        let clip = try recording(high: file("high"))
+        #expect(clip.isClip(of: bookmark(named: "high", start: start.addingTimeInterval(5))))
+        #expect(!clip.isClip(of: bookmark(named: "neighbor")))
+        #expect(clip.isClip(of: bookmark(named: nil)))
+        #expect(!clip.isClip(of: bookmark(named: nil, start: start.addingTimeInterval(30))))
     }
 
     @Test("a clip that can't be decoded says nothing about its file")
@@ -149,6 +165,36 @@ struct ClipWindowsTests {
         #expect(windows.open(clip) != scene)
     }
 
+    @Test("the same clip from its day and from Bookmarks Only has one window")
+    func dayAndBookmark() throws {
+        let windows = ClipWindows(), onDay = try recording("day", high: file("high"))
+        let bookmarked = bookmark(named: "high"), url = URL(filePath: "/nowhere.mp4")
+        let scene = windows.open(onDay)
+        #expect(windows.open(PlayableRecording(bookmark: bookmarked, cameraName: "Front Door", url: url)) == scene)
+        #expect(windows.open(try recording("day", high: file("other"))) != scene)
+        let first = try #require(id(of: scene))
+        windows.close(first)
+        #expect(windows.open(onDay) != scene)
+    }
+
+    @Test("a quality from the menu reaches the window that is open, and one from Settings doesn't")
+    func chosenQuality() throws {
+        let windows = ClipWindows()
+        var clip = try recording("one")
+        clip.isQualityChosen = true
+        let first = try #require(id(of: windows.open(clip)))
+        // A new window starts with it anyway.
+        #expect(windows.choice(for: first) == nil)
+        _ = windows.open(clip)
+        #expect(windows.choice(for: first)?.number == 1)
+        clip.isQualityChosen = false
+        _ = windows.open(clip)
+        #expect(windows.choice(for: first)?.number == 1)
+        clip.isQualityChosen = true
+        _ = windows.open(clip)
+        #expect(windows.choice(for: first)?.number == 2)
+    }
+
     @Test("a window from before the app was last opened has no clip")
     func unknown() {
         let windows = ClipWindows()
@@ -168,7 +214,7 @@ struct ClipPlaybackTests {
         ClipPlayback { id, isPlaying in calls.all.append("\(id) \(isPlaying ? "on" : "off")") }
     }
 
-    @Test("every clip counts as playing once and ends once, also when the strip changes it")
+    @Test("every clip counts once and ends once, also when the strip changes it")
     func pairs() throws {
         let calls = Calls(), playback = playback(calls)
         playback.open(try recording("one"))
@@ -183,50 +229,142 @@ struct ClipPlaybackTests {
         #expect(playback.engine == nil)
     }
 
-    /// Plays from this device, so its Low clip has to be asked for.
-    private func copy() throws -> PlayableRecording {
-        let bookmark = RecordingBookmark(
-            cameraID: door.deviceID, channel: 0, startEpoch: start.timeIntervalSince1970,
-            endEpoch: start.timeIntervalSince1970 + 36, sourceFileName: "high"
-        )
-        return PlayableRecording(
-            bookmark: bookmark, cameraName: door.label, url: URL(filePath: "/nowhere/\(UUID()).mp4"),
-            file: try file("high"), low: try file("low")
-        )
+    @Test("a clip counts only while it loads or plays from the camera")
+    func whatCounts() {
+        typealias Engine = RecordingPlaybackEngine
+        #expect(Engine.loadsFromCamera(status: .loading, isPlaying: false, isOnDevice: false))
+        #expect(Engine.loadsFromCamera(status: .ready, isPlaying: true, isOnDevice: false))
+        // Paused, or at its end.
+        #expect(!Engine.loadsFromCamera(status: .ready, isPlaying: false, isOnDevice: false))
+        #expect(!Engine.loadsFromCamera(status: .failed(""), isPlaying: true, isOnDevice: false))
+        #expect(!Engine.loadsFromCamera(status: .idle, isPlaying: false, isOnDevice: false))
+        #expect(!Engine.loadsFromCamera(status: .ready, isPlaying: true, isOnDevice: true))
+        #expect(!Engine.loadsFromCamera(status: .loading, isPlaying: true, isOnDevice: true))
+    }
+
+    @Test("a pause ends the counting and playing on starts it, and closing a paused clip ends nothing twice")
+    func pause() async throws {
+        let (camera, _) = try LoopbackCamera.serve(await MiddleOfARecordingTests.tenMinutes.value)
+        defer { camera.listener.cancel() }
+        let calls = Calls(), playback = playback(calls), url = try #require(await camera.start())
+        playback.open(PlayableRecording(
+            id: "one", displayName: "", cameraID: UUID(), cameraName: "", channel: 0, startDate: nil, endDate: nil,
+            highQuality: .init(url: url, file: nil), lowQuality: nil, initialQuality: .high
+        ))
+        await waitUntil { playback.engine?.status == .ready }
+        #expect(calls.all == ["one on"])
+        playback.engine?.player?.pause()
+        await waitUntil { calls.all.count == 2 }
+        playback.engine?.player?.play()
+        await waitUntil { calls.all.count == 3 }
+        playback.engine?.player?.pause()
+        await waitUntil { calls.all.count == 4 }
+        playback.close()
+        #expect(calls.all == ["one on", "one off", "one on", "one off"])
+    }
+
+    /// Plays from this device, until the file is gone.
+    private func copy(file high: SearchFile?) throws -> (clip: PlayableRecording, url: URL) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "clip-\(UUID().uuidString).mp4")
+        try Data("video".utf8).write(to: url)
+        return (PlayableRecording(
+            bookmark: bookmark(named: "high"), cameraName: door.label, url: url, file: high, low: try file("low")
+        ), url)
     }
 
     @Test("the camera is asked for Low once it is picked, and High stays if it doesn't answer")
     func lowOfCopy() async throws {
-        let playback = playback(Calls()), low = try #require(URL(string: "http://127.0.0.1:9/low"))
-        playback.open(try copy())
-        await playback.choose(.low) { _ in nil }
+        let calls = Calls(), playback = playback(calls), low = try #require(URL(string: "http://127.0.0.1:9/low"))
+        let (clip, url) = try copy(file: file("high"))
+        defer { try? FileManager.default.removeItem(at: url) }
+        playback.open(clip)
+        // It needs nothing from the camera.
+        #expect(calls.all.isEmpty)
+        let problem = await playback.choose(.low) { _ in
+            #expect(playback.pending == .low)
+            throw ClipProblem.notConnected
+        }
+        #expect(problem == ClipProblem.notConnected.text)
+        #expect(playback.pending == nil)
         #expect(playback.engine?.currentQuality == .high)
 
         let asked = Calls()
-        await playback.choose(.low) { file in
+        let answer: ClipPlayback.Address = { file in
             asked.all.append(file.name)
             return low
         }
+        #expect(await playback.choose(.low, address: answer) == nil)
         #expect(playback.engine?.currentQuality == .low)
         #expect(playback.engine?.recording.lowQuality?.url == low)
-        await playback.choose(.high) { _ in nil }
-        await playback.choose(.low) { file in
-            asked.all.append(file.name)
-            return nil
-        }
+        #expect(await playback.choose(.high, address: answer) == nil)
+        #expect(await playback.choose(.low, address: answer) == nil)
         #expect(playback.engine?.currentQuality == .low)
         #expect(asked.all == ["low"])
         playback.close()
     }
 
-    @Test("an address that comes after the clip was closed is dropped")
-    func lateAddress() async throws {
-        let playback = playback(Calls()), low = try #require(URL(string: "http://127.0.0.1:9/low"))
-        playback.open(try copy())
-        await playback.choose(.low) { _ in
+    @Test("once the copy is gone, High comes from the camera: to switch, to try again, to save and to share")
+    func highOfRemovedCopy() async throws {
+        let address = try #require(URL(string: "http://127.0.0.1:9/clip"))
+        let ways: [@MainActor (ClipPlayback, @escaping ClipPlayback.Address) async throws -> Void] = [
+            { playback, answer in
+                #expect(await playback.choose(.low, address: answer) == nil)
+                #expect(await playback.choose(.high, address: answer) == nil)
+                #expect(playback.engine?.currentQuality == .high)
+            },
+            { playback, answer in #expect(await playback.retry(address: answer) == nil) },
+            { playback, answer in #expect(try await playback.prepare(.high, address: answer).highQuality?.url == address) },
+        ]
+        for way in ways {
+            let playback = playback(Calls()), asked = Calls(), (clip, url) = try copy(file: file("high"))
+            playback.open(clip)
+            try FileManager.default.removeItem(at: url)
+            try await way(playback) { file in
+                asked.all.append(file.name)
+                return address
+            }
+            #expect(asked.all.last == "high")
+            #expect(playback.engine?.recording.highQuality?.url == address)
             playback.close()
-            return low
         }
+    }
+
+    @Test("a copy that is gone, and that no clip on the camera is known for, says so")
+    func unknownRemovedCopy() async throws {
+        let playback = playback(Calls()), (clip, url) = try copy(file: nil)
+        playback.open(clip)
+        try FileManager.default.removeItem(at: url)
+        let problem = await playback.retry { _ in throw URLError(.timedOut) }
+        #expect(problem == "This clip is no longer on this device.")
+        await #expect(throws: ClipProblem.notOnDevice) {
+            _ = try await playback.prepare(.high) { _ in throw URLError(.timedOut) }
+        }
+        playback.close()
+    }
+
+    @Test("an address or an error that comes after the clip was closed is dropped", arguments: [true, false])
+    func lateAnswer(fails: Bool) async throws {
+        let playback = playback(Calls()), (clip, url) = try copy(file: file("high"))
+        defer { try? FileManager.default.removeItem(at: url) }
+        playback.open(clip)
+        let problem = await playback.choose(.low) { _ in
+            playback.close()
+            if fails { throw URLError(.timedOut) }
+            return url
+        }
+        #expect(problem == nil)
         #expect(playback.engine == nil)
+        #expect(playback.pending == nil)
+    }
+
+    @Test("what is known later about the same clip is added")
+    func addNewer() throws {
+        let low = try recording(high: file("high"), low: file("low")), (_, url) = try copy(file: nil)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var old = PlayableRecording(bookmark: bookmark(named: "high"), cameraName: door.label, url: url)
+        #expect(old.availableQualities == [.high])
+        old.add(from: low)
+        #expect(old.availableQualities == [.low, .high])
+        #expect(old.lowQuality == low.lowQuality)
     }
 }

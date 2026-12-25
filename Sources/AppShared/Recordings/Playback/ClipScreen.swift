@@ -29,6 +29,8 @@ struct ClipScreen<Video: View>: View {
     var resolution: CGSize?
     let quality: RecordingQuality
     let qualities: [RecordingQuality]
+    /// Chosen, but the camera hasn't said yet where to get it.
+    var pending: RecordingQuality?
     let choose: (RecordingQuality) -> Void
     let retry: () -> Void
     /// Nil leaves the button out.
@@ -162,8 +164,7 @@ struct ClipScreen<Video: View>: View {
 
     // MARK: - Toolbar
 
-    // Default placement on purpose, except on a narrow screen. A Mac sheet, which is how
-    // Activity opens a clip, hides `.primaryAction` and `.secondaryAction`.
+    // Default placement, except on a narrow screen.
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         if !isNarrow {
@@ -194,21 +195,23 @@ struct ClipScreen<Video: View>: View {
 
     private var qualityMenu: some View {
         Menu {
-            Picker("Quality", selection: Binding { quality } set: { choose($0) }) {
+            Picker("Quality", selection: Binding { pending ?? quality } set: { choose($0) }) {
                 ForEach(qualities, id: \.self) { Text(Self.name(of: $0)).tag($0) }
             }
             .pickerStyle(.inline)
         } label: {
             if isNarrow {
-                Label("More", systemImage: "ellipsis")
+                Label("More", systemImage: pending == nil ? "ellipsis" : "hourglass")
             } else {
-                Text(Self.name(of: quality))
+                Text(pending.map { Self.waiting(for: $0) } ?? Self.name(of: quality))
             }
         }
         .help("Switch between low and high quality. Playback resumes at the same time.")
         .accessibilityLabel(isNarrow ? "More" : "Quality")
-        .accessibilityValue(Self.name(of: quality))
+        .accessibilityValue([Self.name(of: quality), pending.map { Self.waiting(for: $0) }].compactMap(\.self).joined(separator: ", "))
     }
+
+    private static func waiting(for quality: RecordingQuality) -> String { "Getting \(name(of: quality))…" }
 
     private static func name(of quality: RecordingQuality) -> String { "\(quality.label) Quality" }
 

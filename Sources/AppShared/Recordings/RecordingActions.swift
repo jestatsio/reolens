@@ -1,3 +1,4 @@
+import Combine
 import OSLog
 import ReolinkAPI
 import SwiftUI
@@ -5,7 +6,7 @@ import SwiftUI
 private let log = Logger(subsystem: "com.reolens.app", category: "recordings")
 
 /// Playing, bookmarking and saving clips, for All Recordings and for one camera.
-/// `recordingActions(_:neighbors:open:)` shows what comes of it.
+/// `recordingActions(_:neighbors:handlers:)` shows what comes of it.
 @MainActor
 @Observable
 final class RecordingActions {
@@ -46,29 +47,42 @@ final class RecordingActions {
     fileprivate var removing: [RecordingBookmark] = []
     fileprivate var savePanelClip: ExportedClipDocument?
     fileprivate var showsSavePanel = false
+    /// The last clip that was chosen, while it waits for the camera.
+    @ObservationIgnored private var playTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
     /// Whose bookmarks are loaded.
     @ObservationIgnored private var cameras: [UUID] = []
     /// Removed here. A saved list that is being read can still have them.
     @ObservationIgnored private var removed: Set<UUID> = []
+    @ObservationIgnored private var changes: AnyCancellable?
     @ObservationIgnored private let removeBookmark: @MainActor (RecordingBookmark) async -> Bool
+    @ObservationIgnored private let address: @MainActor (SearchFile, CameraSession) async throws -> URL
 
     init(
         removeBookmark: @escaping @MainActor (RecordingBookmark) async -> Bool = {
             await BookmarkAutoDownloader.shared.removeBookmark($0)
-        }
+        },
+        address: @escaping @MainActor (SearchFile, CameraSession) async throws -> URL = { try await $1.recordingURL(of: $0) }
     ) {
         self.removeBookmark = removeBookmark
+        self.address = address
+        // Always posted on the main actor.
+        changes = NotificationCenter.default.publisher(for: Self.bookmarksChanged).sink { [weak self] note in
+            guard let self, note.object as? RecordingActions !== self,
+                  let camera = note.userInfo?["camera"] as? UUID, self.cameras.contains(camera) else { return }
+            Task { await self.loadBookmarks(of: self.cameras) }
+        }
     }
 
     /// Bookmarks were added or removed. The object is the `RecordingActions` that did it: a
     /// clip in its own window has another one than the screen it was opened from.
-    static let bookmarksChanged = Notification.Name("com.reolens.bookmarksChanged")
+    private static let bookmarksChanged = Notification.Name("com.reolens.bookmarksChanged")
 
-    /// After a change somewhere else.
-    func reloadBookmarks() async {
-        if !cameras.isEmpty { await loadBookmarks(of: cameras) }
+    private func tellOthers(about bookmark: RecordingBookmark) {
+        NotificationCenter.default.post(
+            name: Self.bookmarksChanged, object: self, userInfo: ["camera": bookmark.cameraID]
+        )
     }
 
     func loadBookmarks(of cameras: [UUID]) async {
@@ -110,24 +124,34 @@ final class RecordingActions {
     func perform(_ action: RecordingAction, on item: RecordingItem, camera: Camera) {
         switch action {
         // The copy is High. Low is only offered when the camera has it.
-        case .play(let quality): play(item, in: quality, camera: camera, prefersCopy: quality == .high)
+        case .play(let quality): play(item, in: quality, camera: camera, prefersCopy: quality == .high, isChosen: true)
         case .bookmark: bookmark(item, session: camera.session)
-        case .removeBookmark: removing = bookmarks(of: item, in: camera.files)
+        case .removeBookmark: confirmRemoval(of: bookmarks(of: item, in: camera.files))
         case .save: save(item, camera: camera)
         }
     }
 
     // MARK: - Playing
 
-    /// - Parameter prefersCopy: False when the person asked for the camera's Low clip.
-    func play(_ item: RecordingItem, in quality: RecordingQuality, camera: Camera, prefersCopy: Bool = true) {
-        Task {
+    /// The last clip that was chosen wins, however long the camera takes for the others.
+    /// - Parameters:
+    ///   - prefersCopy: False when the person asked for the camera's Low clip.
+    ///   - isChosen: Whether the person asked for this quality.
+    func play(
+        _ item: RecordingItem, in quality: RecordingQuality, camera: Camera, prefersCopy: Bool = true, isChosen: Bool = false
+    ) {
+        playTask?.cancel()
+        playTask = Task {
             do {
                 let origin = source(of: item, camera: camera, prefersCopy: prefersCopy)
-                if let recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
+                if var recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
+                    try Task.checkCancellation()
+                    recording.isQualityChosen = isChosen && recording.initialQuality == quality
                     nowPlaying = recording
                 }
             } catch {
+                // Checked on the task, because a request reports a cancellation as its own error.
+                if Task.isCancelled { return }
                 if let copy = localClip(of: item, in: camera.files) {
                     nowPlaying = Self.localCopy(of: copy, item, camera)
                 } else {
@@ -136,6 +160,18 @@ final class RecordingActions {
                 }
             }
         }
+    }
+
+    /// When the screen goes, or the clip over it.
+    func cancelPlaying() { playTask?.cancel() }
+
+    fileprivate func clipClosed() {
+        nowPlaying = nil
+        #if !os(macOS)
+        // One that was chosen in the strip would open the clip again. On the Mac this is
+        // called once the clip has its window, and the next one may be on its way.
+        cancelPlaying()
+        #endif
     }
 
     /// A copy on this device comes first, and also does when the camera can't be asked.
@@ -188,12 +224,14 @@ final class RecordingActions {
         case .camera(let file, let details):
             guard let session = camera.session else { return nil }
             let copy = localClip(of: item, in: camera.files).map { BookmarkAutoDownloader.localFileURL(for: $0) }
-            let recording = try await Self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
+            let recording = try await self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
+            try Task.checkCancellation()
             if case .bookmark(let bookmark) = item.content { download(bookmark, named: file.name, from: session) }
             return recording
         case .named(let name, let bookmark):
             guard let session = camera.session else { return nil }
             let url = try await session.recordingURL(source: name, length: bookmark.duration)
+            try Task.checkCancellation()
             download(bookmark, named: name, from: session)
             return PlayableRecording(bookmark: bookmark, cameraName: item.camera.label, url: url, fileName: name)
         }
@@ -201,16 +239,16 @@ final class RecordingActions {
 
     /// Both qualities are signed up front, so the player can switch between them.
     /// - Parameter copy: The clip on this device, which is High.
-    private static func recording(
+    private func recording(
         of file: SearchFile, _ details: ClipDetails, _ item: RecordingItem, copy: URL?, quality: RecordingQuality,
         session: CameraSession
     ) async throws -> PlayableRecording {
-        let address: URL
-        if let copy { address = copy } else { address = try await session.recordingURL(of: file) }
-        let high = PlayableRecording.Variant(url: address, file: file)
+        let url: URL
+        if let copy { url = copy } else { url = try await address(file, session) }
+        let high = PlayableRecording.Variant(url: url, file: file)
         var low: PlayableRecording.Variant?
         // safe: without the Low clip's address, High still plays.
-        if let clip = details.low, let url = try? await session.recordingURL(of: clip) { low = .init(url: url, file: clip) }
+        if let clip = details.low, let url = try? await address(clip, session) { low = .init(url: url, file: clip) }
         return PlayableRecording(
             id: item.id, displayName: file.name, cameraID: item.camera.deviceID, cameraName: item.camera.label,
             channel: item.camera.channel, startDate: file.startDate, endDate: file.endDate, detections: item.detections,
@@ -236,16 +274,6 @@ final class RecordingActions {
         )
     }
 
-    /// The address of a clip that wasn't needed until now. Nil after the person was told why.
-    func address(of file: SearchFile, on session: CameraSession) async -> URL? {
-        do {
-            return try await session.recordingURL(of: file)
-        } catch {
-            say(ConnectFailureMessage.text(for: error))
-            return nil
-        }
-    }
-
     /// So that the next time it plays without the camera.
     private func download(_ bookmark: RecordingBookmark, named name: String, from session: CameraSession) {
         Task { await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session, fallbackFileName: name) }
@@ -268,12 +296,15 @@ final class RecordingActions {
             return
         }
         bookmarks.append(bookmark)
-        NotificationCenter.default.post(name: Self.bookmarksChanged, object: self)
+        tellOthers(about: bookmark)
         Task {
             let outcome = await BookmarkAutoDownloader.shared.enqueueIfMissing(bookmark: bookmark, session: session)
             say(outcome == .notLoggedIn ? "Bookmarked." : "Bookmarked — downloading…")
         }
     }
+
+    /// Asks first.
+    func confirmRemoval(of bookmarks: [RecordingBookmark]) { removing = bookmarks }
 
     /// Gone from the screen at once, and back if that failed.
     func remove(_ chosen: [RecordingBookmark]) {
@@ -284,7 +315,7 @@ final class RecordingActions {
         Task {
             for bookmark in chosen {
                 if await removeBookmark(bookmark) {
-                    NotificationCenter.default.post(name: Self.bookmarksChanged, object: self)
+                    tellOthers(about: bookmark)
                     continue
                 }
                 removed.remove(bookmark.id)
@@ -417,10 +448,10 @@ final class RecordingActions {
 
     private static let removeFailed = "Couldn't remove the bookmark."
     private static let goneFromCamera = "This recording is no longer on the camera."
-    private static let notConnected = "Camera not connected — open it once, then try again."
+    nonisolated static let notConnected = "Camera not connected — open it once, then try again."
 
     /// Also reads it to VoiceOver, which doesn't notice it by itself.
-    private func say(_ text: String?, stays: Bool = false) {
+    func say(_ text: String?, stays: Bool = false) {
         messageTask?.cancel()
         message = text
         guard let text else { return }
@@ -439,17 +470,31 @@ extension View {
     /// The player, the messages and the questions of `actions`.
     /// - Parameters:
     ///   - neighbors: The clips on the screen, in their order.
-    ///   - open: Plays one of them.
+    ///   - handlers: What they can do.
     func recordingActions(
-        _ actions: RecordingActions, neighbors: [RecordingItem], open: @escaping (RecordingItem) -> Void
+        _ actions: RecordingActions, neighbors: [RecordingItem], handlers: RecordingHandlers
     ) -> some View {
-        modifier(RecordingActionsPresenter(actions: actions, neighbors: neighbors, open: open))
+        modifier(RecordingActionsPresenter(actions: actions, neighbors: neighbors, handlers: handlers))
     }
 
     /// Only the messages, and the question before a bookmark is removed.
     /// - Parameter isInFront: False while a clip covers this view, because two views can't ask at once.
     func recordingMessages(_ actions: RecordingActions, isInFront: Bool = true) -> some View {
         modifier(RecordingMessages(actions: actions, isInFront: isInFront))
+    }
+}
+
+/// Why a clip can't be had, when no request failed.
+enum ClipProblem: Error {
+    /// Its copy is gone, and it isn't known which clip on the camera it was.
+    case notOnDevice
+    case notConnected
+
+    var text: String {
+        switch self {
+        case .notOnDevice: "This clip is no longer on this device."
+        case .notConnected: RecordingActions.notConnected
+        }
     }
 }
 
@@ -474,7 +519,7 @@ enum ClipMessage {
 private struct RecordingActionsPresenter: ViewModifier {
     @Bindable var actions: RecordingActions
     let neighbors: [RecordingItem]
-    let open: (RecordingItem) -> Void
+    let handlers: RecordingHandlers
 
     func body(content: Content) -> some View {
         content
@@ -490,8 +535,14 @@ private struct RecordingActionsPresenter: ViewModifier {
             } onCancellation: {
                 actions.savePanelClosed(nil)
             }
-            .onDisappear { actions.cancelSaving() }
-            .clipPlayer($actions.nowPlaying, neighbors: neighbors, open: open)
+            .onDisappear {
+                actions.cancelPlaying()
+                actions.cancelSaving()
+            }
+            .clipPlayer(
+                Binding { actions.nowPlaying } set: { if let clip = $0 { actions.nowPlaying = clip } else { actions.clipClosed() } },
+                neighbors: neighbors, handlers: handlers
+            )
             // The clip over this view shows this screen's messages, and changes its bookmarks.
             .environment(actions)
     }
@@ -530,10 +581,6 @@ private struct RecordingMessages: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: BookmarkAutoDownloader.didSaveClip)) { note in
                 if let bookmark = note.object as? UUID { actions.clipSaved(bookmark) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: RecordingActions.bookmarksChanged)) { note in
-                guard note.object as? RecordingActions !== actions else { return }
-                Task { await actions.reloadBookmarks() }
             }
     }
 }

@@ -57,7 +57,7 @@ extension RecordingItem {
     }
 
     init(_ bookmark: RecordingBookmark, camera: CameraChannelKey) {
-        self.init(id: "bm:\(bookmark.id.uuidString)", camera: camera, content: .bookmark(bookmark), isBookmarked: true)
+        self.init(id: PlayableRecording.id(of: bookmark), camera: camera, content: .bookmark(bookmark), isBookmarked: true)
     }
 
     /// `recordings` with what is known about them so far. They must be newest first, as

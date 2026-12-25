@@ -329,13 +329,16 @@ private struct OnPicture: ViewModifier {
 extension RecordingItem {
     /// "Person, Front Door, 3:26 PM, 36 seconds, bookmarked"
     func spoken(showsCamera: Bool, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        let length = shownSeconds.map {
-            Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale))
-        }
+        let length = shownSeconds.map { Self.lengthText($0, locale: locale) }
         return [
             title, showsCamera ? camera.label : nil, timeLabel(locale: locale, timeZone: timeZone), length,
             isBookmarked ? "bookmarked" : nil,
         ].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// "36 seconds"
+    static func lengthText(_ seconds: Int, locale: Locale) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale))
     }
 
     /// "3:26 PM"

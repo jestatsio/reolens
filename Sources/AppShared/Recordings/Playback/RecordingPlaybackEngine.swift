@@ -55,6 +55,26 @@ public final class RecordingPlaybackEngine {
     /// Unlocks Export-from-cache paths.
     public private(set) var isFullyCached: Bool = false
 
+    /// False while it is paused, and once it has ended. True while it waits for more video.
+    private(set) var isPlaying = false
+
+    /// Whether video comes from the camera now, or would if more were needed.
+    var loadsFromCamera: Bool {
+        Self.loadsFromCamera(
+            status: status, isPlaying: isPlaying,
+            isOnDevice: isFullyCached || recording.variant(for: currentQuality)?.url.isFileURL == true
+        )
+    }
+
+    nonisolated static func loadsFromCamera(status: Status, isPlaying: Bool, isOnDevice: Bool) -> Bool {
+        if isOnDevice { return false }
+        switch status {
+        case .loading: return true
+        case .ready: return isPlaying
+        case .idle, .failed: return false
+        }
+    }
+
     // MARK: - Inputs
 
     public private(set) var recording: PlayableRecording
@@ -73,6 +93,7 @@ public final class RecordingPlaybackEngine {
     /// AVPlayerItem KVO for status + duration.
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
+    private var playingObservation: NSKeyValueObservation?
     private var hasShownPicture = false
     /// Poll task that mirrors the loader's actor state into our
     /// observable properties. Cheap (timer-driven) and only runs
@@ -117,8 +138,11 @@ public final class RecordingPlaybackEngine {
         load(quality: quality, resumingFrom: resumeTime?.isFinite == true ? resumeTime : nil)
     }
 
-    /// Makes Low available, once its address on the camera is known.
-    func addLow(at url: URL) { recording.addLow(at: url) }
+    /// Makes `quality` available, once its address on the camera is known.
+    func add(_ quality: RecordingQuality, at url: URL) { recording.add(quality, at: url) }
+
+    /// What is known by now about the same clip.
+    func add(from newer: PlayableRecording) { recording.add(from: newer) }
 
     // MARK: - Internal: variant load
 
@@ -212,6 +236,13 @@ public final class RecordingPlaybackEngine {
                 }
             }
         }
+        isPlaying = playsAtOnce
+        playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player === player else { return }
+                self.isPlaying = player.timeControlStatus != .paused
+            }
+        }
         durationObservation = item.observe(\.duration, options: [.new, .initial]) { [weak self] item, _ in
             let secs = CMTimeGetSeconds(item.duration)
             guard secs.isFinite, secs > 0 else { return }
@@ -251,7 +282,7 @@ public final class RecordingPlaybackEngine {
     }
 
     /// The system's own text can name the clip's file, so only a failed request gets a text of its own.
-    static func message(for error: (any Error)?) -> String {
+    nonisolated static func message(for error: (any Error)?) -> String {
         guard let error, ConnectFailureMessage.isRequest(error) else {
             return "The clip may be damaged, or the camera may still be saving it. Try again in a moment."
         }
@@ -317,6 +348,9 @@ public final class RecordingPlaybackEngine {
         statusObservation = nil
         durationObservation?.invalidate()
         durationObservation = nil
+        playingObservation?.invalidate()
+        playingObservation = nil
+        isPlaying = false
         player?.pause()
         loader?.cancel()
         loader = nil

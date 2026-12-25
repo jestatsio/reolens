@@ -23,12 +23,17 @@ final class ClipExport {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     /// Replaces one that is still running, so Cancel always has the one on screen.
-    func start(_ destination: RecordingExportDestination, of engine: RecordingPlaybackEngine) {
+    /// - Parameter prepare: Makes sure that there is an address to get the clip from.
+    func start(
+        _ destination: RecordingExportDestination, of engine: RecordingPlaybackEngine,
+        prepare: @escaping @MainActor () async throws -> Void
+    ) {
         task?.cancel()
         state = .preparing("Preparing \(destination.label.lowercased())…")
         let recording = engine.recording, quality = engine.currentQuality
         task = Task {
             do {
+                try await prepare()
                 let clip = try await RecordingExportRouter.prepareStagedFile(
                     recording: recording, quality: quality, trim: recording.initialTrim, engine: engine
                 )
@@ -53,7 +58,13 @@ final class ClipExport {
                 // Checked on the task, because cutting a clip reports a cancellation as its own error.
                 if Task.isCancelled { return }
                 log.error("Couldn't save a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-                state = .failed(error is URLError ? ClipMessage.notLoaded : ClipExportCoordinatorError.sentence)
+                if let problem = error as? ClipProblem {
+                    state = .failed(problem.text)
+                } else {
+                    state = .failed(
+                        ConnectFailureMessage.isRequest(error) ? ClipMessage.notLoaded : ClipExportCoordinatorError.sentence
+                    )
+                }
             }
         }
     }

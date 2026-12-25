@@ -8,19 +8,18 @@ extension View {
     /// iPad, where one window is what a person has in front of them.
     /// - Parameters:
     ///   - neighbors: The clips on the screen, in their order. The Mac has them in the other window.
-    ///   - open: Plays one of them in place of this clip.
+    ///   - handlers: What they can do. Opening one shows it in place of this clip.
     func clipPlayer(
-        _ recording: Binding<PlayableRecording?>, neighbors: [RecordingItem] = [],
-        open: @escaping (RecordingItem) -> Void = { _ in }
+        _ recording: Binding<PlayableRecording?>, neighbors: [RecordingItem] = [], handlers: RecordingHandlers? = nil
     ) -> some View {
-        modifier(ClipPresenter(recording: recording, neighbors: neighbors, open: open))
+        modifier(ClipPresenter(recording: recording, neighbors: neighbors, handlers: handlers))
     }
 }
 
 private struct ClipPresenter: ViewModifier {
     @Binding var recording: PlayableRecording?
     let neighbors: [RecordingItem]
-    let open: (RecordingItem) -> Void
+    let handlers: RecordingHandlers?
 
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -45,7 +44,7 @@ private struct ClipPresenter: ViewModifier {
             .fullScreenCover(isPresented: Binding { recording != nil } set: { if !$0 { recording = nil } }) {
                 NavigationStack {
                     if let clip = recording ?? last {
-                        ClipView(recording: clip, neighbors: neighbors, open: open)
+                        ClipView(recording: clip, neighbors: neighbors, handlers: handlers)
                             .toolbar {
                                 ToolbarItem(placement: .topBarLeading) {
                                     Button("Back", systemImage: "chevron.backward") { recording = nil }
@@ -64,16 +63,42 @@ private struct ClipPresenter: ViewModifier {
 /// The clips that have a window on the Mac. A window is known to the system only by an ID
 /// that says nothing, because macOS saves it to disk.
 @MainActor
+@Observable
 final class ClipWindows {
     static let shared = ClipWindows()
 
-    private var ids: [PlayableRecording.ID: String] = [:]
-    private var recordings: [String: PlayableRecording] = [:]
+    /// A quality that was asked for while the clip had a window already.
+    struct Choice: Equatable {
+        /// Goes up, so that the same quality can be asked for again.
+        let number: Int
+        let recording: PlayableRecording
+    }
+
+    /// A clip has another ID in Bookmarks Only than on its day, but one window.
+    private struct Clip: Hashable {
+        let camera: UUID, channel: Int, file: String?
+        /// Only for a clip whose file isn't known.
+        let id: PlayableRecording.ID?
+
+        init(_ recording: PlayableRecording) {
+            camera = recording.cameraID
+            channel = recording.channel
+            file = recording.highName
+            id = file == nil ? recording.id : nil
+        }
+    }
+
+    private var choices: [String: Choice] = [:]
+    @ObservationIgnored private var ids: [Clip: String] = [:]
+    @ObservationIgnored private var recordings: [String: PlayableRecording] = [:]
 
     /// The same scene for the same clip, so that its window comes to the front.
     func open(_ recording: PlayableRecording) -> ReolensScene {
-        let id = ids[recording.id] ?? UUID().uuidString
-        ids[recording.id] = id
+        let clip = Clip(recording), known = ids[clip], id = known ?? UUID().uuidString
+        ids[clip] = id
+        if known != nil, recording.isQualityChosen {
+            choices[id] = Choice(number: (choices[id]?.number ?? 0) + 1, recording: recording)
+        }
         recordings[id] = recording
         return .clip(id: id)
     }
@@ -81,9 +106,12 @@ final class ClipWindows {
     /// Nil once the window was closed, and for one from before the app was last opened.
     func recording(for id: String) -> PlayableRecording? { recordings[id] }
 
+    func choice(for id: String) -> Choice? { choices[id] }
+
     func close(_ id: String) {
         guard let recording = recordings.removeValue(forKey: id) else { return }
-        ids[recording.id] = nil
+        ids[Clip(recording)] = nil
+        choices[id] = nil
     }
 }
 
@@ -111,7 +139,7 @@ public struct ClipWindow: View {
     private var content: some View {
         if let recording {
             #if os(macOS)
-            ClipView(recording: recording)
+            ClipView(recording: recording, choice: ClipWindows.shared.choice(for: id))
             #else
             NavigationStack { ClipView(recording: recording) }
             #endif

@@ -10,7 +10,8 @@ import SwiftUI
 struct ClipView: View {
     private let recording: PlayableRecording
     private let neighbors: [RecordingItem]
-    private let open: (RecordingItem) -> Void
+    private let handlers: RecordingHandlers?
+    private let choice: ClipWindows.Choice?
 
     @Environment(CameraStore.self) private var store: CameraStore?
     /// Those of the screen below, which has the same bookmarks.
@@ -24,14 +25,16 @@ struct ClipView: View {
 
     /// - Parameters:
     ///   - neighbors: The clips around it. Without them there is no strip.
-    ///   - open: Plays one of them in place of this clip.
+    ///   - handlers: What they can do. Opening one shows it in place of this clip.
+    ///   - choice: A quality that was asked for from outside, in the clip's own window.
     init(
-        recording: PlayableRecording, neighbors: [RecordingItem] = [],
-        open: @escaping (RecordingItem) -> Void = { _ in }
+        recording: PlayableRecording, neighbors: [RecordingItem] = [], handlers: RecordingHandlers? = nil,
+        choice: ClipWindows.Choice? = nil
     ) {
         self.recording = recording
         self.neighbors = neighbors
-        self.open = open
+        self.handlers = handlers
+        self.choice = choice
     }
 
     /// Only the Mac's window has room for it from the start.
@@ -52,6 +55,11 @@ struct ClipView: View {
                 export.cancel()
                 playback.open(recording)
             }
+            .onChange(of: choice?.number) {
+                guard let choice else { return }
+                playback.engine?.add(from: choice.recording)
+                choose(choice.recording.initialQuality)
+            }
             .onDisappear {
                 export.cancel()
                 playback.close()
@@ -71,11 +79,8 @@ struct ClipView: View {
         return ClipScreen(
             title: recording.cameraName, subtitle: when, state: state, progress: { playback.progress },
             lastPicture: lastPicture, resolution: resolution, quality: quality, qualities: qualities,
-            choose: { choose($0) }, retry: { playback.start() }, bookmark: bookmark,
-            shared: PlayableRecordingTransferable(recording: playing, quality: quality, trim: playing.initialTrim),
-            export: { destination in
-                if let engine = playback.engine { export.start(destination, of: engine) }
-            },
+            pending: playback.pending, choose: { choose($0) }, retry: retry, bookmark: bookmark,
+            shared: shareable, export: { save(to: $0) },
             rows: rows, strip: strip, showsInfo: $showsInfo
         ) {
             if let player = playback.engine?.player { AVPlayerSurface(player: player) }
@@ -106,10 +111,35 @@ struct ClipView: View {
 
     private func choose(_ quality: RecordingQuality) {
         Task {
-            await playback.choose(quality) { file in
-                guard let session else { return nil }
-                return await actions.address(of: file, on: session)
-            }
+            if let problem = await playback.choose(quality, address: { try await address(of: $0) }) { actions.say(problem) }
+        }
+    }
+
+    private func retry() {
+        Task {
+            if let problem = await playback.retry(address: { try await address(of: $0) }) { actions.say(problem) }
+        }
+    }
+
+    private func address(of file: SearchFile) async throws -> URL {
+        guard let session else { throw ClipProblem.notConnected }
+        return try await session.recordingURL(of: file)
+    }
+
+    private func save(to destination: RecordingExportDestination) {
+        guard let engine = playback.engine else { return }
+        let quality = quality
+        export.start(destination, of: engine) {
+            _ = try await playback.prepare(quality) { try await address(of: $0) }
+        }
+    }
+
+    private var shareable: PlayableRecordingTransferable {
+        let clip = playing, quality = quality
+        return PlayableRecordingTransferable(recording: clip, quality: quality, trim: clip.initialTrim) {
+            // The person can pick where to share it after the clip was closed.
+            guard playback.engine?.recording.id == clip.id else { return clip }
+            return try await playback.prepare(quality) { try await address(of: $0) }
         }
     }
 
@@ -137,62 +167,57 @@ struct ClipView: View {
 
     private var session: CameraSession? { hasCamera ? store?.session(for: recording.cameraID) : nil }
 
+    /// Those of this clip.
+    private var bookmarks: [RecordingBookmark] { actions.bookmarks.filter(recording.isClip(of:)) }
+
     private var isOnDevice: Bool {
         guard actions.hasLoadedBookmarks else { return recording.highQuality?.url.isFileURL == true }
-        guard let item = recording.item(among: actions.bookmarks) else { return false }
-        return hasCopy(item)
-    }
-
-    private func hasCopy(_ item: RecordingItem) -> Bool {
-        actions.bookmarks(of: item, in: []).contains { actions.onDevice.contains($0.id) }
+        return bookmarks.contains { actions.onDevice.contains($0.id) }
     }
 
     /// Nil when there is nothing that could be bookmarked, or no camera to get the clip from.
     private var bookmark: ClipBookmark? {
-        guard actions.hasLoadedBookmarks, let item = recording.item(among: actions.bookmarks),
-              item.isBookmarked || hasCamera else { return nil }
-        return ClipBookmark(isOn: item.isBookmarked) {
-            actions.perform(item.isBookmarked ? .removeBookmark : .bookmark, on: item, camera: RecordingActions.Camera(
-                session: session, files: recording.highQuality?.file.map { [$0] } ?? [], name: recording.cameraName
-            ))
+        guard actions.hasLoadedBookmarks else { return nil }
+        let bookmarks = bookmarks
+        if !bookmarks.isEmpty { return ClipBookmark(isOn: true) { actions.confirmRemoval(of: bookmarks) } }
+        guard hasCamera, let item = playing.itemToBookmark else { return nil }
+        return ClipBookmark(isOn: false) {
+            actions.perform(.bookmark, on: item, camera: RecordingActions.Camera(session: session, name: recording.cameraName))
         }
     }
 
     // MARK: - The clips around it
 
     private var strip: ClipStripView? {
-        // Only once this clip counts as playing, so that no picture starts to load just before.
-        guard playback.engine != nil else { return nil }
+        // Only once this clip has begun to load, so that no picture starts just before.
+        guard playback.engine != nil, let handlers else { return nil }
         let items = ClipStrip.around(recording.id, in: neighbors)
         guard items.count > 1 else { return nil }
         return ClipStripView(
-            items: items, openID: recording.id, picture: { picture(of: $0) }, hasCopy: { hasCopy($0) }, open: open
+            items: items, openID: recording.id, picture: handlers.picture,
+            hasCopy: { $0.isBookmarked && handlers.share($0) != nil }, open: handlers.open
         )
-    }
-
-    private func picture(of item: RecordingItem) -> ClipPictures.Source? {
-        guard let store, let session = store.session(for: item.camera.deviceID) else { return nil }
-        let source = RecordingPictureSource(session: session, channel: item.camera.channel, store: store)
-        let bookmarks = actions.bookmarks(of: item, in: [])
-        return { await source.url(of: item, bookmarks: bookmarks) }
     }
 }
 
 extension PlayableRecording {
-    /// This clip as Recordings shows it, for its bookmark. Nil without a clip on the camera
-    /// that a bookmark could be made from.
-    func item(among bookmarks: [RecordingBookmark]) -> RecordingItem? {
-        let camera = CameraChannelKey(deviceID: cameraID, channel: channel, label: cameraName)
-        if let bookmark = bookmarks.first(where: { RecordingItem($0, camera: camera).id == id }) {
-            return RecordingItem(bookmark, camera: camera)
+    /// Never a neighbor: by the clip's name, or by its exact start for an old bookmark without one.
+    func isClip(of bookmark: RecordingBookmark) -> Bool {
+        if id == Self.id(of: bookmark) { return true }
+        guard bookmark.cameraID == cameraID, bookmark.channel == channel else { return false }
+        if let name = bookmark.sourceFileName { return name == highName }
+        return bookmark.startDate == startDate
+    }
+
+    /// Nil when the clip on the camera isn't known.
+    var itemToBookmark: RecordingItem? {
+        highQuality?.file.map { file in
+            RecordingItem(
+                ScopedRecording(
+                    file: file, cameraKey: CameraChannelKey(deviceID: cameraID, channel: channel, label: cameraName)
+                ),
+                details: ClipDetails(low: lowQuality?.file ?? lowOnCamera, detections: detections)
+            )
         }
-        guard let file = highQuality?.file else { return nil }
-        let isBookmarked = bookmarks.contains {
-            camera.isCamera($0.cameraID, channel: $0.channel) && RecordingsAutoPlay.recording(for: $0, in: [file]) != nil
-        }
-        return RecordingItem(
-            ScopedRecording(file: file, cameraKey: camera),
-            details: ClipDetails(low: lowQuality?.file ?? lowOnCamera, detections: detections), isBookmarked: isBookmarked
-        )
     }
 }

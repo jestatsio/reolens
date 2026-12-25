@@ -79,7 +79,7 @@ public struct AllRecordingsView: View {
         ) {
             EmptyView()
         })
-        .recordingActions(actions, neighbors: sections.flatMap(\.items), open: handlers.open)
+        .recordingActions(actions, neighbors: sections.flatMap(\.items), handlers: handlers)
     }
 
     private var searchPlacement: SearchFieldPlacement {

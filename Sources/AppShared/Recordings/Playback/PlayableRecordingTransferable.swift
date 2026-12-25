@@ -21,15 +21,19 @@ public struct PlayableRecordingTransferable: Sendable {
     public let quality: RecordingQuality
     public let trim: ClosedRange<TimeInterval>?
     public let suggestedFilename: String
+    /// The recording with addresses that are there now. Called when the clip is needed.
+    private let current: (@MainActor @Sendable () async throws -> PlayableRecording)?
 
     public init(
         recording: PlayableRecording,
         quality: RecordingQuality,
-        trim: ClosedRange<TimeInterval>?
+        trim: ClosedRange<TimeInterval>?,
+        current: (@MainActor @Sendable () async throws -> PlayableRecording)? = nil
     ) {
         self.recording = recording
         self.quality = quality
         self.trim = trim
+        self.current = current
         self.suggestedFilename = RecordingExportRouter.suggestedBasename(
             for: recording,
             quality: quality,
@@ -46,7 +50,7 @@ extension PlayableRecordingTransferable: Transferable {
             } catch {
                 try Task.checkCancellation()
                 log.error("Couldn't share a clip: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-                throw ShareFailed()
+                throw ShareFailed(errorDescription: (error as? ClipProblem)?.text ?? ClipMessage.notLoaded)
             }
         }
         .suggestedFileName { $0.suggestedFilename + ".mp4" }
@@ -54,7 +58,7 @@ extension PlayableRecordingTransferable: Transferable {
 
     /// The system shows the text of an error, so it must not name a file or an address.
     private struct ShareFailed: LocalizedError {
-        var errorDescription: String? { ClipMessage.notLoaded }
+        let errorDescription: String?
     }
 
     /// Resolve a playable URL for the chosen variant + quality,
@@ -62,7 +66,8 @@ extension PlayableRecordingTransferable: Transferable {
     /// previously-downloaded clip is a zero-fetch hit. Throws if
     /// the variant doesn't exist on the recording.
     private static func prepare(item: PlayableRecordingTransferable) async throws -> URL {
-        guard let variant = item.recording.variant(for: item.quality) else {
+        let recording = try await item.current?() ?? item.recording
+        guard let variant = recording.variant(for: item.quality) else {
             throw URLError(.fileDoesNotExist)
         }
 
@@ -73,12 +78,12 @@ extension PlayableRecordingTransferable: Transferable {
         }
 
         // Recording cache hit.
-        if let cached = RecordingDownloader.cachedFile(for: variant.url, camera: item.recording.cameraID) {
+        if let cached = RecordingDownloader.cachedFile(for: variant.url, camera: recording.cameraID) {
             return try await applyTrimIfNeeded(sourceURL: cached, item: item)
         }
 
         // Cold path: spin up a fresh downloader and await completion.
-        let url = try await fullDownload(from: variant.url, camera: item.recording.cameraID)
+        let url = try await fullDownload(from: variant.url, camera: recording.cameraID)
         return try await applyTrimIfNeeded(sourceURL: url, item: item)
     }
 

@@ -43,12 +43,20 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
 
     /// Available quality variants. At least one is required; the
     /// initializer enforces it.
-    public let highQuality: Variant?
+    public private(set) var highQuality: Variant?
     public private(set) var lowQuality: Variant?
 
     /// A Low clip that the camera has, but whose address isn't known: getting it may need
     /// a login, and a clip that plays from this device doesn't wait for that.
     private(set) var lowOnCamera: SearchFile?
+
+    /// The High clip's name on the camera, also when only a bookmark knows it.
+    var highName: String? { highQuality?.file?.name ?? bookmarkedName }
+    private var bookmarkedName: String?
+
+    /// The person asked for `initialQuality`. Otherwise it comes from Settings, and a window
+    /// that has this clip already keeps its own.
+    var isQualityChosen = false
 
     /// Which variant the sheet should start with. Engine still allows
     /// the user to flip mid-playback. Callers typically read
@@ -124,6 +132,9 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         self.initialTrim = initialTrim
     }
 
+    /// That of its picture in Bookmarks Only.
+    static func id(of bookmark: RecordingBookmark) -> ID { "bm:\(bookmark.id.uuidString)" }
+
     /// A bookmark's clip, on this device or on the camera. Only the main stream is ever bookmarked.
     /// - Parameters:
     ///   - id: That of the picture it was opened from, if that isn't the bookmark's own.
@@ -135,7 +146,7 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         file: SearchFile? = nil, low: SearchFile? = nil, detections: [DetectionType]? = nil
     ) {
         self.init(
-            id: id ?? "bm:\(bookmark.id.uuidString)",
+            id: id ?? Self.id(of: bookmark),
             displayName: fileName ?? bookmark.sourceFileName ?? "Bookmark",
             cameraID: bookmark.cameraID,
             cameraName: cameraName,
@@ -148,13 +159,40 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
             initialQuality: .high
         )
         lowOnCamera = low
+        bookmarkedName = fileName ?? bookmark.sourceFileName
     }
 
-    /// Once the address of `lowOnCamera` is known.
-    mutating func addLow(at url: URL) {
-        guard let file = lowOnCamera else { return }
-        lowQuality = Variant(url: url, file: file)
-        lowOnCamera = nil
+    /// The clip whose address the camera has to be asked for before `quality` can play. Nil
+    /// when there is nothing to ask. A copy on this device goes when its bookmark is removed.
+    func missingFile(for quality: RecordingQuality) throws -> SearchFile? {
+        switch quality {
+        case .low:
+            return lowQuality == nil ? lowOnCamera : nil
+        case .high:
+            guard let high = highQuality, high.url.isFileURL, !FileManager.default.fileExists(atPath: high.url.path) else { return nil }
+            guard let file = high.file else { throw ClipProblem.notOnDevice }
+            return file
+        }
+    }
+
+    /// Once the address of the `missingFile` is known.
+    mutating func add(_ quality: RecordingQuality, at url: URL) {
+        switch quality {
+        case .low:
+            guard let file = lowOnCamera else { return }
+            lowQuality = Variant(url: url, file: file)
+            lowOnCamera = nil
+        case .high:
+            highQuality = Variant(url: url, file: highQuality?.file)
+        }
+    }
+
+    /// What is known by now about the same clip, when it is opened again.
+    mutating func add(from newer: PlayableRecording) {
+        if highQuality?.file == nil, let high = newer.highQuality { highQuality = high }
+        guard lowQuality == nil else { return }
+        lowQuality = newer.lowQuality
+        lowOnCamera = newer.lowQuality == nil ? newer.lowOnCamera ?? lowOnCamera : nil
     }
 
     // MARK: - Convenience
