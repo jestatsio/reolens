@@ -4,7 +4,7 @@ import ReolensMCP
 
 /// The CLI's marketing version (kept aligned with the app by
 /// `Scripts/check-versions.sh` expectations for the release).
-public let reolensCLIVersion = "0.10.5"
+public let reolensCLIVersion = "0.10.6"
 
 /// Usage text and the machine-readable `features` manifest.
 public enum CLIHelp {

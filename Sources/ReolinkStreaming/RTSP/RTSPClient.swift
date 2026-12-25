@@ -65,7 +65,7 @@ public actor RTSPClient {
     private var cseq = 0
     private var session: String?
     private var sdp: SessionDescription?
-    private var pendingResponse: CheckedContinuation<RTSPResponse, any Error>?
+    private(set) var pendingResponse: CheckedContinuation<RTSPResponse, any Error>?
     private var requestBusy = false
     private var requestWaiters: [CheckedContinuation<Void, Never>] = []
     private var readBuffer = Data()
@@ -585,13 +585,14 @@ public actor RTSPClient {
         }
     }
 
-    private func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
+    func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
         if let data, !data.isEmpty {
             readBuffer.append(data)
             // The longest answer and the longest packet together are shorter.
             guard readBuffer.count <= 2 * RTSPMessageParser.maxBody else {
                 readBuffer = Data()
-                close(because: lost(NWError.posix(.EMSGSIZE)))
+                failPendingResponse(with: RTSPError.connectionFailed(NWError.posix(.EMSGSIZE)))
+                close()
                 return
             }
             // Drain the buffer until no further progress can be made. A TCP
