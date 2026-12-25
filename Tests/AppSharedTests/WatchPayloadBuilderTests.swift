@@ -17,8 +17,10 @@ struct WatchPayloadBuilderTests {
               imageRelativePath: "x.jpg", lastMotionAt: hoursAgo.map { now.addingTimeInterval(-$0 * 3600) })
     }
 
-    private func event(_ camera: UUID, _ name: String, tags: [String], hoursAgo: Double) -> SharedContainer.RecentMotionEvent {
-        .init(id: UUID(), cameraID: camera, channel: 0, cameraName: name, timestamp: now.addingTimeInterval(-hoursAgo * 3600),
+    private func event(
+        _ camera: UUID, _ channel: Int = 0, _ name: String, tags: [String], hoursAgo: Double
+    ) -> SharedContainer.RecentMotionEvent {
+        .init(id: UUID(), cameraID: camera, channel: channel, cameraName: name, timestamp: now.addingTimeInterval(-hoursAgo * 3600),
               aiTags: tags, triggerFrameRelativePath: nil)
     }
 
@@ -85,9 +87,18 @@ struct WatchPayloadBuilderTests {
     func order() {
         let payload = make(
             snapshots: [shot(hub.id, 0, "Quiet"), shot(hub.id, 1, "Busy", motion: 1), shot(hub.id, 2, "Earlier", motion: 3)],
-            events: [event(hub.id, "Busy", tags: ["people", "dog_cat"], hoursAgo: 1), event(hub.id, "Busy", tags: ["motion"], hoursAgo: 25)])
+            events: [event(hub.id, 1, "Busy", tags: ["people", "dog_cat"], hoursAgo: 1), event(hub.id, 1, "Busy", tags: ["motion"], hoursAgo: 25)])
         #expect(payload.cameras.map(\.name) == ["Busy", "Earlier", "Quiet"])
         #expect(payload.events.map(\.labels) == [["Person", "Pet"]])
+    }
+
+    @Test("An event has the same camera name as the list")
+    func oneName() {
+        let payload = make(
+            connected: [porch.id: [ChannelStatus(channel: 0, name: "Front Door", online: 1, typeInfo: nil)]],
+            events: [event(porch.id, "E1 Pro", tags: ["people"], hoursAgo: 1)])
+        #expect(payload.cameras.map(\.name) == ["Front Door"])
+        #expect(payload.events.map(\.cameraName) == ["Front Door"])
     }
 
     @Test("An alert that a Mac sent counts as activity")

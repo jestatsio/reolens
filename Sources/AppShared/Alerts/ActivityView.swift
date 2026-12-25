@@ -81,7 +81,8 @@ public struct ActivityView: View {
             descriptions = await EventDescriptions.shared.all()
             for await _ in changes { descriptions = await EventDescriptions.shared.all() }
         }
-        .task { if isUsersHome { await LateDescriptions.shared.fetch() } }
+        // Also when the app comes back to an open Activity.
+        .onActive { if isUsersHome { Task { await LateDescriptions.shared.fetch() } } }
         .navigationDestination(item: $opened) { target in
             CameraDetailView(selection: target.selection, recordingAt: target.clipAt)
                 .id(target)

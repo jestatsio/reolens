@@ -52,6 +52,8 @@ public final class WatchLink: NSObject {
                 return WatchPayloadBuilder.shrink(jpeg)
             }.encoded()
         }.value
+        // A camera removed meanwhile must not come back on the Watch.
+        guard store.cameras == cameras else { return sendSoon() }
         guard let data, data != last else { return }
         do {
             try session.updateApplicationContext([WatchPayload.contextKey: data])
