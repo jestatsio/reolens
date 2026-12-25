@@ -30,6 +30,7 @@ public struct LiveTile: View {
     private let forcesNameBadge: Bool
 
     @Environment(CameraStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var player: LiveVideoPlayer?
     /// The start this tile is waiting on or showing. Stopping cancels it, so
     /// a start nobody wants any more gives up its turn. `preferPreview` and
@@ -122,7 +123,7 @@ public struct LiveTile: View {
                     .padding(.vertical, 8)
                     .glassEffect(.regular.tint(snapshotMessage.tint.opacity(0.55)), in: .capsule)
                     .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.2), value: snapshotMessage)
@@ -535,7 +536,9 @@ public struct LiveTile: View {
         guard let player else { return }
         let name = "\(session.entry.displayName)-ch\(channel.channel + 1)"
         let result = await SnapshotSaver.save(player.currentSnapshot(), cameraName: name)
-        snapshotMessage = SnapshotMessage(result: result)
+        let message = SnapshotMessage(result: result)
+        snapshotMessage = message
+        AccessibilityNotification.Announcement(message.text).post()
         #if os(macOS)
         if case .saved(let url?) = result {
             NSWorkspace.shared.activateFileViewerSelecting([url])
