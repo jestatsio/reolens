@@ -11,8 +11,8 @@
   <a href="https://github.com/jestatsio/reolens/actions/workflows/ci.yml"><img src="https://github.com/jestatsio/reolens/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/jestatsio/reolens/releases/latest"><img src="https://img.shields.io/github/v/release/jestatsio/reolens?label=release&color=4cd2ff" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
-  <img src="https://img.shields.io/badge/macOS-26%2B-1ba6d8" alt="macOS 26+">
-  <img src="https://img.shields.io/badge/iOS-26%2B-1ba6d8" alt="iOS 26+">
+  <img src="https://img.shields.io/badge/macOS-27%2B-1ba6d8" alt="macOS 27+">
+  <img src="https://img.shields.io/badge/iOS-27%2B-1ba6d8" alt="iOS 27+">
 </p>
 
 <p align="center">
@@ -67,8 +67,8 @@ analytics, no telemetry, no accounts.
 
 **Mac · iPad · iPhone — [TestFlight](https://testflight.apple.com/join/c815tbVE).**
 One multiplatform app: Mac, iPad, and iPhone share a single App Store record,
-and TestFlight installs the right build on each device. Requires macOS 26+ /
-iPadOS 26+ / iOS 26+.
+and TestFlight installs the right build on each device. Requires macOS 27,
+iPadOS 27 or iOS 27.
 
 **Build from source:**
 
@@ -76,10 +76,10 @@ iPadOS 26+ / iOS 26+.
 git clone https://github.com/jestatsio/reolens.git
 cd reolens
 ./Scripts/build-app.sh run      # macOS — builds + signs + launches
-cd AppiOS && xcodegen generate  # iOS — then open in Xcode 26
+cd AppiOS && xcodegen generate  # iOS — then open in Xcode 27
 ```
 
-Requires Xcode 26 + Swift 6.2.
+Requires Xcode 27 + Swift 6.4.
 
 ## Quick start
 
@@ -128,15 +128,14 @@ personal use, ~10 minutes to set up, and no open ports or WAN-IP exposure.
 
 ## Requirements
 
-- **macOS 26 Tahoe+** (Apple Silicon or Intel), or **iPadOS / iOS 26+**
+- **macOS 27** on a Mac with Apple silicon, or **iPadOS / iOS 27**
 - **A Reolink camera, NVR, or Home Hub** on the local network
 - HTTP / HTTPS access to the device's CGI port (default 80 / 443) — or a
   camera with the web API off, which connects automatically over Baichuan
   (port 9000) since 0.9.0
 
-On macOS 14 / iOS 18? Stay on the 0.4.x security-backport track — see
-[SECURITY.md](SECURITY.md). The FoundationModels Today digest falls
-back to a deterministic summary without Apple Intelligence.
+Which older versions still get security fixes is in
+[SECURITY.md](SECURITY.md).
 
 ## Screenshots
 
@@ -176,7 +175,7 @@ model is in [AGENTS.md](AGENTS.md) §3, §4.
 
 ```sh
 swift build                 # libs + macOS app + reolens-cli
-swift test                  # 721 tests across 124 suites
+swift test
 ./Scripts/build-app.sh run  # bundled .app (needed for Local Network access)
 swift run reolens-cli --help  # CLI + MCP server (needs the app's Local API on)
 

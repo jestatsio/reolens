@@ -195,10 +195,9 @@ Once a fix is released:
 | Release | Minimum system                                             | Status                                                      |
 |---------|------------------------------------------------------------|-------------------------------------------------------------|
 | 0.11.x  | macOS 27 / iOS 27 / iPadOS 27 / tvOS 26 / watchOS 11       | **Current.** Receives all security fixes and feature work.  |
-| 0.10.x  | macOS 26 / iOS 26 / iPadOS 26 / watchOS 11                 | **Maintenance.** Security fixes only.                       |
 | 0.4.x   | macOS 14 / iOS 18 / iPadOS 18                              | **Security backports only**, for systems before 26.         |
 | other   | various                                                    | End of life. No backports.                                  |
 
-Someone who can't upgrade to macOS 27 or iOS 27 should stay on 0.10.x, and someone who can't upgrade to 26 on 0.4.x. A security fix that applies to an older line lands on `main` first and is then brought to that line's release branch, which for 0.4.x is made from its last tag when needed.
+Security fixes for 0.10.x ended with the release of 0.11.0. A security fix that applies to 0.4.x lands on `main` first and is then brought to a release branch made from the last 0.4 tag.
 
 Outside this support matrix, we will not backport.

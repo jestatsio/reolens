@@ -44,7 +44,7 @@ reolens-cli health
 ## Install
 
 **From a GitHub Release:** download
-`reolens-cli-<version>-macos-universal.tar.gz`, extract, and put
+`reolens-cli-<version>-macos-arm64.tar.gz`, extract, and put
 `reolens-cli` on your `PATH` (for example `~/.local/bin`). The binary
 is not notarized yet, so first run needs:
 
@@ -52,11 +52,11 @@ is not notarized yet, so first run needs:
 xattr -d com.apple.quarantine ./reolens-cli
 ```
 
-**From source** (Xcode 26):
+**From source** (Xcode 27):
 
 ```bash
 swift build -c release --product reolens-cli
-# or the universal release tarball:
+# or the release tarball:
 ./Scripts/build-cli.sh
 ```
 

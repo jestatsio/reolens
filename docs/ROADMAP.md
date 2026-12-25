@@ -1,209 +1,48 @@
-# Reolens Roadmap
+# Roadmap
 
-This file consolidates the "future work" notes scattered across
-`AGENTS.md`, `SECURITY.md`, and the `CHANGELOG.md` headers. The
-roadmap is intentionally loose — Reolens is small and opinionated, and
-priorities shift with what users surface in the field.
+What may come after 0.11, and what won't. The order can change with what
+people ask for. What has shipped is in [CHANGELOG.md](../CHANGELOG.md), the
+plan for 0.11 in [0.11.0-plan.md](0.11.0-plan.md).
 
-Status keys:
+## Left out of 0.11
 
-- **Scaffolded** — code is in the repo, but the feature is gated on
-  something external (Apple cert, missing server, design decision).
-- **Planned** — committed to a future release.
-- **Considering** — being weighed; not committed.
-- **Won't do** — explicitly out of scope. Listed so the conversation
-  doesn't recur.
+- **Lights and siren.** Each needs a model of the camera's command that was
+  tested on a real camera. Then the app, the Local API, `reolens-cli` and the
+  AI agent tools get it together. Image settings, users, Wi-Fi and firmware
+  updates of a camera are in the same group.
+- **Doorbell calls.**
+- **HomeKit.** It needs a certification that Reolens doesn't have.
+- **Several recordings side by side,** playing the same moment.
+- **Full setup on Apple TV.** Today the cameras come from another device.
+- **Alerts for AI agents.** The MCP server only answers questions. Alerts as
+  they happen are in the Local API and in `reolens-cli events`.
+- **Signed downloads of `reolens-cli`.** They need a Developer ID certificate.
+  Until then, the first start needs one extra command.
+- **Snapshots and recordings from cameras with their web access off.** Live
+  video, alerts and moving the camera work today.
 
----
+## Under consideration
 
-## Current state (2026-11-16, 0.10.0)
+- **Save several recordings at once.**
+- **Your own keyboard shortcuts** on the Mac.
 
-0.10.0 shipped the native `reolens-cli` + MCP server over the `/v1`
-contract (see [docs/cli-mcp.md](cli-mcp.md) and
-[docs/0.10.0-plan.md](0.10.0-plan.md) for why the official
-reolink-cli binaries could not be integrated directly). Follow-ups
-from that release, in rough order:
+## Always in progress
 
-- **Notarized CLI downloads** — needs a Developer ID Application
-  certificate in CI secrets (the current tarball is ad-hoc signed;
-  first run needs a quarantine removal). Maintainer decision.
-- **reolink-cli feature harvest** — lights (IR/spotlight/white-LED),
-  siren, encoder settings, image flip/tune, device users, Wi-Fi,
-  firmware upgrade, Hub scenes. Each needs a Reolink wire model in
-  `ReolinkAPI`/`ReolinkBaichuan` validated against real hardware
-  before it can join the contract, app UI, CLI, and MCP together.
-- **Baichuan parity** (carried from 0.9.0) — snapshot (cmd 109
-  multi-frame accumulator) and recording search on web-API-off
-  cameras; needs CX410-class end-to-end validation.
-- **MCP event subscriptions** — v1 MCP is request/response only;
-  live events ride CLI `events` / SSE. Add notifications once a
-  client workflow actually needs push.
-- **Agent skill packaging** — publish a `reolens-cli` operator skill
-  (reolink-cli-style) once the CLI surface settles for a release.
-
-Sections below predate 0.7.0–0.10.0 and keep their original status
-labels; re-triage them against the shipped tree before planning
-0.11.0 rather than treating their target versions as live.
-
-## Note on 0.6.3
-
-0.6.3 was a **course-correction release**, not a features release.
-It removed the 0.7.0 manual DDNS / `remoteHost` fallback that briefly
-landed in `[Unreleased]` and pivoted off-LAN access to **Tailscale**
-(or any overlay-network equivalent) documented end-to-end in
-[docs/remote-connectivity.md](remote-connectivity.md). Features that
-were previously slated for 0.6.3 (TTFF perf measurement, iOS-build
-CI promotion, accessibility follow-ups, view-file decomposition)
-deferred to **0.6.4**. The 0.7.0 storyline as a "remote-connectivity"
-release no longer exists — the unused BcUdp / P2P code was removed in
-0.11 and is kept under the `archive/remote-p2p` tag, and 0.7.0's slot reopens for whatever the next
-genuinely minor-bump-worthy storyline turns out to be.
-
----
-
-## Live Activity push relay (peer-device)
-
-- **Status:** Shipped in 0.7.0 — as a *receiver-side local update*, not a
-  true ActivityKit push.
-- **Why no true push:** updating a Live Activity via its push token
-  requires an APNs provider signed with a `.p8` key — i.e. a server, which
-  AGENTS.md §5 forbids and Reolens will never stand up. The push token is
-  therefore kept device-local and never transmitted.
-- **Mechanism (honest):** the Hub Mac writes the **same `MotionEvent`
-  CKRecord it already publishes** for notifications. The receiving device,
-  woken by the existing CloudKit silent-push subscription, updates its own
-  in-flight Live Activity **locally** via `MotionEventActivityController`.
-  This runs in the host app only — the Notification Service Extension is a
-  separate process and can't hold the app's `Activity` handles.
-- **Note:** 0.7.0 also fixed a latent gap where
-  `EventNotifier.liveActivityBridge` was never assigned, so *no* Live
-  Activity (local or relayed) had been starting on iOS.
-- **Code:** [AppiOS/Sources/LiveActivities/LiveActivityRelayUpdater.swift](../AppiOS/Sources/LiveActivities/LiveActivityRelayUpdater.swift),
-  [Sources/AppShared/Alerts/LiveActivityPushTokenRegistry.swift](../Sources/AppShared/Alerts/LiveActivityPushTokenRegistry.swift)
-  (now a device-local index, not server fuel).
-
-## Coverage ratchet toward 80%
-
-- **Status:** In progress.
-- **Code:** [Scripts/coverage-baselines.txt](../Scripts/coverage-baselines.txt),
-  [Scripts/coverage-gate.sh](../Scripts/coverage-gate.sh).
-- **0.6.0 baseline:** AppShared 13.81%, ReolinkAPI 56.47%,
-  ReolinkStreaming 23.70%, ReolinkBaichuan 32.70%. ~340 tests across
-  68 suites.
-- **0.6.1 actuals:** AppShared 13.81% → 14.31%, ReolinkAPI 56.47% →
-  58.82%, ReolinkStreaming 23.70% → 23.82%. 354 tests.
-- **0.6.2 target:** ratchet AppShared via the new `ClipExporter`
-  export surfaces (Photos / share-sheet / drag-out unit + XCUITest
-  coverage) and the view-decomposition snapshot suite.
-- **0.6.2 CI:** coverage gate promoted from informational → required.
-
-## Long-tail `try?` migration
-
-- **Status:** In progress.
-- **Driver:** Release-plan WS7. Top-10 worst offenders fixed in 0.6.1
-  (see [docs/archive/audit-0.6.1-error-sites.md](archive/audit-0.6.1-error-sites.md));
-  0.6.2 takes the next 30 sites, with tests covering the ones the
-  ClipExporter storyline naturally touches. The remaining ~150 sites
-  migrate incrementally as `AppError` adoption widens.
-- **Approach:** opportunistic. Every PR that touches an error-prone
-  call site should route the failure through `AppErrorRecorder` if it
-  matters to the user.
-
-## TTFF perf measurement
-
-- **Status:** Planned (0.6.4) — deferred from 0.6.3 because 0.6.3
-  became the DDNS-removal pivot release.
-- **Why deferred:** the 0.6.1 OSSignposter instrument on
-  `com.reolens.streaming` / `TTFF` is in place and the live-video
-  cold-start path emits the interval correctly. Capturing a
-  meaningful delta against the 0.6.1 baseline needs device runs
-  rather than simulator timings, and the 0.6.2 CHANGELOG entry that
-  promised "one measurable improvement with a number" can't be
-  honestly filled without that capture.
-- **0.6.4 plan:** capture cold-start TTFF on iPhone + Mac across
-  H.264 and H.265 paths; record the number in `docs/perf-baselines/`
-  and CHANGELOG; ship a targeted improvement (likely on the RTSP
-  handshake → first IDR path) backed by the measurement.
-
-## iOS-build CI gate promotion
-
-- **Status:** Planned (0.6.4) — originally planned for 0.6.2,
-  deferred again from 0.6.3 (DDNS-removal pivot). Blocked on
-  GitHub's `macos-26` runner image still shipping Xcode 26
-  variants that can't resolve `generic/platform=iOS` (stable 26.3
-  lacks the device-platform component; beta 26.5 lacks matching
-  simulator runtimes).
-- **Workflow change required:** drop the `continue-on-error: true`
-  on the three iOS-build steps in `.github/workflows/ci.yml` once
-  the runner image carries a non-beta Xcode 26.x with both the
-  device-platform bits and matching simulator runtimes.
-- **Why deferred:** the iOS code is already covered by the
-  required `swift build` job via `.iOS(.v26)` in Package.swift,
-  and the real iOS build (`release.yml`) runs end-to-end on tag
-  push with maintainer certs. Promoting CI's xcodebuild-iOS step
-  is for catching regressions earlier, not for shipping safety.
-
-Update the RELEASE.md 0.6.2 verification step that pins both CI
-gates as required — only the coverage gate is required (already
-since 0.6.0); the iOS build job stays informational this cycle.
-
-## Accessibility follow-ups
-
-- **Status:** Planned (0.6.4) — deferred from 0.6.3 (DDNS-removal
-  pivot).
-- **Driver:** items 1 and 4 of the 0.6.2 a11y batch deferred because
-  both require device verification rather than source-only review.
-- **Items:**
-  - Full Dynamic Type pass on the player chrome at AX5 / AX5+ across
-    iPhone / iPad / macOS. The 0.6.2 audit confirmed text styles are
-    in use on the chrome; this is the visual regression sweep.
-  - WCAG-AA contrast measurement on the macOS sidebar selection /
-    hover / disabled states in light / dark / increase-contrast
-    modes. Source uses semantic colors that adapt; the sweep
-    confirms the rendered output clears the AA threshold.
-
-## Larger view-file decomposition
-
-- **Status:** Partial (0.6.2) — carries to 0.6.4 (deferred from 0.6.3
-  / DDNS-removal pivot).
-- **Driver:** AGENTS.md / repo 800-LOC view-file guideline.
-- **0.6.2 progress:** macOS `RecordingsView` 1116 → 784 LOC via
-  `RecordingPlayerSheet` extract. iOS `RecordingsView` 767 LOC,
-  already under threshold. `AllRecordingsView` 1282 → 1120 LOC via
-  the three trailing sub-views extract.
-- **0.6.4 plan:** `AllRecordingsView` indexed-search panel cluster
-  (~230 LOC) lifts into a dedicated view struct, which needs the
-  snapshot-test safety net to land confidently. Brings the parent
-  under 800 LOC.
-
-## Privacy-zone editor cross-platform parity
-
-- **Status:** Planned (0.7.0).
-- **Note:** privacy zones currently edit on macOS; iOS has a thinner
-  surface. 0.7.0 brings iOS to parity.
-
-## Bulk multi-select export
-
-- **Status:** Planned (0.7.0).
-- **Driver:** follow-up to the 0.6.2 `ClipExporter` storyline. 0.6.2
-  ships single-clip export through Files / Photos / drag-out; 0.7.0
-  layers a multi-select picker on top so users can export a day's
-  worth of clips in one action.
-
-## User-customizable macOS keyboard shortcuts
-
-- **Status:** Planned (0.7.0).
-- **Note:** 0.6.1 added the Camera menu (⌘R, ⌘1–⌘9). 0.6.2 expands the
-  standard set. 0.7.0 makes the bindings user-customizable via a
-  Keyboard Shortcuts pane in Settings.
+- **Accessibility:** VoiceOver, the largest text sizes and contrast on every
+  screen.
+- **Time to first video,** measured on real devices and kept in
+  [perf-baselines](perf-baselines/README.md).
+- **Test coverage.** `Scripts/coverage-gate.sh` lets no part of the package
+  fall below its last value.
+- **Smaller files.** `CameraStore`, `EventNotifier` and `CameraSession` are
+  the largest ones left.
 
 ## Won't do
 
-- **In-app telemetry** — Reolens has a hard "zero telemetry" rule
-  ([AGENTS.md §5](../AGENTS.md)). Diagnostics stay local (`AppErrorRecorder`,
-  `NotificationHistory`, `RelayDiagnostics`).
-- **Cross-vendor camera support** — Reolens is opinionated about
-  Reolink. Wide multi-vendor support would change the product surface.
-- **Cloud relay servers operated by us** — Reolens has no servers and
-  isn't planning any. The CloudKit relay rides the user's own iCloud
-  account.
+- **Telemetry.** Diagnostics stay on the device
+  ([AGENTS.md](../AGENTS.md) §5).
+- **Other camera brands.** Reolens is made for Reolink.
+- **Servers of our own.** Alerts between devices use the user's private
+  iCloud. This also rules out real push updates for Live Activities.
+- **Access from outside through us or an open port.** Use an overlay network
+  such as Tailscale, see [remote-connectivity.md](remote-connectivity.md).
