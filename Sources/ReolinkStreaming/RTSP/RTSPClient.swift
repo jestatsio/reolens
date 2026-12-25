@@ -251,8 +251,8 @@ public actor RTSPClient {
             self.session = String(parts.first ?? Substring(sess))
             for part in parts.dropFirst() {
                 let kv = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                if kv.count == 2, kv[0].lowercased() == "timeout", let t = TimeInterval(kv[1]) {
-                    self.sessionTimeoutSeconds = t
+                if kv.count == 2, kv[0].lowercased() == "timeout", let t = TimeInterval(kv[1]), t.isFinite {
+                    self.sessionTimeoutSeconds = min(max(t, 3), 3600)
                 }
             }
             log.debug("Session=\(self.session ?? "?", privacy: .private) timeout=\(self.sessionTimeoutSeconds)s")
@@ -733,6 +733,12 @@ public actor RTSPClient {
     func handleReceived(data: Data?, isComplete: Bool, error: NWError?) {
         if let data, !data.isEmpty {
             readBuffer.append(data)
+            // The longest answer and the longest packet together are shorter.
+            guard readBuffer.count <= 2 * RTSPMessageParser.maxBody else {
+                readBuffer = Data()
+                close(because: lost(NWError.posix(.EMSGSIZE)))
+                return
+            }
             // Drain the buffer until no further progress can be made. A TCP
             // chunk may contain a text response followed by interleaved RTP, or
             // interleaved RTP followed by more text — keep alternating until

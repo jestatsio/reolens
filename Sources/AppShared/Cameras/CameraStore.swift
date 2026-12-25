@@ -923,12 +923,10 @@ public final class CameraStore {
     }
 
     /// Persist the just-observed leaf-cert fingerprint to the entry.
-    /// Idempotent: writing the same fingerprint is a no-op, so the
-    /// callback can fire on every connection without thrashing the
-    /// iCloud sync.
+    /// Never replaces one: only the person can, with "Trust new cert".
     public func recordTLSFingerprint(_ fingerprint: String, for id: CameraEntry.ID) {
         guard let i = cameras.firstIndex(where: { $0.id == id }) else { return }
-        guard cameras[i].tlsFingerprint != fingerprint else { return }
+        guard cameras[i].tlsFingerprint == nil else { return }
         cameras[i].tlsFingerprint = fingerprint
         saveQuietly()
     }

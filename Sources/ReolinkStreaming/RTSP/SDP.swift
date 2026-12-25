@@ -104,7 +104,9 @@ public enum SDPParser {
             guard parts.count == 2, let pt = Int(parts[0]) else { return }
             let codecAndRate = parts[1].split(separator: "/").map(String.init)
             guard codecAndRate.count >= 2, let rate = Int(codecAndRate[1]) else { return }
-            media.rtpmap = Rtpmap(payloadType: pt, codec: codecAndRate[0], clockRate: rate)
+            // All video in RTP runs at 90,000, and a time scale has 32 bits.
+            let isPossible = (1...Int(Int32.max)).contains(rate)
+            media.rtpmap = Rtpmap(payloadType: pt, codec: codecAndRate[0], clockRate: isPossible ? rate : 90_000)
         case "fmtp":
             // `96 packetization-mode=1;profile-level-id=4D0029;sprop-parameter-sets=Z00AKZ2oFAFuQA==,aO48gA==`
             guard let space = body.firstIndex(of: " ") else { return }

@@ -95,6 +95,29 @@ struct LiveVideoPlayerTests {
         #expect(packets == 1)
     }
 
+    @Test("A session time no camera would set doesn't end the app", arguments: ["inf", "nan", "1e300", "-1", "0"])
+    func strangeSessionTime(time: String) async throws {
+        let camera = try await FakeCamera.start {
+            $0.method == "SETUP" ? .status("200 OK\r\nSession: 1;timeout=\(time)") : .ok
+        }
+        defer { camera.stop() }
+        let client = camera.client()
+        _ = try await client.connect()
+        try await client.setupVideo()
+        _ = try await client.play()
+        await client.close()
+    }
+
+    @Test("An answer without an end closes the connection")
+    func endlessAnswer() async throws {
+        let client = RTSPClient(configuration: .init(
+            url: try #require(URL(string: "rtsp://127.0.0.1:1/main")), username: "admin", password: "secret"
+        ))
+        await client.handleReceived(data: Data(count: 2 * RTSPMessageParser.maxBody + 1), isComplete: false, error: nil)
+        let error = try #require(await #expect(throws: RTSPError.self) { try await client.awaitResponse() })
+        #expect(ConnectErrorDetail.codes(for: error) == "RTSP 1 caused by Network.NWError 40")
+    }
+
     @Test("The connection of the last address is closed when it fails")
     func lastConnectionCloses() async throws {
         let camera = try await FakeCamera.start { request in

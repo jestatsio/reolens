@@ -349,7 +349,7 @@ public final class LiveVideoPlayer {
         let sdp = try await client.connect()
         guard let video = sdp.firstVideoTrack else { throw RTSPError.noVideoTrack }
         let codec = video.rtpmap?.codec.uppercased() ?? ""
-        let clockRate = Int32(video.rtpmap?.clockRate ?? 90_000)
+        let clockRate = Int32(clamping: video.rtpmap?.clockRate ?? 90_000)
         log.info("Codec=\(codec, privacy: .private) clockRate=\(clockRate)")
 
         try await client.setupVideo()

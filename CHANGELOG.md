@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A recording that stops loading says so** instead of waiting forever.
 - **A camera removed on one device is gone from the others at once.** Reolens
   ends its connection there and deletes its last live picture from the app.
+- **A broken or false answer from a camera no longer ends the app.** Another
+  device on the same network could send one in the camera's place.
+- **Reolens asks when a camera's certificate changes while it is connected.**
+  Until now it asked only if it knew the certificate when it connected.
 
 ## [0.10.5] — 2026-12-24
 
