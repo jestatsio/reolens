@@ -119,6 +119,66 @@ public enum AllRecordingsLoader {
         }
     }
 
+    // MARK: - Details
+
+    /// A camera whose clips' details can be asked for. Cameras of one hub share its `source`.
+    struct ChannelSource: Sendable {
+        let source: any RecordingsDataSource
+        let camera: CameraFilterBar.CameraChannelKey
+        let channelUID: String?
+    }
+
+    /// What else is known about each camera's clips, as each camera is done. Start it
+    /// once `recordings` are on screen and in `index`, because the kinds are added there.
+    ///
+    /// A hub does one search at a time, so cameras with the same source go one after
+    /// another. Devices go side by side. A camera without a clip in `recordings` isn't
+    /// asked. Every other one yields once, also when nothing was found, with its key as
+    /// in `recordings`. All of it stops when nobody reads the stream anymore.
+    static func detailsStream(
+        for recordings: [ScopedRecording],
+        from sources: [ChannelSource],
+        day: Date,
+        index: RecordingIndex?,
+        waitWhileBusy: @escaping @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
+    ) -> AsyncStream<(camera: CameraFilterBar.CameraChannelKey, details: [SearchFile.ID: ClipDetails])> {
+        let clips = Dictionary(grouping: recordings, by: \.cameraKey)
+        let asked = sources.compactMap { channel in
+            // By device and channel, because saved rows can have an older name.
+            clips.first { $0.key.isCamera(channel.camera.deviceID, channel: channel.camera.channel) }
+                .map { (channel: channel, camera: $0.key, files: $0.value.map(\.file)) }
+        }
+        let devices = Array(Dictionary(grouping: asked) { ObjectIdentifier($0.channel.source) }.values)
+
+        return AsyncStream { continuation in
+            let task = Task {
+                await withTaskGroup(of: Void.self) { group in
+                    for device in devices {
+                        group.addTask {
+                            for (channel, camera, files) in device {
+                                if Task.isCancelled { return }
+                                let details = await ClipDetails.load(
+                                    for: files, from: channel.source, channel: camera.channel,
+                                    channelUID: channel.channelUID, day: day, waitWhileBusy: waitWhileBusy,
+                                    onAlarmVideos: { found in
+                                        await index?.mergeAlarmVideos(
+                                            found, cameraID: camera.deviceID, channel: camera.channel, day: day
+                                        )
+                                    }
+                                )
+                                // Cut short, so it would look like nothing was found.
+                                if Task.isCancelled { return }
+                                continuation.yield((camera: camera, details: details))
+                            }
+                        }
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     private static func fetch(
         client: CGIClient,
         camera: CameraFilterBar.CameraChannelKey,

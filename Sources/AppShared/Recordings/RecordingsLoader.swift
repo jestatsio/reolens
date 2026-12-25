@@ -82,8 +82,7 @@ public final class RecordingsLoader {
     private let channelUID: String?
     /// Read by each `reload()`, so it can change while the screen is open.
     var captureRawResponses = false
-    /// Longer than most searches take.
-    var waitWhileBusy: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(2)) }
+    var waitWhileBusy: @MainActor () async -> Void = { await RecordingsLoader.waitForBusyHub() }
     /// 0.6.0 — Identity used by cross-day ingestion. Optional so
     /// existing call sites can adopt the loader without simultaneously
     /// turning on the index; when nil the loader skips index writes.
@@ -237,10 +236,20 @@ public final class RecordingsLoader {
         currentGeneration &+= 1
     }
 
+    /// Longer than most searches take.
+    nonisolated static func waitForBusyHub() async {
+        try? await Task.sleep(for: .seconds(2))
+    }
+
     /// Find the sub-stream `SearchFile` whose time range overlaps the
     /// most with `file`. Stream chunkers can emit ±2–6s offset segment
     /// boundaries, so equality matching fails; longest-overlap wins.
     public func subFileMatch(for file: SearchFile) -> SearchFile? {
+        Self.subFileMatch(for: file, in: subFiles)
+    }
+
+    /// Shared with `ClipDetails`.
+    nonisolated static func subFileMatch(for file: SearchFile, in subFiles: [SearchFile]) -> SearchFile? {
         guard let mainStart = file.startDate, let mainEnd = file.endDate else { return nil }
         var best: (sub: SearchFile, overlap: TimeInterval)?
         for sub in subFiles {
@@ -303,7 +312,7 @@ public final class RecordingsLoader {
         Self.alarmVideos(alarmVideoEntries, overlapping: file)
     }
 
-    private static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
+    private nonisolated static func alarmVideos(_ entries: [BaichuanAlarmVideoFile], overlapping file: SearchFile) -> [BaichuanAlarmVideoFile] {
         guard let fileStart = file.startDate, let fileEnd = file.endDate else {
             return entries.filter { $0.fileName == file.name }
         }
@@ -324,8 +333,8 @@ public final class RecordingsLoader {
     }
 
     /// What triggered `file`, from the first source that knows. Shared with
-    /// the API's recording search.
-    static func detections(
+    /// the API's recording search and `ClipDetails`.
+    nonisolated static func detections(
         for file: SearchFile,
         channel: Int,
         alarmVideos: [BaichuanAlarmVideoFile],
@@ -547,6 +556,10 @@ public protocol RecordingsDataSource: AnyObject, Sendable {
         end: Date,
         channelUID: String?
     ) async throws -> [BaichuanAlarmVideoFile]
+
+    /// The days of this month that have clips, for the calendar's dots.
+    /// Empty when the camera can't say.
+    @MainActor func days(withClipsIn month: Date, channel: Int) async -> Set<Int>
 
     /// Speculative CGI `GetEvents` probe. Returns `.unsupported` when
     /// the firmware doesn't carry a historical event list so the

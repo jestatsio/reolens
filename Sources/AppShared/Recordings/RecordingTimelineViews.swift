@@ -38,8 +38,7 @@ public struct MonthRecordingDensity: View {
         let cal = Calendar.current
         let (year, month) = (cal.component(.year, from: selectedDate),
                              cal.component(.month, from: selectedDate))
-        let status = monthStatuses.first(where: { $0.year == year && $0.mon == month })
-        let daysWithRecordings = Set(status?.daysWithRecordings ?? [])
+        let daysWithRecordings = monthStatuses.days(in: selectedDate, calendar: cal)
         let daysInMonth = cal.range(of: .day, in: .month, for: selectedDate)?.count ?? 30
         let today = cal.component(.day, from: Date())
         let selectedDay = cal.component(.day, from: selectedDate)

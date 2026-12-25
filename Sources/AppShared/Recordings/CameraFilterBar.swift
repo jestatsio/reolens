@@ -28,6 +28,11 @@ public struct CameraFilterBar: View {
             self.channel = channel
             self.label = label
         }
+
+        /// The same camera, whatever its name was when the key was made.
+        func isCamera(_ deviceID: UUID, channel: Int) -> Bool {
+            self.deviceID == deviceID && self.channel == channel
+        }
     }
 
     @Binding public var selected: Set<CameraChannelKey>

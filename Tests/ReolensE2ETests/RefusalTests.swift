@@ -577,6 +577,24 @@ extension EndToEndTests {
             await overBaichuan.disconnect()
         }
 
+        @Test("the calendar's dots are the days of the month that was asked for, and a refusal gives none")
+        func daysWithClips() async throws {
+            await camera.answer("Search", with: .text(#"""
+            [{"cmd":"Search","code":0,"value":{"SearchResult":{"channel":2,"Status":[
+              {"year":2025,"mon":11,"table":"111111111111111111111111111111"},
+              {"year":2025,"mon":12,"table":"0010000000000000000000010000000"}
+            ]}}}]
+            """#), .refused("Search", -17, "rcv failed"))
+            let session = makeSession()
+            let december = try #require(Calendar.gregorian.date(from: DateComponents(year: 2025, month: 12, day: 9)))
+            #expect(await session.days(withClipsIn: december, channel: 2) == [3, 24])
+            #expect(await session.days(withClipsIn: december, channel: 2).isEmpty)
+            await expectRequests(["Login", "Search tok-1", "Search tok-1"])
+            // Nothing was recorded yet, so the camera isn't asked.
+            #expect(await session.days(withClipsIn: Date().addingTimeInterval(40 * 86_400), channel: 2).isEmpty)
+            await expectRequests(["Login", "Search tok-1", "Search tok-1"])
+        }
+
         // MARK: - A refused password, over Baichuan
 
         @Test("Baichuan: a refused password ends the connect, with no login over the web API, and comes back")

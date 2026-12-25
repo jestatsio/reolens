@@ -647,6 +647,8 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
         return alarmVideosForFindCall
     }
 
+    func days(withClipsIn month: Date, channel: Int) async -> Set<Int> { [] }
+
     func getEvents(channel: Int, start: Date, end: Date) async -> RecordingsEventsOutcome {
         defer { eventsSignal.release() }
         return eventsResult

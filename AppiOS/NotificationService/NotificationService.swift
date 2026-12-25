@@ -427,7 +427,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         case "vehicle":
             return "Vehicle detected"
         case "dog_cat", "pet":
-            return "Pet detected"
+            return "Animal detected"
         case "face":
             return "Face detected"
         case "package":
