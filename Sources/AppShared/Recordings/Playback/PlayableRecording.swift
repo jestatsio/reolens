@@ -47,6 +47,10 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
     /// a login, and a clip that plays from this device doesn't wait for that.
     private(set) var lowOnCamera: SearchFile?
 
+    /// The search for the Low clip, when High plays because it took too long. Whoever shows
+    /// the clip adds what it finds, and cancels it when the clip closes.
+    var lateLow: Task<SearchFile?, Never>?
+
     /// The High clip's name on the camera, also when only a bookmark knows it.
     var highName: String? { highQuality?.file?.name ?? bookmarkedName }
     private var bookmarkedName: String?
@@ -174,6 +178,11 @@ public struct PlayableRecording: Identifiable, Hashable, Sendable {
         case .high:
             highQuality = Variant(url: url, file: highQuality?.file)
         }
+    }
+
+    /// What `lateLow` has found.
+    mutating func add(low file: SearchFile) {
+        if lowQuality == nil { lowOnCamera = file }
     }
 
     /// What is known by now about the same clip, when it is opened again.

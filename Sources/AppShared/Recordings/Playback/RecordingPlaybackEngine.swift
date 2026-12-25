@@ -146,6 +146,9 @@ public final class RecordingPlaybackEngine {
     /// Makes `quality` available, once its address on the camera is known.
     func add(_ quality: RecordingQuality, at url: URL) { recording.add(quality, at: url) }
 
+    /// The Low clip was found while High plays, and goes on playing.
+    func add(low file: SearchFile) { recording.add(low: file) }
+
     /// What is known by now about the same clip.
     func add(from newer: PlayableRecording) { recording.add(from: newer) }
 

@@ -42,6 +42,10 @@ final class ClipPlayback {
         startedAt = Date()
         engine.start()
         count()
+        guard let search = recording.lateLow else { return }
+        Task { [weak engine] in
+            if let low = await search.value { engine?.add(low: low) }
+        }
     }
 
     func close() {
@@ -101,6 +105,7 @@ final class ClipPlayback {
     /// The clip that is open closes.
     private func leave() {
         forgetRequests()
+        engine?.recording.lateLow?.cancel()
         engine?.stop()
     }
 

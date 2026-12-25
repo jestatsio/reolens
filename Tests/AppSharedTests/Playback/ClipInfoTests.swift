@@ -195,6 +195,27 @@ struct ClipWindowsTests {
         #expect(windows.choice(for: first)?.number == 2)
     }
 
+    @Test("the window of a clip keeps its own search for the Low one, and a second search ends")
+    func lateLow() throws {
+        let windows = ClipWindows()
+        var clip = try recording("one")
+        func search() -> Task<SearchFile?, Never> {
+            Task {
+                try? await Task.sleep(for: .seconds(3600))
+                return nil
+            }
+        }
+        let first = search(), second = search()
+        defer { first.cancel() }
+        clip.lateLow = first
+        let window = try #require(id(of: windows.open(clip)))
+        clip.lateLow = second
+        _ = windows.open(clip)
+        #expect(second.isCancelled)
+        #expect(!first.isCancelled)
+        #expect(windows.recording(for: window)?.lateLow == first)
+    }
+
     @Test("a window from before the app was last opened has no clip")
     func unknown() {
         let windows = ClipWindows()
@@ -295,6 +316,40 @@ struct ClipPlaybackTests {
         #expect(calls.all == ["one on"])
         playback.close()
         #expect(calls.all == ["one on", "one off"])
+    }
+
+    @Test("a Low clip that is found while High plays can be chosen then, and nothing switches by itself")
+    func lateLow() async throws {
+        let answer = AsyncSignal(), low = try file("low"), playback = playback(Calls())
+        var clip = try recording("one", high: file("high"))
+        clip.lateLow = Task {
+            await answer.wait()
+            return low
+        }
+        playback.open(clip)
+        #expect(playback.engine?.recording.lowOnCamera == nil)
+        answer.release()
+        await waitUntil { playback.engine?.recording.lowOnCamera != nil }
+        #expect(playback.engine?.recording.lowOnCamera == low)
+        #expect(playback.engine?.currentQuality == .high)
+        #expect(playback.engine?.recording.availableQualities == [.high])
+        playback.close()
+    }
+
+    @Test("the search for the Low clip ends when the clip closes, or when another one opens", arguments: [true, false])
+    func lateLowEnds(closes: Bool) async throws {
+        let playback = playback(Calls())
+        var clip = try recording("one", high: file("high"))
+        let search = Task<SearchFile?, Never> {
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        }
+        clip.lateLow = search
+        playback.open(clip)
+        #expect(!search.isCancelled)
+        if closes { playback.close() } else { playback.open(try recording("two")) }
+        #expect(search.isCancelled)
+        playback.close()
     }
 
     /// Plays from this device, until the file is gone.

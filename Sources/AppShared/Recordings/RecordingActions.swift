@@ -182,6 +182,7 @@ final class RecordingActions {
                 let origin = source(of: item, camera: camera, prefersCopy: prefersCopy)
                 if var recording = try await recording(of: item, from: origin, quality: quality, camera: camera) {
                     recording.isQualityChosen = isChosen && recording.initialQuality == quality
+                    if Task.isCancelled { recording.lateLow?.cancel() }
                     try Task.checkCancellation()
                     show(recording)
                 }
@@ -216,7 +217,13 @@ final class RecordingActions {
     }
 
     private func show(_ recording: PlayableRecording) {
-        if opensWindows { forWindows.append(ClipForWindow(recording: recording)) } else { nowPlaying = recording }
+        if opensWindows {
+            forWindows.append(ClipForWindow(recording: recording))
+            return
+        }
+        // The same clip again changes nothing for the one that is open, so it keeps its own search.
+        (nowPlaying?.id == recording.id ? recording : nowPlaying)?.lateLow?.cancel()
+        nowPlaying = recording
     }
 
     func takeForWindows() -> [PlayableRecording] {
@@ -229,6 +236,7 @@ final class RecordingActions {
     func cancelPlaying() {
         for task in playTasks.values { task.cancel() }
         playTasks = [:]
+        for clip in forWindows { clip.recording.lateLow?.cancel() }
         forWindows = []
         clearOpening()
     }
@@ -288,16 +296,20 @@ final class RecordingActions {
             return nil
         case .camera(let file, var details):
             guard let session = camera.session else { return nil }
+            var late: Task<SearchFile?, Never>?, isHandedOver = false
+            defer { if !isHandedOver { late?.cancel() } }
             let copy = localClip(of: item, in: camera.files).map { BookmarkAutoDownloader.localFileURL(for: $0) }
             // Not known on another day, or while the day still loads. Without asking, High would
             // play on a phone that is to save data.
             if quality == .low, copy == nil, details.low == nil, camera.details[file.id] == nil {
-                details.low = await lowClip(of: file, channel: item.camera.channel, on: session)
+                (details.low, late) = await lowClip(of: file, channel: item.camera.channel, on: session)
                 try Task.checkCancellation()
             }
-            let recording = try await self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
+            var recording = try await self.recording(of: file, details, item, copy: copy, quality: quality, session: session)
             try Task.checkCancellation()
             if case .bookmark(let bookmark) = item.content { download(bookmark, named: file.name, from: session) }
+            recording.lateLow = late
+            isHandedOver = true
             return recording
         case .named(let name, let bookmark):
             // A bookmark covers its whole recording.
@@ -308,21 +320,34 @@ final class RecordingActions {
         }
     }
 
-    /// Nil when the camera has none, doesn't say, or takes too long.
-    private func lowClip(of file: SearchFile, channel: Int, on session: CameraSession) async -> SearchFile? {
-        // Whoever is first. The other one is left behind, however long it takes to end.
-        let (answers, answer) = AsyncStream.makeStream(of: Optional<SearchFile>.self)
-        let search = Task { answer.yield(await findLow(file, channel, session)) }
+    private enum LowAnswer {
+        /// Nil when the camera has none, or doesn't say.
+        case found(SearchFile?)
+        case takesTooLong
+    }
+
+    /// - Returns: The Low clip, or the search for it when that takes too long: it goes on.
+    private func lowClip(
+        of file: SearchFile, channel: Int, on session: CameraSession
+    ) async -> (low: SearchFile?, late: Task<SearchFile?, Never>?) {
+        // Whoever is first.
+        let (answers, answer) = AsyncStream.makeStream(of: LowAnswer.self)
+        let search = Task { await findLow(file, channel, session) }
+        Task { answer.yield(.found(await search.value)) }
         let limit = Task {
             await lowTakesTooLong()
-            answer.yield(nil)
+            answer.yield(.takesTooLong)
         }
-        defer {
-            search.cancel()
-            limit.cancel()
+        defer { limit.cancel() }
+        for await first in answers {
+            switch first {
+            case .found(let low): return (low, nil)
+            case .takesTooLong: return (nil, search)
+            }
         }
-        for await low in answers { return low }
-        return nil   // Canceled.
+        // Canceled.
+        search.cancel()
+        return (nil, nil)
     }
 
     /// Both qualities are signed up front, so the player can switch between them.

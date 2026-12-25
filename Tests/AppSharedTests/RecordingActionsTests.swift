@@ -239,7 +239,37 @@ struct RecordingActionsTests {
         await waitUntil { actions.nowPlaying != nil }
         #expect(actions.nowPlaying?.initialQuality == .high)
         #expect(actions.nowPlaying?.availableQualities == [.high])
+        #expect((actions.nowPlaying?.lateLow != nil) == tooLong)
         answer.release()
+    }
+
+    @Test("a search for the Low clip that takes too long goes on for the clip that is open")
+    func lateLow() async throws {
+        let answer = AsyncSignal(), low = file("low")
+        let actions = lowActions(limit: {}) { _ in
+            await answer.wait()
+            return low
+        }
+        actions.play(clip(file("high")), in: .low, camera: camera(session()))
+        await waitUntil { actions.nowPlaying != nil }
+        let search = try #require(actions.nowPlaying?.lateLow)
+        #expect(!search.isCancelled)
+        answer.release()
+        #expect(await search.value == low)
+    }
+
+    @Test("a search for the Low clip ends when another clip opens in its place")
+    func lateLowReplaced() async throws {
+        let actions = lowActions(limit: {}) { _ in
+            await Self.never()
+            return nil
+        }
+        actions.play(clip(file("one")), in: .low, camera: camera(session()))
+        await waitUntil { actions.nowPlaying != nil }
+        let search = try #require(actions.nowPlaying?.lateLow)
+        actions.play(clip(file("two")), in: .high, camera: camera(session()))
+        await waitUntil { actions.nowPlaying?.displayName == "two" }
+        #expect(search.isCancelled)
     }
 
     @Test("nobody is asked for a Low clip when High was chosen, or when it is known that there is none")
