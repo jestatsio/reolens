@@ -47,7 +47,7 @@ struct AIDescriptionsSection: View {
             if let reason = status.reason { Text(reason) }
             if let writer = status.writer { Text(writer).foregroundStyle(.secondary) }
         } footer: {
-            Text("Beta. Descriptions can be wrong. Pictures are read on your own devices.")
+            Text("Beta. Descriptions can be wrong. Pictures are read on your own devices. You can also find descriptions in Spotlight.")
         }
         .onActive {
             checks += 1

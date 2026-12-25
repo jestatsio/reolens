@@ -35,8 +35,8 @@ public struct EventDescription: Codable, Sendable, Hashable {
     }
 }
 
-/// The only place a device keeps description text: one file in the App Group
-/// container, kept 30 days. Device-local, and never logged.
+/// Where a device keeps description text: one file in the App Group container,
+/// kept 30 days. `EventSpotlight` has the only copy. Device-local, and never logged.
 public actor EventDescriptions {
     /// Kept in memory only when the App Group container is unavailable.
     public static let shared = EventDescriptions(

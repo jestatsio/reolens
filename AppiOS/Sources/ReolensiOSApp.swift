@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreSpotlight
 import UIKit
 import CloudKit
 import UserNotifications
@@ -61,6 +62,7 @@ struct ReolensiOSApp: App {
                     // handles the daily fire.
                     await DigestScheduler.shared.reconcileSchedule()
                     DescriptionSwitch.shared.start()
+                    EventSpotlight.start(store: store)
                     Task.detached(priority: .background) {
                         RecordingDownloader.removeOldCache()
                         // Clips that were cut to share them, and that nobody needs anymore.
@@ -84,6 +86,11 @@ struct ReolensiOSApp: App {
                 }
                 .onContinueUserActivity(CameraContinuity.cameraDetailActivityType) { activity in
                     if CameraContinuity.handle(activity: activity) {
+                        home.followRequest()
+                    }
+                }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if EventSpotlight.handle(activity: activity) {
                         home.followRequest()
                     }
                 }
@@ -120,6 +127,8 @@ struct ReolensiOSApp: App {
                         // alive so the "Hub offline" banner clears (or
                         // appears) when the user returns to the app.
                         Task { await HubHealth.shared.refresh() }
+                        // Nothing can be written there while the iPhone is locked.
+                        Task { await EventSpotlight.shared.update() }
                     case .background:
                         // Cancel the periodic loop while backgrounded
                         // so we don't fire snapshot HTTP calls iOS
@@ -186,6 +195,16 @@ private struct CameraSceneHostiOS: View {
             }
             // The main window opens alerts.
             .environment(\.opensAlerts, .none)
+            // Spotlight always uses the window that was used last, and has no way to ask for the
+            // main one as a notification does.
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                guard EventSpotlight.handle(activity: activity) else { return }
+                let main = UIApplication.shared.connectedScenes.first {
+                    $0.activationConditions.prefersToActivateForTargetContentIdentifierPredicate
+                        .evaluate(with: EventNotifier.mainWindowID)
+                }
+                UIApplication.shared.requestSceneSessionActivation(main?.session, userActivity: nil, options: nil)
+            }
         case .digest:
             RootView()
         case .clip(let id):
