@@ -13,8 +13,8 @@ struct ClipPictureView: View {
     private let request: ClipPictureRequest
     private let source: ClipPictures.Source?
     private let offers: Offers
-    /// Only what this device already has. Nothing asks the camera for it.
-    @State private var lastPicture: Data?
+    /// Only while the clip has no picture of its own.
+    @State private var lastPicture: LastPictures.Picture?
 
     /// Without a `source` it waits and loads nothing. Pass one as soon as it is known
     /// where the picture can come from.
@@ -27,6 +27,7 @@ struct ClipPictureView: View {
 
     var body: some View {
         let picture = ClipPictures.shared.picture(for: request)
+        let isReady = picture.isReady
         Rectangle()
             .fill(.quaternary)
             .aspectRatio(16.0 / 9, contentMode: .fit)
@@ -35,7 +36,9 @@ struct ClipPictureView: View {
                     if case .ready(let jpeg) = picture {
                         FilledPicture(jpeg: jpeg)
                     } else if let lastPicture {
-                        FilledPicture(jpeg: lastPicture)
+                        Image(decorative: lastPicture.image, scale: 1)
+                            .resizable()
+                            .scaledToFill()
                             .overlay(.black.opacity(0.55))
                     }
                 }
@@ -60,14 +63,19 @@ struct ClipPictureView: View {
             .onChange(of: request) { old, new in
                 if old.camera != new.camera || old.channel != new.channel { lastPicture = nil }
             }
-            .task(id: request) {
-                let picture = await Self.lastPicture(of: request.camera, channel: request.channel)
+            .task(id: isReady ? nil : request) {
+                guard !isReady else {
+                    lastPicture = nil
+                    return
+                }
+                let picture = await ClipPictures.shared.lastPictures.picture(of: request.camera, channel: request.channel)
                 // The view can show another camera by now.
                 if !Task.isCancelled { lastPicture = picture }
             }
     }
 
-    /// Not on the main actor, so that reading files doesn't hold up scrolling.
+    /// In full, for behind a clip that opens. Not on the main actor, so that reading files
+    /// doesn't hold up scrolling.
     nonisolated static func lastPicture(of camera: UUID, channel: Int) async -> Data? {
         CameraPreviewService.shared.cachedData(cameraID: camera, channel: channel)
     }

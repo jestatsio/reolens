@@ -279,6 +279,30 @@ struct ClipPicturesTests {
         #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
     }
 
+    @Test("A refresh gives the clips on screen their tries back, and asks for no others")
+    func refresh() async {
+        defer { removeFolder() }
+        for _ in 1...2 {
+            pictures.disappeared(door("a"))
+            appear(door("a"))
+            await extractor.finish(door("a"), nil)
+            await waitUntil { pictures.picture(for: door("a")) != .waiting }
+        }
+        appear(door("gone"), yard("x"))
+        pictures.disappeared(door("gone"))
+        await extractor.finish(yard("x"), jpeg)
+        await waitUntil { pictures.picture(for: yard("x")) == .ready(jpeg) }
+        #expect(pictures.picture(for: door("a")) == ClipPictures.Picture.none)
+        let before = extractor.asked.filter { $0 != door("gone") }
+
+        pictures.retryShown()
+        #expect(pictures.picture(for: door("a")) == .waiting)
+        #expect(pictures.picture(for: yard("x")) == .ready(jpeg))
+        await extractor.finish(door("a"), jpeg)
+        await waitUntil { pictures.picture(for: door("a")) == .ready(jpeg) }
+        #expect(extractor.asked.filter { $0 != door("gone") } == before + [door("a")])
+    }
+
     @Test("Without an address there is no picture and nothing is asked for, but that uses up no try")
     func noAddress() async {
         defer { removeFolder() }
