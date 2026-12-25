@@ -127,6 +127,9 @@ public struct DigestDetailView: View {
             HStack(spacing: 0) {
                 ForEach([0, 6, 12, 18], id: \.self) { hour in
                     Text("\(hour):00")
+                        // Large text would break the hour in two.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
