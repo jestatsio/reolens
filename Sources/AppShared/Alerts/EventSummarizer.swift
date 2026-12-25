@@ -81,7 +81,8 @@ public actor EventSummarizer {
             }
         }
         let topTriggers = triggerTotals
-            .sorted { $0.value > $1.value }
+            // Equal counts always in the same order.
+            .sorted { ($0.value, $1.key.label) > ($1.value, $0.key.label) }
             .prefix(3)
             .map { "\($0.value) \($0.key.label.lowercased())" }
         let headline: String = {

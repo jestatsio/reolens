@@ -124,7 +124,10 @@ public struct CameraPreviewImage: View {
     private func relativeLabel(for date: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+        // A new picture says "now", not "in 0s".
+        formatter.dateTimeStyle = .named
+        let now = Date()
+        return formatter.localizedString(for: min(date, now), relativeTo: now)
     }
 
     /// Load the cached data synchronously, then decide whether to refresh.
