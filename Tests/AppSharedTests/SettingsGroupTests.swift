@@ -8,7 +8,7 @@ import os
 @Suite("Settings groups") struct SettingsGroupTests {
     @Test("The groups, in the order they are shown") func order() {
         #expect(SettingsGroup.allCases.map(\.title) == [
-            "Cameras", "Alerts", "Always-on Mac", "Viewing", "iCloud & Passwords", "Advanced", "About"])
+            "Cameras", "Alerts", "Always-on Mac", "AI Descriptions", "Viewing", "iCloud & Passwords", "Advanced", "About"])
     }
     @Test("Every symbol exists", arguments: SettingsGroup.allCases) func symbols(group: SettingsGroup) {
         #expect(NSImage(systemSymbolName: group.systemImage, accessibilityDescription: nil) != nil)
