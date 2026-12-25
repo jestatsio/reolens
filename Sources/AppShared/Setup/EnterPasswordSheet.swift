@@ -55,9 +55,7 @@ public struct EnterPasswordSheet: View {
                     #endif
                 }
                 Section {
-                    Text(store.iCloudKeychainSyncEnabled
-                        ? "Your other devices get this password too, because Share camera passwords is on."
-                        : "This password stays on this device.")
+                    Text(whereItGoes)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -80,6 +78,15 @@ public struct EnterPasswordSheet: View {
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 360)
         #endif
+    }
+
+    private var whereItGoes: String {
+        if store.iCloudKeychainSyncEnabled {
+            return "Your other devices get this password too, because Share camera passwords is on."
+        }
+        return TVCredentialSync.isEnabled
+            ? "Your Apple TV gets this password too, through an encrypted copy in your iCloud."
+            : "This password stays on this device."
     }
 
     private func submit() {

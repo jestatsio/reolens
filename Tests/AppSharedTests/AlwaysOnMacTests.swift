@@ -111,6 +111,7 @@ import Testing
         #expect(status(.off, .unavailable, cameras: []) == GroupStatus("Off"))
         #expect(status(.partial) == GroupStatus("Partly set up", needsAttention: true))
         #expect(status(cameras: [.connecting]) == GroupStatus("Connecting"))
+        #expect(status(cameras: [.notConnected]) == GroupStatus("Connecting"))
         #expect(status() == GroupStatus("Working"))
     }
     @Test("Says Working only when alerts can go out") func problems() {

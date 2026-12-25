@@ -12,14 +12,18 @@ import Testing
         ([.connected(online: 5, of: 5), .failed], GroupStatus("5 of 6 online", needsAttention: true)),
         ([.connected(online: 5, of: 5), .needsPassword], GroupStatus("1 needs a password", needsAttention: true)),
         ([.connected(online: 5, of: 5), .connecting], GroupStatus("Connecting")),
-    ] as [([CameraReach], GroupStatus)])
-    func status(cameras: [CameraReach], expected: GroupStatus) {
+        ([.connected(online: 5, of: 5), .notConnected], GroupStatus("5 online")),
+        ([.notConnected], nil),
+    ] as [([CameraReach], GroupStatus?)])
+    func status(cameras: [CameraReach], expected: GroupStatus?) {
         #expect(CamerasSettings.status(cameras) == expected)
     }
     @Test("A single camera is one row, also before it connects") func single() {
         let porch = ChannelStatus(channel: 0, name: "On camera", online: 1, typeInfo: nil)
         #expect(CamerasSettings.rows(for: entry, channels: []).map(\.title) == ["Home Hub"])
-        #expect(CamerasSettings.rows(for: entry, channels: [porch]).map(\.channel) == [0])
+        #expect(CamerasSettings.rows(for: entry, channels: [porch]).map(\.channel) == [nil])
+        #expect(CamerasSettings.rows(for: entry, channels: []).map(\.id)
+                == CamerasSettings.rows(for: entry, channels: [porch]).map(\.id), "or its open page would close")
     }
     @Test("A hub is one row, then one for each camera") func hub() {
         let rows = CamerasSettings.rows(for: entry, channels: [

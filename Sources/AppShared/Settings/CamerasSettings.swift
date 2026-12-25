@@ -3,13 +3,24 @@ import ReolinkAPI
 
 /// Settings > Cameras: every camera and hub, and a page for each.
 struct CamerasSettings: View {
-    /// One line of the list. `channel` is nil for a hub, and for a camera that
-    /// hasn't connected yet.
+    /// One line of the list. Only a hub's cameras have a `channel`.
     struct Row: Hashable, Identifiable {
-        let cameraID: UUID
-        let channel: Int?
+        /// Stays the same when the camera connects or gets another name. A new one
+        /// would close the open page.
+        struct ID: Hashable {
+            let cameraID: UUID
+            let channel: Int?
+        }
+
+        let id: ID
         let title: String
-        var id: Self { self }
+        var cameraID: UUID { id.cameraID }
+        var channel: Int? { id.channel }
+
+        init(cameraID: UUID, channel: Int? = nil, title: String) {
+            id = ID(cameraID: cameraID, channel: channel)
+            self.title = title
+        }
     }
 
     @Environment(CameraStore.self) private var store
@@ -19,7 +30,8 @@ struct CamerasSettings: View {
         return status(store.orderedCameras().map { store.reach(of: $0.id) })
     }
 
-    nonisolated static func status(_ cameras: [CameraReach]) -> GroupStatus {
+    /// Nil while it isn't known: a camera connects when a screen needs it.
+    nonisolated static func status(_ cameras: [CameraReach]) -> GroupStatus? {
         if cameras.isEmpty { return GroupStatus("None added") }
         let locked = cameras.count { $0 == .needsPassword }
         if locked > 0 {
@@ -27,15 +39,16 @@ struct CamerasSettings: View {
         }
         let online = cameras.map(\.onlineCount).reduce(0, +), offline = cameras.map(\.offlineCount).reduce(0, +)
         if offline > 0 { return GroupStatus("\(online) of \(online + offline) online", needsAttention: true) }
-        return GroupStatus(cameras.contains(.connecting) ? "Connecting" : "\(online) online")
+        if cameras.contains(.connecting) { return GroupStatus("Connecting") }
+        return online == 0 ? nil : GroupStatus("\(online) online")
     }
 
     /// A single camera is one row. A hub is a row too, before those of its cameras.
     nonisolated static func rows(for entry: CameraEntry, channels: [ChannelStatus]) -> [Row] {
         guard channels.count > 1 else {
-            return [Row(cameraID: entry.id, channel: channels.first?.channel, title: entry.displayName)]
+            return [Row(cameraID: entry.id, title: entry.displayName)]
         }
-        return [Row(cameraID: entry.id, channel: nil, title: entry.displayName)]
+        return [Row(cameraID: entry.id, title: entry.displayName)]
             + channels.map { Row(cameraID: entry.id, channel: $0.channel, title: $0.title) }
     }
 
@@ -84,23 +97,46 @@ struct CamerasSettings: View {
 private struct CameraPage: View {
     let row: CamerasSettings.Row
     @Environment(CameraStore.self) private var store
+    @State private var enteringPassword: CameraEntry?
 
     var body: some View {
         // Looked up each time, because Reconnect and a new password make a new session.
         let session = store.session(for: row.cameraID)
         Group {
-            if let session, let channel = session.liveChannels.first(where: { $0.channel == row.channel }) {
+            if let session, let channel = channel(in: session.liveChannels) {
                 ChannelSettingsView(session: session, channel: channel)
             } else if store.cameras.contains(where: { $0.id == row.cameraID }) {
-                Form { CameraSection(cameraID: row.cameraID, channel: nil) }
-                    .formStyle(.grouped)
+                if row.channel == nil {
+                    Form { CameraSection(cameraID: row.cameraID, channel: nil) }
+                        .formStyle(.grouped)
+                } else {
+                    // Not the hub's own section: its name and alerts are for all of its cameras.
+                    ContentUnavailableView(
+                        "Not Connected", systemImage: "video.slash",
+                        description: Text("This camera's settings show up when its hub is connected.")
+                    )
+                }
             } else {
                 ContentUnavailableView("Camera Removed", systemImage: "video.slash")
             }
         }
         .navigationTitle(row.title)
         .toolbarTitleDisplayMode(.inline)
+        .task(id: session.map { ObjectIdentifier($0) }) { await session?.connect() }
+        // Here, so that it stays open when the camera connects and the page changes.
+        .environment(\.enteringPassword, $enteringPassword)
+        .sheet(item: $enteringPassword) { EnterPasswordSheet(entry: $0) }
     }
+
+    /// A single camera is its session's only one.
+    private func channel(in channels: [ChannelStatus]) -> ChannelStatus? {
+        row.channel == nil && channels.count == 1 ? channels[0] : channels.first { $0.channel == row.channel }
+    }
+}
+
+private extension EnvironmentValues {
+    /// Set where a view around the section shows the password sheet.
+    @Entry var enteringPassword: Binding<CameraEntry?>?
 }
 
 /// The first section of a camera's page: its name, whether it works, and its alerts.
@@ -114,6 +150,7 @@ struct CameraSection: View {
     @State private var muting = CameraNotificationPreferences.shared
     @State private var name = ""
     @State private var enteringPassword: CameraEntry?
+    @Environment(\.enteringPassword) private var enteringPasswordOutside
     @FocusState private var isNaming: Bool
 
     var body: some View {
@@ -130,9 +167,13 @@ struct CameraSection: View {
                         .onSubmit(saveName)
                         .onChange(of: entry.displayName, initial: true) { _, saved in name = saved }
                         .onChange(of: isNaming) { if !isNaming { saveName() } }
+                        // Closing the page doesn't always end the editing first.
+                        .onDisappear(perform: saveName)
                     LabeledContent("Status", value: store.reach(of: cameraID).text)
-                    Button(session == nil ? "Enter Password…" : "Change Password…") { enteringPassword = entry }
-                        .sheet(item: $enteringPassword) { EnterPasswordSheet(entry: $0) }
+                    Button(session == nil ? "Enter Password…" : "Change Password…") {
+                        (enteringPasswordOutside ?? $enteringPassword).wrappedValue = entry
+                    }
+                    .sheet(item: $enteringPassword) { EnterPasswordSheet(entry: $0) }
                     if session != nil {
                         Button("Reconnect") { store.reconnect(cameraID) }
                     }

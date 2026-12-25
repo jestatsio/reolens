@@ -77,7 +77,7 @@ Settings > iCloud & Passwords > "Share camera passwords" (`PasswordSharing`) is 
 | `true` | Uploads. Never deletes | On |
 | `false` | **Nothing.** A saved `false` never deletes at launch | "Old copy in iCloud", with Remove |
 
-Only turning the switch off, Remove, or removing a camera deletes the Apple TV copy. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
+Only turning the switch off and Remove delete the Apple TV copy. Removing a camera leaves its copy there until then. A setup from 0.10 with only one of the two reads "Partly set up" and offers Finish.
 
 iCloud Keychain behavior:
 

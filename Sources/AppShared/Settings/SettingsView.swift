@@ -53,6 +53,9 @@ public struct SettingsView<MacTools: View>: View {
                 .id(selection)
         }
         .frame(minWidth: 720, minHeight: 480)
+        // Settings has a window of its own here, so the main window's alerts don't reach it.
+        .passwordSaveAlert(for: store)
+        .cameraListSaveAlert(for: store)
     }
 
     private var found: [SettingsGroup] { SettingsGroup.allCases.filter { $0.matches(search: search) } }
@@ -99,6 +102,7 @@ public struct SettingsView<MacTools: View>: View {
     private func page(for group: SettingsGroup) -> some View {
         Form { content(of: group) }
             .formStyle(.grouped)
+            .connecting(group == .cameras ? store.orderedCameras().compactMap { store.session(for: $0.id) } : [])
             .navigationTitle(group.title)
             .toolbarTitleDisplayMode(.inline)
     }

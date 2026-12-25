@@ -6,6 +6,24 @@ public extension View {
     func reolensAppSheets() -> some View { modifier(AppSheets()) }
 }
 
+extension View {
+    /// Goes on the root of each window where a password can be entered.
+    func passwordSaveAlert(for store: CameraStore) -> some View {
+        alert(
+            "Couldn't save password",
+            isPresented: Binding(
+                get: { store.passwordSaveError != nil },
+                set: { if !$0 { store.passwordSaveError = nil } }
+            ),
+            presenting: store.passwordSaveError
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text($0.message)
+        }
+    }
+}
+
 private struct AppSheets: ViewModifier {
     @Environment(CameraStore.self) private var store
 
@@ -20,18 +38,7 @@ private struct AppSheets: ViewModifier {
                 get: { store.pendingDigestDay.map(DigestDay.init) },
                 set: { store.pendingDigestDay = $0?.day }
             )) { DigestDetailView(requestedDay: $0.day) }
-            .alert(
-                "Couldn't save password",
-                isPresented: Binding(
-                    get: { store.passwordSaveError != nil },
-                    set: { if !$0 { store.passwordSaveError = nil } }
-                ),
-                presenting: store.passwordSaveError
-            ) { _ in
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text($0.message)
-            }
+            .passwordSaveAlert(for: store)
             .cameraListSaveAlert(for: store)
     }
 }

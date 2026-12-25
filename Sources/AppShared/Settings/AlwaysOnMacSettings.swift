@@ -45,7 +45,7 @@ struct AlwaysOnMacSettings: View {
         let offline = cameras.map(\.offlineCount).reduce(0, +)
         if offline > 0 { return problem(offline == 1 ? "1 camera is offline" : "\(offline) cameras are offline") }
         if loginItem == .needsApproval { return problem("Can't start at login") }
-        return GroupStatus(cameras.contains(.connecting) ? "Connecting" : "Working")
+        return GroupStatus(cameras.contains(.connecting) || cameras.contains(.notConnected) ? "Connecting" : "Working")
     }
 
     var body: some View {

@@ -113,6 +113,8 @@ enum ICloudState: Equatable {
 /// Whether a camera or hub can be reached, and how many of its cameras.
 enum CameraReach: Equatable {
     case needsPassword, connecting, failed
+    /// Nothing has asked for it yet. A battery camera may be asleep.
+    case notConnected
     case connected(online: Int, of: Int)
 
     /// - Parameters:
@@ -121,7 +123,8 @@ enum CameraReach: Equatable {
     init(status: ConnectionStatus?, channels: [ChannelStatus]) {
         switch status {
         case nil: self = .needsPassword
-        case .disconnected, .connecting: self = .connecting
+        case .disconnected: self = .notConnected
+        case .connecting: self = .connecting
         case .error: self = .failed
         case .connected:
             // A sleeping battery camera wakes up when it's needed.
@@ -135,7 +138,7 @@ extension CameraReach {
     /// How many cameras can't be reached. One that is still connecting doesn't count.
     var offlineCount: Int {
         switch self {
-        case .needsPassword, .connecting: 0
+        case .needsPassword, .connecting, .notConnected: 0
         case .failed: 1
         case .connected(let online, let count): count - online
         }
@@ -149,6 +152,7 @@ extension CameraReach {
         switch self {
         case .needsPassword: "Needs a password"
         case .connecting: "Connecting"
+        case .notConnected: "Not connected"
         case .failed: "Offline"
         case .connected(let online, let count):
             count > 1 ? "\(online) of \(count) online" : online == 1 ? "Online" : "Offline"
