@@ -18,8 +18,8 @@ plan for 0.11 in [0.11.0-plan.md](0.11.0-plan.md).
   they happen are in the Local API and in `reolens-cli events`.
 - **Signed downloads of `reolens-cli`.** They need a Developer ID certificate.
   Until then, the first start needs one extra command.
-- **Snapshots and recordings from cameras with their web access off.** Live
-  video, alerts and moving the camera work today.
+- **Snapshots, recordings and settings of cameras with their web access off.**
+  Live video, talk, alerts and moving the camera work today.
 
 ## Under consideration
 
@@ -30,10 +30,11 @@ plan for 0.11 in [0.11.0-plan.md](0.11.0-plan.md).
 
 - **Accessibility:** VoiceOver, the largest text sizes and contrast on every
   screen.
-- **Time to first video,** measured on real devices and kept in
-  [perf-baselines](perf-baselines/README.md).
-- **Test coverage.** `Scripts/coverage-gate.sh` lets no part of the package
-  fall below its last value.
+- **Time to first video.** How to measure it is in
+  [perf-baselines](perf-baselines/README.md). Measurements on real devices
+  are still missing.
+- **Test coverage.** `Scripts/coverage-gate.sh` stops a change that lowers one
+  of the four main libraries by more than one percentage point.
 - **Smaller files.** `CameraStore`, `EventNotifier` and `CameraSession` are
   the largest ones left.
 

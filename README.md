@@ -90,7 +90,7 @@ Requires Xcode 27 + Swift 6.4.
    type an address. The rest is auto-detected, including cameras that ship
    with their web API turned off.
 3. **Pick a camera** to view it, and use the toolbar layout picker to switch
-   between adaptive / spotlight / 2×2 → 4×4 grids.
+   between adaptive / spotlight / 2×2 → 5×5 grids.
 
 Drag tiles to rearrange; right-click for "Make primary", "Rotate", and
 per-channel settings.
@@ -109,7 +109,7 @@ reolens-cli events --types person
 ```
 
 AI agents get the typed-tool version over MCP
-(`reolens-cli mcp-server`). Install the universal binary from the
+(`reolens-cli mcp-server`). Install the Apple silicon binary from the
 [latest release](https://github.com/jestatsio/reolens/releases/latest),
 or `swift run reolens-cli` from a checkout. Camera passwords never
 enter the CLI — it holds only the API token.

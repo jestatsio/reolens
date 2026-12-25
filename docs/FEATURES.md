@@ -13,7 +13,8 @@ Mac, iPhone and iPad have the same features unless a line says otherwise.
   in to all of them with one password.
 - **Cameras with their web access off work, too.** Newer firmware ships that
   way. Reolens then uses the camera's own protocol (Baichuan, port 9000) for
-  live video, alerts and moving the camera.
+  live video, talk, alerts and moving the camera. Recordings, still pictures
+  and the camera's own settings need web access.
 - **A demo home** shows the app with invented cameras. It needs no camera
   and saves nothing.
 - **A camera that moved** to another address keeps its name, password and
@@ -26,8 +27,8 @@ Mac, iPhone and iPad have the same features unless a line says otherwise.
 - **Hardware-decoded video** (H.264 and H.265), with zoom up to 4x. On iPhone
   and iPad also Picture in Picture.
 - **Controls over the video** that fade out: one round pad moves the camera
-  in eight directions, next to zoom, focus, saved positions and patrols.
-  Only what a camera can do is shown.
+  in up to eight directions, next to zoom, focus and talk. If a camera says
+  what it can do, only those controls are shown.
 - **Talk** through cameras that have a speaker.
 - **Battery cameras** wake when you open them.
 - **Windows.** Any camera opens in its own window on Mac and iPad. On a
@@ -39,11 +40,11 @@ Mac, iPhone and iPad have the same features unless a line says otherwise.
 - **Each day as pictures,** sorted by the time of day, for one camera or all
   of them, with one calendar and one filter for people, vehicles, animals
   and more.
-- **A clip opens large,** with its details beside it. Its timeline marks
-  every detection.
+- **A clip opens large.** Its details are beside it on the Mac, and one tap
+  away on iPhone and iPad. Its timeline marks every detection.
 - **Search in your own words:** "vehicles yesterday at the driveway". Fixed
   rules on your device read the type, date and camera.
-- **Follow the Action (Beta)** plays one camera after another, wherever
+- **Follow the Action** plays one camera after another, wherever
   something moved next, over a shared timeline.
 - **Bookmarks** keep a clip on your device for watching offline.
 - **Save or share** a clip as an MP4.
@@ -54,18 +55,20 @@ Mac, iPhone and iPad have the same features unless a line says otherwise.
   other motion. A tap opens the recording, or live video for a new alert.
 - **Always-on Mac.** One switch lets a Mac that stays on watch your cameras
   and send alerts to your iPhone and iPad, through your own private iCloud.
-- **Activity** lists every alert and finds one again by camera and type.
+- **Activity** lists the alerts, also those that were held back and why.
+  Filter them by camera, by status, or by where they came from.
 - **You choose** which cameras alert you, and what for. A daily summary counts
-  what happened the day before.
+  the alerts this device got the day before.
 - **Schedules and privacy zones** in each camera's settings: when it records,
-  when motion counts, and which parts of the picture it ignores.
+  when motion counts, and which parts of the picture are blacked out, live
+  and in recordings.
 
 ## AI Descriptions (Beta)
 
 Off until you turn it on. Apple's model on your own Mac, iPhone or iPad then
 describes in a sentence what an alert or an open clip shows. No picture goes
 to a cloud model. The sentences are also in search and today's summary, and
-alerts can be found by them in Spotlight.
+they can be found in Spotlight.
 
 It needs a device with Apple Intelligence. What is stored where is in
 [SECURITY.md](../SECURITY.md).
@@ -73,9 +76,9 @@ It needs a device with Apple Intelligence. What is stored where is in
 ## Around the system
 
 - **Widgets:** several cameras, one camera, the last motion and the daily
-  summary. On iPhone and iPad also a control that opens a camera.
-- **Live Activities** on iPhone, with the Dynamic Island, while a camera sees
-  motion.
+  summary. A control in Control Center opens a camera.
+- **Live Activities** on iPhone and iPad while a camera sees motion, on
+  iPhone also in the Dynamic Island.
 - **Shortcuts and Siri:** open a camera, show today's events, mute a camera's
   alerts.
 - **iCloud** keeps your camera list and layout the same on all your devices.
@@ -94,8 +97,9 @@ Turn on **Developer Mode** in Settings > Advanced first.
 
 - **Local API:** list cameras, take snapshots, move a camera, search and
   save recordings, watch live, and follow alerts as they happen. It stays on
-  that Mac unless you open it to your network, and needs a token. See
-  [docs/api](api/README.md).
-- **`reolens-cli`** does the same in Terminal, and with
-  `reolens-cli mcp-server` in Claude Code, Codex, Cursor and other AI agents.
-  An agent can get a token that only looks. See [cli-mcp.md](cli-mcp.md).
+  that Mac unless you open it to your network, and needs a token. It can also
+  call up saved positions and start patrols. See [docs/api](api/README.md).
+- **`reolens-cli`** does the same in Terminal. `reolens-cli mcp-server` offers
+  it to Claude Code, Codex, Cursor and other AI agents, except for alerts as
+  they happen. An agent can get a token that only lists cameras and takes
+  snapshots, and recordings only if you allow it. See [cli-mcp.md](cli-mcp.md).
