@@ -1,105 +1,105 @@
 # Features
 
-The full feature surface of Reolens. For a quick overview see the
-[README](../README.md); for the per-release history see
-[CHANGELOG.md](../CHANGELOG.md).
+What Reolens does, by topic. The [README](../README.md) has the short
+version, [CHANGELOG.md](../CHANGELOG.md) the history.
 
-## Live viewing
+Mac, iPhone and iPad have the same features unless a line says otherwise.
+[Apple TV and Apple Watch](#apple-tv-and-apple-watch) show a part of them.
 
-- **Multi-camera grids** with adaptive layout, spotlight, and fixed 2×2
-  → 5×5 presets. Drag-and-drop reorder. Per-camera rotation.
-- **Hardware-decoded RTSP** (H.264 / H.265) via VideoToolbox. FLV / JPEG
-  fallback when the stream renegotiates.
-- **Picture-in-Picture, pinch-to-zoom, drag-to-pan** on iOS / iPadOS.
-- **Two-way talkback** on supported cameras.
-- **Full PTZ** — all 17 ops (pan / tilt / zoom / focus / presets /
-  patrols) from a dedicated control bar.
-- **Battery cameras** wake on the first tap; the single-camera detail
-  view auto-wakes on appear so you don't tap twice.
-- **Cameras with their web API off just work** (0.9.0) — newer firmware
-  that ships HTTP/HTTPS disabled connects automatically over Baichuan
-  (port 9000) with live video, motion/AI events, and PTZ; Reolens
-  remembers which control plane each camera answers on.
+## Getting started
+
+- **Setup leads to live video.** Reolens looks for Reolink cameras, hubs and
+  NVRs on your network and lists them by name. Choose several, and it signs
+  in to all of them with one password.
+- **Cameras with their web access off work, too.** Newer firmware ships that
+  way. Reolens then uses the camera's own protocol (Baichuan, port 9000) for
+  live video, talk, alerts and moving the camera. Recordings, still pictures
+  and the camera's own settings need web access.
+- **A demo home** shows the app with invented cameras. It needs no camera
+  and saves nothing.
+- **A camera that moved** to another address keeps its name, password and
+  settings with "Change Address…".
+
+## Live
+
+- **All cameras at once,** in an adaptive grid, with one large picture, or
+  2 × 2 to 5 × 5. Drag to rearrange, and rotate a camera that hangs sideways.
+- **Hardware-decoded video** (H.264 and H.265), with zoom up to 4x. On iPhone
+  and iPad also Picture in Picture.
+- **Controls over the video** that fade out: one round pad moves the camera
+  in up to eight directions, next to zoom, focus and talk. If a camera says
+  what it can do, only those controls are shown.
+- **Talk** through cameras that have a speaker.
+- **Battery cameras** wake when you open them.
+- **Windows.** Any camera opens in its own window on Mac and iPad. On a
+  folded iPhone with iOS 27.1, video is on one half and the controls on the
+  other.
 
 ## Recordings
 
-- **Per-camera Recordings tab** with a day-density calendar, a per-day
-  timeline strip with AI-event ticks, and a player that scrubs with a
-  thumbnail rail.
-- **All Recordings** view that fans across every channel — and across
-  hubs — into one chronological feed. Filter by AI tag or by camera.
-- **Cross-day natural-language search** ("packages this week",
-  "vehicles yesterday at the driveway"). Plain keyword rules read the
-  detection type, date and camera or hub name on your device.
-- **Bookmarks** — long-press / right-click / swipe to bookmark without
-  playing. The clip downloads in the background so it's available
-  offline; Wi-Fi by default, cellular toggle in Settings.
+- **Each day as pictures,** sorted by the time of day, for one camera or all
+  of them, with one calendar and one filter for people, vehicles, animals
+  and more.
+- **A clip opens large.** Its details are beside it on the Mac, and one tap
+  away on iPhone and iPad. Its timeline marks every detection.
+- **Search in your own words:** "vehicles yesterday at the driveway". Fixed
+  rules on your device read the type, date and camera.
+- **Follow the Action** plays one camera after another, wherever
+  something moved next, over a shared timeline.
+- **Bookmarks** keep a clip on your device for watching offline.
+- **Save or share** a clip as an MP4.
 
-## Notifications
+## Alerts and activity
 
-- **Rich motion / AI notifications** with the trigger frame, not just
-  text. Tap to jump straight to the clip.
-- **CloudKit-relayed background pushes** to iOS / iPadOS — events ride
-  through *your own* iCloud private database, no Reolens server.
-- **Per-camera mute** (default on, iCloud-synced) and **per-AI-tag
-  filters**. **Notification diagnostics** screen + a 1,000-record
-  rolling **notification log** so silent-push issues are self-
-  diagnosing. **Overnight digest** — local notification at a user-
-  configurable hour summarizing the previous day's events.
+- **Alerts with a picture** when a camera sees a person, vehicle, animal or
+  other motion. A tap opens the recording, or live video for a new alert.
+- **Always-on Mac.** One switch lets a Mac that stays on watch your cameras
+  and send alerts to your iPhone and iPad, through your own private iCloud.
+- **Activity** lists the alerts, also those that were held back and why.
+  Filter them by camera, by status, or by where they came from.
+- **You choose** which cameras alert you, and what for. A daily summary counts
+  the alerts this device got the day before.
+- **Schedules and privacy zones** in each camera's settings: when it records,
+  when motion counts, and which parts of the picture are blacked out, live
+  and in recordings.
 
-## Schedules
+## AI Descriptions (Beta)
 
-- **Recording schedule editor** — visual 7×24 weekly grid of when each
-  camera writes to storage. Reads / writes via Reolink's `Rec` CGI
-  command; degrades to read-only on firmware that doesn't expose it.
-- **Motion-detection schedule** with **per-AI-tag overrides** — set
-  the channel-level "when can alarms fire" window, then override per
-  tag (e.g. quiet `vehicle` overnight while still alerting on
-  `people`).
-- **Motion privacy zones** — draw rectangles on the live frame;
-  written back via `SetMask` with graceful local-only fallback.
+Off until you turn it on. Apple's model on your own Mac, iPhone or iPad then
+describes in a sentence what an alert or an open clip shows. No picture goes
+to a cloud model. The sentences are also in search and today's summary, and
+they can be found in Spotlight.
 
-## Platform polish
+It needs a device with Apple Intelligence. What is stored where is in
+[SECURITY.md](../SECURITY.md).
 
-- **Stage Manager / multi-window** on iPad + macOS. "Open in New
-  Window" on any camera row.
-- **Home Screen / Lock Screen / Control Center widgets** on iOS /
-  iPadOS.
-- **Live Activities + Dynamic Island** on iOS for in-flight motion
-  events. Hub-grouped — multiple events on the same hub merge into
-  one Live Activity rather than stacking.
-- **Liquid Glass throughout** — toolbars, sidebars, chips, badges,
-  popovers, sheets, HUDs all use the iOS 26 / macOS 26
-  `.glassEffect()` material via centralized design tokens.
-- **iCloud sync** — camera list, grid layout, channel order, and
-  rotations sync across your Apple devices. Passwords stay per-
-  device in Keychain by default; optional iCloud Keychain sync is in
-  Settings.
-- **Shortcuts & Siri** — "Hey Siri, open the Front Door camera in
-  Reolens." Three App Intents: Open Camera, Show Today's Events,
-  Mute Camera Notifications.
-- **Auto-updates** — App Store and TestFlight on every Apple platform.
+## Around the system
 
-## Local REST API (macOS, opt-in)
+- **Widgets:** several cameras, one camera, the last motion and the daily
+  summary. A control in Control Center opens a camera.
+- **Live Activities** on iPhone and iPad while a camera sees motion, on
+  iPhone also in the Dynamic Island.
+- **Shortcuts and Siri:** open a camera, show today's events, mute a camera's
+  alerts.
+- **iCloud** keeps your camera list and layout the same on all your devices.
+  Passwords stay on each device unless you turn on "Share camera passwords".
 
-A clean, versioned `/v1` HTTP API — list cameras, pull snapshots, move
-PTZ, search recordings, watch a live MJPEG stream, and follow a live
-motion/AI event stream (SSE). Turn it on under **Settings → Advanced →
-Developer Mode → Local API**. It stays on that Mac unless you open it to
-your LAN, is secured with bearer tokens (full access, or snapshot-only for
-AI agents), is off by default, and adds no dependencies (no Reolens
-server — it runs on your own Mac). Built for Home Assistant, Shortcuts,
-and scripts. Full contract in [docs/api/](api/README.md).
+## Apple TV and Apple Watch
 
-## Command line + AI agents (macOS, opt-in)
+- **Apple TV** shows your cameras live, in a grid or full screen. It gets them
+  from your iPhone, iPad or Mac when "Share camera passwords" is on.
+- **Apple Watch** shows the latest picture of each camera and the motion of the
+  last 24 hours, sent by your iPhone. It doesn't connect to a camera.
 
-- **`reolens-cli`** (0.10.0) — a native terminal client for the same
-  contract: list cameras, save snapshots, timed PTZ jogs, recording
-  search and download, settings, reboot, a fleet-wide `doctor`, and a live event
-  follow mode. JSON envelopes by default, `--output text` for humans,
-  scriptable exit codes. Ships as a universal binary on each GitHub
-  Release; talks only to your Mac's Local API with its bearer token.
-- **MCP server** — `reolens-cli mcp-server` exposes typed tools
-  (`cameras_list`, `camera_snapshot`, `recordings_search`, …) over stdio so
-  Claude Code, Codex, Cursor, and other MCP clients can drive your
-  cameras in plain language. Setup in [cli-mcp.md](cli-mcp.md).
+## For developers (Mac)
+
+Turn on **Developer Mode** in Settings > Advanced first.
+
+- **Local API:** list cameras, take snapshots, move a camera, search and
+  save recordings, watch live, and follow alerts as they happen. It stays on
+  that Mac unless you open it to your network, and needs a token. It can also
+  call up saved positions and start patrols. See [docs/api](api/README.md).
+- **`reolens-cli`** does the same in Terminal. `reolens-cli mcp-server` offers
+  it to Claude Code, Codex, Cursor and other AI agents, except for alerts as
+  they happen. An agent can get a token that only lists cameras and takes
+  snapshots, and recordings only if you allow it. See [cli-mcp.md](cli-mcp.md).
