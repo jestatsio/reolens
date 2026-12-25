@@ -94,6 +94,12 @@ public struct PrivacyZoneEditorView: View {
             let frame = frameForZone(zone, in: proxy.size, dragOffset: dragOffsets[zone.id] ?? .zero)
             RoundedRectangle(cornerRadius: 6)
                 .fill(.red.opacity(0.20))
+                .accessibilityElement()
+                .accessibilityLabel("Zone \(index + 1)")
+                .accessibilityValue(RectEditor.place(of: zone))
+                .accessibilityActions {
+                    if isEditing { changes(to: zone) }
+                }
                 .overlay {
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(.red, lineWidth: 1.5)
@@ -119,6 +125,17 @@ public struct PrivacyZoneEditorView: View {
                 .position(x: frame.midX, y: frame.midY)
                 .gesture(moveGesture(zone: zone, in: proxy.size), isEnabled: isEditing)
         }
+    }
+
+    /// What VoiceOver, Voice Control and Switch Control offer in place of dragging.
+    @ViewBuilder
+    private func changes(to zone: PrivacyZone) -> some View {
+        Button("Move Left") { model.update(id: zone.id) { $0 = RectEditor.translate($0, dx: -0.1, dy: 0) } }
+        Button("Move Right") { model.update(id: zone.id) { $0 = RectEditor.translate($0, dx: 0.1, dy: 0) } }
+        Button("Move Up") { model.update(id: zone.id) { $0 = RectEditor.translate($0, dx: 0, dy: -0.1) } }
+        Button("Move Down") { model.update(id: zone.id) { $0 = RectEditor.translate($0, dx: 0, dy: 0.1) } }
+        Button("Make Larger") { model.update(id: zone.id) { $0 = RectEditor.scale($0, by: 1.25) } }
+        Button("Make Smaller") { model.update(id: zone.id) { $0 = RectEditor.scale($0, by: 0.8) } }
     }
 
     @ViewBuilder

@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   choose Move Up or Move Down in a camera's menu.
 - **Change a camera's address.** When a camera or hub can't be reached, "Change
   Address…" moves it to its new address. It keeps its name, password and settings.
+- **Privacy zones without drawing.** "Add Zone in the Middle" adds one, and
+  VoiceOver, Voice Control and Switch Control can move it and change its size.
 
 ### Changed
 
@@ -89,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A clip opens large, with its details beside it.** On the Mac it gets its own
   window, and you can open several. On iPhone and iPad the day's other clips are
   one tap away.
+- **Widgets, Live Activities and the menu bar read well with VoiceOver,** and
+  the kinds of problems in Diagnostics are buttons of their own.
 - **Removing a camera asks first.**
 - **The daily summary and the changed-certificate question look like the rest of
   the system,** with larger text that follows your text size. VoiceOver reads the
