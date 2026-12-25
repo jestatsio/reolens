@@ -103,6 +103,9 @@ public final class RecordingsLoader {
     /// publishing — a stale reload (rapid date flip) is dropped on the
     /// floor rather than overwriting the latest day's data.
     private var currentGeneration: Int = 0
+    /// The Low clips and the alarms of the day. They wait in the hub's line for searches,
+    /// where those of a day that nobody looks at anymore would hold up the next one.
+    @ObservationIgnored private var lookups: [Task<Void, Never>] = []
     /// Only the last of two that overlap may set `details`.
     private var detailsRevision = 0
 
@@ -139,7 +142,7 @@ public final class RecordingsLoader {
     /// reload's published writes via the generation counter, then runs
     /// the canonical main → sub + parallel-enrichment sequence.
     public func reload() async {
-        currentGeneration &+= 1
+        cancel()
         let generation = currentGeneration
 
         phase = .loading
@@ -218,7 +221,7 @@ public final class RecordingsLoader {
             // `cameraID` wasn't supplied (call sites that haven't
             // opted in yet).
             ingestIntoIndex(sortedFiles, day: start)
-        case .failure(let message), .busy(let message):
+        case .failure(let message), .busy(let message), .unreachable(let message):
             publishError(message, generation: generation)
             return
         }
@@ -226,21 +229,25 @@ public final class RecordingsLoader {
         // Background enrichment — three parallel tasks. Each guards
         // its publication against the generation counter so a stale
         // reload never decorates the newer day's rows.
-        Task { @MainActor [weak self] in
+        let lowClips: Task<Void, Never> = Task { @MainActor [weak self] in
             await self?.loadSubStream(start: start, end: end, generation: generation)
         }
         Task { @MainActor [weak self] in
             await self?.loadEvents(start: start, end: end, generation: generation)
         }
-        Task { @MainActor [weak self] in
+        let alarms: Task<Void, Never> = Task { @MainActor [weak self] in
             await self?.loadAlarmVideos(start: start, end: end, generation: generation)
         }
+        lookups = [lowClips, alarms]
     }
 
     /// Cancel any in-flight reload by bumping the generation. Already-
     /// scheduled `Task`s will detect the mismatch and drop their writes.
+    /// The day's searches also leave the hub's line.
     public func cancel() {
         currentGeneration &+= 1
+        for lookup in lookups { lookup.cancel() }
+        lookups = []
     }
 
     /// Longer than most searches take.
@@ -349,7 +356,7 @@ public final class RecordingsLoader {
     }
 
     private func loadSubStream(start: Date, end: Date, generation: Int) async {
-        func search() async -> RecordingsSearchOutcome {
+        let outcome = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
             await source.search(
                 channel: channel,
                 streamType: "sub",
@@ -358,15 +365,7 @@ public final class RecordingsLoader {
                 captureRaw: false
             )
         }
-        var outcome = await search()
         guard generation == currentGeneration else { return }
-        // As for the High clips. Not `askingTwice`, because `cancel()` doesn't cancel this task.
-        if case .busy = outcome {
-            await waitWhileBusy()
-            guard generation == currentGeneration else { return }
-            outcome = await search()
-            guard generation == currentGeneration else { return }
-        }
         subFilesLoading = false
         switch outcome {
         case .success(let subResults, _, _):
@@ -378,7 +377,7 @@ public final class RecordingsLoader {
                 }
             }
             log.info("Sub-stream Search returned \(subResults.count) files")
-        case .failure, .busy:
+        case .failure, .busy, .unreachable:
             log.info("Sub-stream Search unavailable on channel \(self.channel). Falling back to main-only.")
             publish(generation: generation) {
                 self.subFiles = []
@@ -448,6 +447,8 @@ public final class RecordingsLoader {
             // just got back.
             mergeAlarmVideosIntoIndex(entries, day: start)
         } catch {
+            // Canceled, or another day is shown by now.
+            guard generation == currentGeneration else { return }
             log.info("findAlarmVideos for channel \(self.channel) failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
         }
         publish(generation: generation) { self.alarmVideoLoading = false }
@@ -578,6 +579,9 @@ public enum RecordingsSearchOutcome: Sendable {
     /// The hub still does another search, and refused this one. The text is
     /// for the user, as in `failure`.
     case busy(String)
+    /// The device didn't answer at all, so its other cameras won't either. The
+    /// text is for the user, as in `failure`.
+    case unreachable(String)
 }
 
 /// Result of a CGI `GetEvents` probe. Three-state because the

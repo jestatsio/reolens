@@ -81,7 +81,7 @@ public enum AllRecordingsLoader {
                                 for channel in device { continuation.yield(Answer(camera: channel.camera, clips: nil)) }
                                 return
                             }
-                            for channel in device {
+                            for (place, channel) in device.enumerated() {
                                 if Task.isCancelled { return }
                                 let answer = await RecordingsSearchOutcome.askingTwice(waitWhileBusy: waitWhileBusy) {
                                     await source.search(
@@ -90,6 +90,12 @@ public enum AllRecordingsLoader {
                                 }
                                 // Cut short, so it would look as if the camera hadn't answered.
                                 if Task.isCancelled { return }
+                                if case .unreachable = answer {
+                                    log.warning("All Recordings: no connection at channel \(channel.camera.channel)")
+                                    // Each of the others would take as long to give up on.
+                                    for channel in device[place...] { continuation.yield(Answer(camera: channel.camera, clips: nil)) }
+                                    return
+                                }
                                 var clips: [ScopedRecording]?
                                 if case .success(let files, _, _) = answer {
                                     clips = files.map { ScopedRecording(file: $0, cameraKey: channel.camera) }

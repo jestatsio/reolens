@@ -125,7 +125,8 @@ extension CameraSession: RecordingsDataSource {
             return .failure("Couldn't read the camera's response (\(Self.shortDescription(of: decodingError))). The camera firmware may have changed — please report this.")
         } catch {
             log.info("Search failed channel=\(channel) stream=\(streamType, privacy: .public): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
-            return .failure(ConnectFailureMessage.text(for: error))
+            let text = ConnectFailureMessage.text(for: error)
+            return ConnectFailureMessage.isUnreachable(error) && !Task.isCancelled ? .unreachable(text) : .failure(text)
         }
     }
 

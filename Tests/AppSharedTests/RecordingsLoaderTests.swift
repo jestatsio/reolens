@@ -292,6 +292,22 @@ struct RecordingsLoaderTests {
         #expect(loader.subFiles.isEmpty)
     }
 
+    @Test("The lookups of a day are canceled when the screen goes, and when another load starts", arguments: [true, false])
+    func abandonedLookups(leaves: Bool) async {
+        let source = source(answering: found("m1"), .failure("no answer"))
+        source.holdsLookups = true
+        let loader = makeLoader(source: source)
+        await loader.reload()
+        await waitUntil { source.lookupsHeld == 2 }
+
+        if leaves { loader.cancel() } else { await loader.reload() }
+
+        // They only end when they are canceled.
+        await waitUntil { source.lookupsHeld == 0 }
+        #expect(source.lookupsHeld == 0)
+        #expect(loader.subFiles.isEmpty)
+    }
+
     @Test("Any other error is shown at once")
     func otherErrorIsNotRepeated() async {
         let source = source(answering: .failure("no answer"), found("m1"))
@@ -650,6 +666,16 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
     var mainSearchGate: AsyncSignal?
     var subSearchGate: AsyncSignal?
     private(set) var subSearchesStarted = 0
+    /// The search for the Low clips and the one for alarms then last until they are canceled.
+    var holdsLookups = false
+    private(set) var lookupsHeld = 0
+
+    private func holdLookup() async {
+        guard holdsLookups else { return }
+        lookupsHeld += 1
+        try? await Task.sleep(for: .seconds(3600))
+        lookupsHeld -= 1
+    }
 
     var alarmVideosForFindCall: [BaichuanAlarmVideoFile] = []
     var findAlarmVideosError: (any Error)?
@@ -715,6 +741,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
                 : subResults.removeFirst()
             subSearchesStarted += 1
             await subSearchGate?.wait()
+            await holdLookup()
             let finished = ProcessInfo.processInfo.systemUptime
             if recordSearchTimings {
                 searchCalls.append(SearchCall(streamType: "sub", startedAt: started, finishedAt: finished))
@@ -732,6 +759,7 @@ final class FakeRecordingsDataSource: RecordingsDataSource, @unchecked Sendable 
     ) async throws -> [BaichuanAlarmVideoFile] {
         defer { alarmVideosSignal.release() }
         findCalls.append(FindCall(channel: channel, start: start, end: end, uid: channelUID))
+        await holdLookup()
         if let findAlarmVideosError { throw findAlarmVideosError }
         return alarmVideosForFindCall
     }

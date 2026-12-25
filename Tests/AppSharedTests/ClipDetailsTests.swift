@@ -256,6 +256,17 @@ struct ClipDetailsTests {
         #expect(hub.asked.count == 4)
     }
 
+    @Test("a hub that can't be reached is given up on at its first camera, and another device isn't")
+    func listUnreachable() async throws {
+        let hub = Hub(), other = Hub()
+        let yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")
+        let garage = Camera(deviceID: UUID(), channel: 0, label: "Garage")
+        hub.highAnswers = [.unreachable("no connection"), found(try file("a", 8))]
+        other.highAnswers = [found(try file("b", 8))]
+        #expect(await clips([(hub, door), (hub, yard), (other, garage)]) == [door: nil, yard: nil, garage: ["b"]])
+        #expect(hub.asked == ["main 0"])
+    }
+
     @Test("a device that isn't connected isn't searched, and none of its cameras has answered")
     func listNotConnected() async {
         let hub = Hub(), yard = Camera(deviceID: door.deviceID, channel: 1, label: "Backyard")

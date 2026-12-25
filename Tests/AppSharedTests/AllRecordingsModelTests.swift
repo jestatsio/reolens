@@ -142,6 +142,21 @@ struct AllRecordingsModelTests {
         #expect(model.unanswered == [door, yard])
     }
 
+    @Test("a camera that didn't answer is missing at once, while another one still takes its time")
+    func missingMeanwhile() async throws {
+        let (answers, more) = AsyncStream.makeStream(of: Answer.self)
+        let model = model(), both = scope([door, yard]) { _ in answers }
+        let load = Task { await model.reload(both, day: day) }
+        more.yield(noAnswer(door))
+        await waitUntil { model.isMissing(door.deviceID) }
+        #expect(model.isLoading)
+        #expect(model.unanswered == [door])
+        more.yield(said(yard))
+        more.finish()
+        await load.value
+        #expect(model.unanswered == [door])
+    }
+
     @Test("a device that is gone keeps its clips of that day, and doesn't keep the others' from being saved")
     func silentDevice() async throws {
         let model = model()

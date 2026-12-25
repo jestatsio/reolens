@@ -628,6 +628,26 @@ extension EndToEndTests {
             #expect(session.searchLine.waitingCount == 0)
         }
 
+        @Test("a search knows a camera that can't be reached from one that refuses", arguments: ["Login", "Search"])
+        func unreachable(at command: String) async {
+            await camera.alwaysAnswer(command, with: .closedPort)
+            let session = makeSession(), day = Date()
+            func search() async -> RecordingsSearchOutcome {
+                await session.search(channel: 0, streamType: "main", start: day, end: day, captureRaw: false)
+            }
+            let gone = await search()
+            guard case .unreachable = gone else {
+                Issue.record("not known as unreachable")
+                return
+            }
+            await camera.alwaysAnswer(command, with: .refused(command, -9, "not support"))
+            let refused = await search()
+            guard case .failure = refused else {
+                Issue.record("a refusal isn't a failed connection")
+                return
+            }
+        }
+
         @Test("a camera's searches wait in one line, and the one for an opened clip goes first")
         func searchesInLine() async throws {
             await camera.alwaysAnswer("Search", with: .text(

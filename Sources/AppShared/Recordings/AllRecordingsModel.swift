@@ -144,12 +144,16 @@ final class AllRecordingsModel {
         var fresh: [CameraChannelKey: [ScopedRecording]] = [:]
         for await answer in scope.clips(day) {
             if Task.isCancelled { return }
-            // The clips from before stay until their camera has answered.
-            guard let clips = answer.clips else { continue }
             let camera = answer.camera
+            unanswered = unanswered.filter { !$0.isCamera(camera.deviceID, channel: camera.channel) }
+            guard let clips = answer.clips else {
+                // Its clips from before stay. Known at once, so that it is asked again when it
+                // is back while another one still takes its time.
+                unanswered.insert(camera)
+                continue
+            }
             fresh[camera] = clips
             rows = Self.newestFirst(clips + rows.filter { !$0.cameraKey.isCamera(camera.deviceID, channel: camera.channel) })
-            unanswered = unanswered.filter { !$0.isCamera(camera.deviceID, channel: camera.channel) }
         }
         // A cancelled load ends the loop, too, with only a part of the clips.
         if Task.isCancelled { return }
