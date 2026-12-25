@@ -130,6 +130,8 @@ struct AppHomeTests {
     @Test("leaving the demo throws it away and goes back to the wizard")
     func demo() async throws {
         let folder = try SampleFolder()
+        // Its last use would delete the files.
+        defer { withExtendedLifetime(folder) {} }
         let home = launch(footage: folder.url)
         await home.openDemo()
         #expect(home.current !== home.store)

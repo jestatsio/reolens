@@ -13,13 +13,16 @@ public struct HomeRoot<Screens: View>: View {
 
     public var body: some View {
         if let demo = home.demo {
-            screens()
-                .safeAreaInset(edge: .top, spacing: 0) { DemoBar() }
-                .environment(demo)
-                .defaultAppStorage(demo.preferences.defaults)
-                .environment(\.leaveDemoAndSetUp) { home.leaveDemo(toSetUp: true) }
-                // So that nothing a screen remembers moves between the homes.
-                .id(ObjectIdentifier(demo))
+            // Not a safe area inset: the navigation bar would lie under it.
+            VStack(spacing: 0) {
+                DemoBar()
+                screens()
+            }
+            .environment(demo)
+            .defaultAppStorage(demo.preferences.defaults)
+            .environment(\.leaveDemoAndSetUp) { home.leaveDemo(toSetUp: true) }
+            // So that nothing a screen remembers moves between the homes.
+            .id(ObjectIdentifier(demo))
         } else {
             switch home.screen {
             case .app: screens()
