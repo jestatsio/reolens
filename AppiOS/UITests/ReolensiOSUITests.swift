@@ -68,13 +68,13 @@ final class ReolensiOSUITests: XCTestCase {
         }
         settings.tap()
 
-        // The Notifications section header must appear within a few
-        // seconds. A regression that renames it or moves it out of
-        // the form fails this test immediately.
-        let notificationsHeader = app.staticTexts["Notifications"]
+        let alerts = app.descendants(matching: .any)["settings-alerts"].firstMatch
+        XCTAssertTrue(alerts.waitForExistence(timeout: 8), "Settings should list Alerts")
+        alerts.tap()
+
         XCTAssertTrue(
-            notificationsHeader.waitForExistence(timeout: 8),
-            "Settings should expose a Notifications section header"
+            app.staticTexts["Event types"].waitForExistence(timeout: 8),
+            "Alerts should show the event types"
         )
     }
 

@@ -188,10 +188,14 @@ struct ReolensApp: App {
         }
 
         Settings {
-            SettingsView()
-                .environment(store)
-                .frame(minWidth: 480, minHeight: 320)
+            SettingsView {
+                HubSettings()
+                LocalAPISettings()
+            }
+            .environment(store)
         }
+        .defaultSize(width: 960, height: 580)
+        .windowResizability(.contentMinSize)
     }
 
     /// Wraps our SwiftUI `AboutView` in a borderless `NSPanel`. We can't use

@@ -178,7 +178,7 @@ public struct ChannelSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("App badges over video are globally hidden (new default in 0.5.1). Enable them under Settings → Display first, then this per-channel toggle takes effect.")
+                    Text("App badges over video are globally hidden (new default in 0.5.1). Enable them under Settings → Viewing first, then this per-channel toggle takes effect.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

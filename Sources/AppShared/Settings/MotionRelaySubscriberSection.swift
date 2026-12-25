@@ -1,6 +1,5 @@
 #if os(iOS)
 import SwiftUI
-import UserNotifications
 
 /// iOS Settings section gating the CloudKit motion-event subscriber.
 /// Symmetric to the macOS-side `MotionRelayPublisherSection`. Added
@@ -18,9 +17,6 @@ public struct MotionRelaySubscriberSection: View {
     @AppStorage(MotionEventRelaySettings.subscriberEnabledKey)
     private var subscriberEnabled: Bool = true
 
-    @State private var sendingTest: Bool = false
-    @State private var testFeedback: String?
-
     public init() {}
 
     public var body: some View {
@@ -34,60 +30,6 @@ public struct MotionRelaySubscriberSection: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.orange)
             }
-
-            Button {
-                Task { await postTestLocalNotification() }
-            } label: {
-                if sendingTest {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Sending…")
-                    }
-                } else {
-                    Label("Send test notification on this device", systemImage: "paperplane")
-                }
-            }
-            .disabled(sendingTest)
-
-            if let testFeedback {
-                Text(testFeedback)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// Posts a local `UNUserNotificationCenter` notification immediately.
-    /// Verifies the post-delivery half of the pipeline (system permission,
-    /// notification center, sound + badge) without needing a publisher
-    /// device or a real camera event.
-    private func postTestLocalNotification() async {
-        sendingTest = true
-        defer { sendingTest = false }
-
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized
-                || settings.authorizationStatus == .provisional
-                || settings.authorizationStatus == .ephemeral else {
-            testFeedback = "System permission for notifications isn't granted on this device."
-            return
-        }
-
-        let content = UNMutableNotificationContent()
-        content.title = "Reolens test notification"
-        content.body = "\(Pointer.tap) this to confirm push delivery works on this device."
-        content.sound = .default
-        let request = UNNotificationRequest(
-            identifier: "reolens.diagnostics.test.\(UUID().uuidString)",
-            content: content,
-            trigger: nil
-        )
-        do {
-            try await center.add(request)
-            testFeedback = "Test notification posted. If it doesn't appear in Notification Center, check iOS Settings → Reolens → Notifications."
-        } catch {
-            testFeedback = "Failed to post test notification: \(error.localizedDescription)"
         }
     }
 }

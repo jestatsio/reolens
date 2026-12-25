@@ -54,7 +54,7 @@ public final class CameraKeychainStore {
                 Otherwise, run \u{0060}log show --predicate 'subsystem == "com.reolens.Reolens" AND category == "Keychain"' --info --last 5m\u{0060} in Terminal to see the exact OSStatus.
                 """
             #else
-            message = "The iOS Keychain rejected the password write. If you've enabled iCloud Keychain Sync, try turning it off in Settings → iCloud Keychain Sync and entering the password again."
+            message = "The iOS Keychain rejected the password write. If you've enabled iCloud Keychain Sync, try turning it off in Settings → iCloud & Passwords and entering the password again."
             #endif
             passwordSaveError = PasswordSaveError(deviceID: id, message: message)
             return false

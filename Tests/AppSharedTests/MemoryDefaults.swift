@@ -5,11 +5,18 @@ import os
 /// service, and on a busy Mac a value could be read back as it was before the last change.
 final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     private let values = OSAllocatedUnfairLock(uncheckedState: [String: Any]())
+    private let saves = OSAllocatedUnfairLock(initialState: 0)
+
+    /// How many times something was saved or removed.
+    var saveCount: Int { saves.withLock { $0 } }
 
     init() { super.init(suiteName: nil)! }
 
     override func object(forKey key: String) -> Any? { values.withLockUnchecked { $0[key] } }
-    override func set(_ value: Any?, forKey key: String) { values.withLockUnchecked { $0[key] = value } }
+    override func set(_ value: Any?, forKey key: String) {
+        values.withLockUnchecked { $0[key] = value }
+        saves.withLock { $0 += 1 }
+    }
     override func removeObject(forKey key: String) { set(nil as Any?, forKey: key) }
 
     override func set(_ value: Bool, forKey key: String) { set(value as Any?, forKey: key) }

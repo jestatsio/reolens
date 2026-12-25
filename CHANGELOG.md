@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Settings are in seven groups,** the same on every device: Cameras, Alerts,
+  Always-on Mac, Viewing, iCloud & Passwords, Advanced and About.
 - **Adding a camera checks the password first.** A wrong one is reported right
   there, and the camera isn't saved. A camera that is switched off can still
   be added.
@@ -71,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Alerts work again after you change your iCloud account.** Settings asks
+  whether Reolens may use the new account. Before, nothing did, and alerts to
+  your other devices stayed off.
 - **Opening a camera stops the tiles behind it,** on iPhone, iPad and the
   Mac's fullscreen grid. Hubs drop streams when too many run at once. Closing
   it no longer starts a second stream for a moment.

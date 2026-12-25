@@ -26,7 +26,7 @@ public struct MotionRelayPublisherSection: View {
                 Text("Only the event types you've enabled above are relayed — so a category you mute on this Mac (Motion is off by default) won't push to your other devices.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("This works without any Reolens server — events ride through Apple's CloudKit under your own iCloud account. Apple throttles silent push delivery for free iCloud tiers, so busy cameras may not get every event. For round-the-clock delivery, turn on Reolens Hub (Settings → Background) so this Mac keeps listening even when closed.")
+                Text("This works without any Reolens server — events ride through Apple's CloudKit under your own iCloud account. Apple throttles silent push delivery for free iCloud tiers, so busy cameras may not get every event. For round-the-clock delivery, turn on Reolens Hub (Settings → Advanced) so this Mac keeps listening even when closed.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                 Button {
