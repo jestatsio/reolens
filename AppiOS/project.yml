@@ -82,11 +82,11 @@ targets:
         # live-view tile keep its stream open while the app is backgrounded
         # (PiP picks this up too).
         NSMicrophoneUsageDescription: "Reolens uses the microphone to talk back through your camera's two-way audio."
-        # Save Snapshot writes the latest decoded camera frame into the
-        # Photos library. We request the add-only authorization
+        # Saving snapshots or clips writes camera media into the Photos
+        # library. We request add-only authorization
         # (PHPhotoLibrary.requestAuthorization(for: .addOnly)) so Reolens
-        # only ever inserts photos — never reads the user's library.
-        NSPhotoLibraryAddUsageDescription: "Reolens saves snapshots of your camera feeds to Photos when you tap Save Snapshot."
+        # only ever inserts items — never reads the user's library.
+        NSPhotoLibraryAddUsageDescription: "Reolens saves snapshots and clips from your camera feeds to Photos when you ask it to."
         UIBackgroundModes:
           - audio
           # remote-notification (0.4.1) — required so CloudKit silent

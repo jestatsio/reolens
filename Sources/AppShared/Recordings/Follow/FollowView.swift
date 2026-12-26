@@ -204,7 +204,7 @@ struct FollowView: View {
                         .scrollBounceBehavior(.basedOnSize)
                 }
                 .padding([.horizontal, .top], 16)
-                .frame(minHeight: 280)
+                .frame(minHeight: 348)
             }
         }
     }

@@ -47,13 +47,13 @@ struct CodableTests {
         (-501, "User locked"), (-504, "Invalid password"), (-506, "Account locked"),
     ])
     func describesErrorCode(code: Int, text: String) {
-        #expect(CGIError(rspCode: code).description == "Reolink error \(code): \(text)")
-        #expect(CGIError(rspCode: code, detail: "x").description == "Reolink error \(code): \(text) — x")
+        #expect(CGIError(rspCode: code).description == "Camera error \(code): \(text)")
+        #expect(CGIError(rspCode: code, detail: "x").description == "Camera error \(code): \(text) — x")
     }
 
     @Test func showsUnknownErrorCodeAsNumber() {
-        #expect(CGIError(rspCode: -77).description == "Reolink error -77")
-        #expect(CGIError(rspCode: -77, detail: "x").description == "Reolink error -77 — x")
+        #expect(CGIError(rspCode: -77).description == "Camera error -77")
+        #expect(CGIError(rspCode: -77, detail: "x").description == "Camera error -77 — x")
     }
 
     @Test func decodesMotionState() throws {

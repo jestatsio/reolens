@@ -15,7 +15,7 @@ Internal submission guide for Reolens's first public App Store release (iPhone a
 | **Copyright** | `2026 J&E Stats` | — |
 | **Privacy Policy URL** | `https://reolens.io/privacy` | Must return HTTP 200 before clicking Add for Review |
 | **Support URL** | `https://reolens.io/support` | Must return HTTP 200 before clicking Add for Review |
-| **Marketing URL** | `https://reolens.io` | Confirm `"One Reolink app"` headline fix is live first |
+| **Marketing URL** | *(leave blank during initial review)* | Set `https://reolens.io` once PR #184 goes live (current site still advertises TestFlight beta / iOS 26+) |
 | **Pricing** | `Free` | Owner selects available countries/regions |
 
 ### Promotional Text (133 / 170 chars)
@@ -41,7 +41,7 @@ WATCH LIVE
 View every camera in an adaptive grid, or tap any feed for full-screen live video with pinch-to-zoom and Picture-in-Picture. On iPad, open cameras in dedicated windows side by side. Pan, tilt, zoom, focus, and use two-way talk where your camera supports them.
 
 ACTIVITY & RECORDINGS
-Activity collects motion and AI detection alerts across all of your cameras with snapshots. Recordings lets you browse clips by day, search across recent days on-device, bookmark clips for offline viewing, and save snapshots directly to Photos.
+Activity collects motion and AI detection alerts across all of your cameras with snapshots. Recordings lets you browse clips by day, search across recent days on-device, bookmark clips for offline viewing, and save snapshots and clips directly to Photos.
 
 FOLLOW THE ACTION
 Watch motion events move across your home in a single player. Follow the Action plays clips from one camera to the next in chronological order wherever movement occurred next.
@@ -128,7 +128,7 @@ PERMISSIONS & BACKGROUND MODES
 - Local Network & NSAllowsLocalNetworking: Local IP cameras and recorders on home networks frequently serve plain HTTP or self-signed HTTPS. Reolens connects only to camera addresses the user explicitly discovers or adds.
 - Background Audio (UIBackgroundModes: audio): Supports Picture-in-Picture and continuous live audio monitoring from a user's camera when switching apps.
 - Remote Notifications (UIBackgroundModes: remote-notification): Receives silent CloudKit pushes from the user's own private iCloud database so motion alerts stay synchronized across the user's Apple devices without any developer server.
-- Microphone & Add-Only Photos: Microphone is used solely for push-to-talk audio to the user's camera; Photos uses add-only permission solely when the user taps Save Snapshot.
+- Microphone & Add-Only Photos: Microphone is used solely for push-to-talk audio to the user's camera; Photos uses add-only permission solely when the user saves a snapshot or clip to Photos.
 ```
 
 ---

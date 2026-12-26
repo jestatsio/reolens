@@ -71,13 +71,13 @@ public enum AppError: Error, Sendable, CustomStringConvertible {
     public static func categorizeBaichuanFailure(_ error: any Error) -> AppError {
         if let baichuan = error as? BaichuanError {
             switch baichuan {
-            case .connectionFailed: return .other("baichuan: connection failed")
-            case .loginFailed:      return .other("baichuan: login failed")
+            case .connectionFailed: return .other("camera protocol: connection failed")
+            case .loginFailed:      return .other("camera protocol: login failed")
             case .loginRefused:     return .auth(.invalidCredentials)
-            case .unexpectedReply:  return .other("baichuan: unexpected reply")
+            case .unexpectedReply:  return .other("camera protocol: unexpected reply")
             case .timedOut:         return .playback(.timeout)
             case .notLoggedIn:      return .auth(.tokenExpired)
-            case .malformed:        return .other("baichuan: malformed message")
+            case .malformed:        return .other("camera protocol: malformed message")
             case .cancelled:        return .playback(.interrupted)
             }
         }

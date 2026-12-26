@@ -39,7 +39,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Reolens uses the microphone to talk back through your camera's two-way audio.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Reolens saves snapshots of your camera feeds to Photos when you tap Save Snapshot.</string>
+	<string>Reolens saves snapshots and clips from your camera feeds to Photos when you ask it to.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>io.reolens.camera-detail</string>
