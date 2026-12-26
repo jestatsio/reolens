@@ -1,0 +1,11 @@
+<footer class="bottom">
+  <nav aria-label="More">
+    {% if site.app_store != "" %}<a href="{{ site.app_store }}">App Store</a>{% else %}<a href="{{ site.testflight }}">TestFlight</a>{% endif %}
+    <a href="/privacy">Privacy policy</a>
+    <a href="/support">Support</a>
+    <a href="https://github.com/jestatsio/reolens/blob/main/CHANGELOG.md">What’s new</a>
+    <a href="https://github.com/jestatsio/reolens">Source code</a>
+    {% if include.edit %}<a href="https://github.com/jestatsio/reolens/edit/main/docs/{{ page.path }}">Improve this page</a>{% endif %}
+  </nav>
+  <p>Reolens is an independent app. It isn’t made or endorsed by Reolink.{% if include.demo %} The pictures on this page show made-up cameras, not a real home.{% endif %}</p>
+</footer>

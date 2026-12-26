@@ -1,308 +1,121 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Reolens — A modern client for Reolink cameras on Mac, iPad, and iPhone</title>
-  <meta name="description" content="Reolens is a native client for Reolink cameras, NVRs, and Home Hubs — on macOS, iPadOS, and iPhone. Live multi-camera viewing, PTZ, cross-day search, rich notifications, iCloud sync — plus a command-line tool and MCP server for scripts and AI agents.">
-
-  <link rel="icon" type="image/png" href="assets/icon-128.png">
-  <link rel="apple-touch-icon" href="assets/icon-512.png">
-  <link rel="canonical" href="https://reolens.io/">
-
-  <!-- Social cards -->
-  <meta property="og:title" content="Reolens">
-  <meta property="og:description" content="Native client for Reolink cameras on Mac, iPad, and iPhone. Multi-camera grids, PTZ, cross-day search, schedule editors, alarm notifications, iCloud sync.">
-  <meta property="og:image" content="https://reolens.io/assets/og.png">
-  <meta property="og:url" content="https://reolens.io/">
-  <meta property="og:type" content="website">
-  <meta name="twitter:card" content="summary_large_image">
-
-  <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-
-<header class="hero">
-  <nav class="top-nav">
-    <a href="/" class="brand">
-      <img src="assets/icon-64.png" alt="" width="32" height="32">
-      <span>Reolens</span>
-    </a>
-    <div class="nav-links">
-      <a href="#whats-new">What's new</a>
-      <a href="#features">Features</a>
-      <a href="#cli">CLI &amp; agents</a>
-      <a href="#download">Download</a>
-      <a href="https://github.com/jestatsio/reolens/blob/main/CHANGELOG.md" rel="noopener">Changelog</a>
-      <a href="https://github.com/jestatsio/reolens" rel="noopener">GitHub</a>
+---
+layout: wide
+title: Reolens, an app for Reolink cameras on Mac, iPhone and iPad
+description: See every Reolink camera at once, find what happened, and get alerts with a picture. For Mac, iPhone, iPad, Apple TV and Apple Watch. Free, without an account.
+demo: true
+---
+<section class="hero" id="download">
+  <div class="text">
+    <h1>Your Reolink cameras, as a real Apple app.</h1>
+    <p class="lead">See every camera at once, find what happened, and get an alert with a picture when someone is at the door. On your Mac, iPhone and iPad, with apps for Apple TV and Apple Watch.</p>
+    <div class="row" id="testflight">
+      {% if site.app_store != "" %}<a class="button" href="{{ site.app_store }}">Get it on the App Store</a>{% else %}<a class="button" href="{{ site.testflight }}">Get it on TestFlight</a>{% endif %}
+      <span>Free. No sign-up. Mac, iPhone, iPad, and Apple TV.</span>
     </div>
-  </nav>
-
-  <div class="hero-inner">
-    <img class="hero-icon" src="assets/icon-512.png" alt="Reolens icon" width="128" height="128">
-    <h1>A native app for your Reolink cameras.</h1>
-    <p class="hero-sub">
-      Native on every platform. Live multi-camera grids, PTZ control,
-      cross-day search, rich motion notifications, and your camera
-      list synced via iCloud — passwords stay in each device's Keychain by default.
-      Scripts and AI agents can use the same cameras, and new in
-      0.10.2, their recordings too.
-    </p>
-
-    <div class="cta-row">
-      <a class="btn btn-primary" href="https://testflight.apple.com/join/c815tbVE" rel="noopener">
-        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L7 9.59V1a1 1 0 0 1 1-1Zm-7 14a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H2a1 1 0 0 1-1-1Z"/></svg>
-        Join the beta on TestFlight
-      </a>
-      <a class="btn btn-secondary" href="#download">
-        Other ways to install
-      </a>
-      <span class="cta-meta">One app · macOS 26+ · iPadOS / iOS 26+ · Free</span>
-    </div>
-  </div>
-</header>
-
-<main>
-
-<section id="whats-new" class="section section-quiet">
-  <h2>New in 0.10.2</h2>
-  <p class="section-sub">Recordings for AI agents and scripts. Ask what happened, look inside a clip, and save the one you want, all from your own Mac.</p>
-  <div class="features-grid">
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></div>
-      <h3>Search every camera at once</h3>
-      <p>Ask "was anyone at the door last night?" and an AI agent searches all your recordings together, by time and by what triggered them.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg></div>
-      <h3>Look inside a clip, or keep it</h3>
-      <p>An agent can view up to 8 stills from a recording, or save it as an MP4 in your Downloads folder. <code>reolens-cli</code> saves clips too.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
-      <h3>A token made for AI agents</h3>
-      <p>It can list cameras and take snapshots, and recordings only if you allow them. It can't move a camera or change a setting, and the app enforces that.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div>
-      <h3>Cameras by name</h3>
-      <p>Say "Front Door" even when it sits behind a hub or NVR. Your agent's approval prompt shows that name too.</p>
-    </article>
-  </div>
-  <p class="section-sub" style="margin-top: 1.5rem; margin-bottom: 0;">
-    <a href="https://github.com/jestatsio/reolens/blob/main/CHANGELOG.md" rel="noopener">Full changelog →</a>
-  </p>
-</section>
-
-<section id="features" class="section">
-  <h2>Built for the way you watch.</h2>
-  <div class="features-grid">
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
-      <h3>Live multi-camera grids</h3>
-      <p>Adaptive layout fills the screen. Switch to Spotlight, 2×2, 3×3, 4×4, or 5×5 with one tap — on every platform.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg></div>
-      <h3>Tap-and-hold to rearrange</h3>
-      <p>Long-press any tile and watch them jiggle iOS-home-screen style. Drag to reorder; the order sticks per device.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div>
-      <h3>Camera search</h3>
-      <p>Type a name to filter the device list — case- and diacritic-insensitive. Find one camera in a 16-channel NVR instantly.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
-      <h3>Save Snapshot</h3>
-      <p>Capture the current frame on any tile. macOS writes to your Pictures folder; iOS writes to Photos with add-only permission — Reolens never reads your library.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>
-      <h3>Recording &amp; motion schedules</h3>
-      <p>Visual 7×24 weekly editors for when each camera records and when motion fires alarms. Per-AI-tag overrides let you quiet a specific tag without silencing the rest.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
-      <h3>Cross-day natural-language search</h3>
-      <p>"Packages this week", "vehicles yesterday at the driveway." Plain keyword rules read the detection type, date and camera or hub name, all on your device.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></div>
-      <h3>Bookmarks + background download</h3>
-      <p>Long-press / right-click / swipe to bookmark without playing. The clip downloads in the background — Wi-Fi by default, cellular toggle in Settings — so it's available offline.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><rect x="12" y="12" width="8" height="5" rx="1"/></svg></div>
-      <h3>Picture-in-Picture (iOS)</h3>
-      <p>Keep a camera in a floating window while you use other apps. Smooth hand-off — no extra decode.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg></div>
-      <h3>Pinch-to-zoom (iOS)</h3>
-      <p>Up to 4× digital zoom on the live tile to inspect a license plate or package label. Double-tap to reset.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
-      <h3>Full PTZ control</h3>
-      <p>Pan, tilt, zoom, focus — all 17 PTZ ops from the dedicated control bar, including presets and patrols.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg></div>
-      <h3>Shortcuts &amp; Siri</h3>
-      <p>"Hey Siri, open the Front Door camera in Reolens." Plus Show Today's Events and Mute Camera Notifications App Intents. No credentials ever cross the intent boundary.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
-      <h3>Rich alarm notifications</h3>
-      <p>When motion fires, you get a notification with the still that triggered it — not just text. Per-camera mute + per-tag filters + an overnight digest, all syncing across your devices.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="8" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
-      <h3>Widgets &amp; Live Activities</h3>
-      <p>Camera snapshot, last-motion, and overnight-digest widgets on the Home Screen, Lock Screen, and Control Center. Hub-grouped Live Activities + Dynamic Island for in-flight motion events.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg></div>
-      <h3>Native, not a wrapped browser</h3>
-      <p>SwiftUI + Apple's video decoders. Cold launches in under a second, costs almost nothing in battery, and feels like every other Apple app.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.9M21 3v6h-6"/></svg></div>
-      <h3>Updates the Apple way</h3>
-      <p>One multiplatform app delivered through TestFlight and the App Store on Mac, iPad, and iPhone — updates arrive like any other Apple app. We never phone home with anything else.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 7 7 0 0 0-13.4 1.6A4 4 0 0 0 6 19z"/></svg></div>
-      <h3>Mac, iPad, iPhone — synced</h3>
-      <p>Camera list, grid layouts, rotations, codec preferences sync via iCloud Drive. Passwords stay in each device's Keychain by default. You can choose to share them through your own iCloud.</p>
-    </article>
-    <article class="feature">
-      <div class="feature-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg></div>
-      <h3>Open source</h3>
-      <p>Swift 6, MIT-licensed, on GitHub. Engineering principles in <a href="https://github.com/jestatsio/reolens/blob/main/AGENTS.md" rel="noopener">AGENTS.md</a>, security policy in <a href="https://github.com/jestatsio/reolens/blob/main/SECURITY.md" rel="noopener">SECURITY.md</a>.</p>
-    </article>
   </div>
 </section>
+<div class="shot">
+  <div>
+    {% include pic.html src="live-light.jpg" dark="live-dark.jpg" alt="Reolens on the Mac with the cameras of the demo home live in a grid" w=2560 h=1600 class="picture" first=true %}
+    {% include pic.html src="phone-light.jpg" dark="phone-dark.jpg" alt="The same cameras on an iPhone" w=1320 h=2868 class="phone" first=true %}
+  </div>
+</div>
 
-<section id="cli" class="section">
-  <h2>From the terminal. From your agent.</h2>
-  <p class="section-sub">Turn on the Local API on your Mac, copy its token, and the same cameras answer to scripts and AI agents — no cloud account anywhere in the loop.</p>
-  <div class="cli-grid">
-    <div class="terminal" role="img" aria-label="Terminal session: listing cameras, saving a snapshot, and following person events with reolens-cli">
-      <div class="terminal-bar"><span></span><span></span><span></span><em>reolens-cli</em></div>
-      <pre><code><span class="t-prompt">$</span> reolens-cli cameras list | jq -r '.data[].displayName'
-Front Door
-Driveway
-<span class="t-prompt">$</span> reolens-cli --camera "Front Door" snapshot --file porch.jpg
-<span class="t-prompt">$</span> reolens-cli --camera Driveway ptz left --duration-ms 800
-<span class="t-prompt">$</span> reolens-cli events --types person --max-events 1
-<span class="t-out">{"cameraID":"…","channel":0,"detection":"person","kind":"ai",…}</span></code></pre>
+<section class="section alt" id="features">
+  <div class="split">
+    <div class="text">
+      <h2>Finds your cameras. Asks for one password.</h2>
+      <p class="large">Reolens lists the Reolink cameras, hubs and recorders on your network by name. Choose yours. If they share a password, you type it once.</p>
+      <p class="large">No camera at hand? Look around the demo home first.</p>
     </div>
-    <div class="cli-copy">
-      <h3>One contract, four surfaces</h3>
-      <p>The app, the REST API, the CLI, and the MCP server all speak the same versioned <code>/v1</code> contract. Point Home Assistant at the MJPEG stream, a Shortcut at the JSON, or Claude Code at the MCP tools — your camera passwords never leave the Mac's Keychain.</p>
-      <ul class="cli-points">
-        <li><strong>15 MCP tools</strong> — snapshots and stills from recordings return as images an agent can actually see.</li>
-        <li><strong>Scriptable exit codes</strong> — 0 ok · 1 API error · 2 usage · 3 unreachable.</li>
-        <li><strong>Reboot needs intent</strong> — <code>--yes</code> in the CLI, <code>confirm: true</code> over MCP.</li>
-      </ul>
-      <p><a href="https://github.com/jestatsio/reolens/blob/main/docs/cli-mcp.md" rel="noopener">CLI + MCP guide →</a> · <a href="https://github.com/jestatsio/reolens/releases/latest" rel="noopener">Download the binary →</a></p>
+    <div class="side">
+      <div class="found">
+        <p>Found on your network</p>
+        <ul role="list">
+          <li><span>Home Hub <small>Its cameras come with it</small></span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
+          <li><span>Porch</span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
+          <li><span>Workshop</span><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13"/><path d="M7.5 13.5l3.7 3.7 7.3-8"/></svg></li>
+        </ul>
+      </div>
     </div>
   </div>
 </section>
 
-<section id="screenshots" class="section">
-  <h2>What it looks like.</h2>
-  <p class="section-sub">The camera views shown here are procedurally rendered ("stock" scenes) rather than real footage — privacy-clean, license-clean, and a more honest look at the app's chrome than blurred captures.</p>
-  <div class="shots-grid">
-    <figure>
-      <img src="screenshots/grid-adaptive.png" alt="Adaptive multi-camera grid" loading="lazy">
-      <figcaption>Adaptive grid — fills the window with as many cameras as fit comfortably.</figcaption>
-    </figure>
-    <figure>
-      <img src="screenshots/spotlight.png" alt="Spotlight layout with one large primary feed" loading="lazy">
-      <figcaption>Spotlight — one big primary, the rest along the side and bottom.</figcaption>
-    </figure>
-    <figure>
-      <img src="screenshots/detail-ptz.png" alt="Single camera detail view with PTZ controls" loading="lazy">
-      <figcaption>Detail view — full PTZ, codec controls, channel info.</figcaption>
-    </figure>
-    <figure>
-      <img src="screenshots/about.png" alt="Reolens About panel — version and Check-for-Updates" loading="lazy">
-      <figcaption>Native About panel — version, links, and Check for Updates.</figcaption>
-    </figure>
+<section class="section" id="screenshots">
+  <div class="stack">
+    <div class="split top-aligned">
+      <div class="text"><h2>The picture first. Controls when you need them.</h2></div>
+      <div class="text"><p class="large">Move, zoom, focus and talk right over the video. Leave them alone, and they fade away. Reolens shows only what your camera can do.</p></div>
+    </div>
+    {% include pic.html src="camera-light.jpg" dark="camera-dark.jpg" alt="The Driveway camera, large, with a round pad to move it and a button to talk" w=2560 h=1600 class="picture" %}
   </div>
 </section>
 
-<section id="download" class="section section-download">
-  <h2>Get it.</h2>
-  <div class="download-grid">
-    <article class="download-card" id="testflight">
-      <h3>Mac · iPad · iPhone (TestFlight)</h3>
-      <p>Reolens ships as one multiplatform app through TestFlight. Open the invite on each device and TestFlight installs the right Mac, iPad, or iPhone build for you.</p>
-      <a class="btn btn-primary" href="https://testflight.apple.com/join/c815tbVE" rel="noopener">
-        Join the beta
-      </a>
-      <p class="card-meta">macOS 26+ · iPadOS / iOS 26+ · Open invite</p>
-    </article>
-    <article class="download-card">
-      <h3>Command line (macOS)</h3>
-      <p>The universal <code>reolens-cli</code> binary — CLI plus MCP server — attaches to every GitHub Release. Needs Reolens for Mac running with the Local API enabled.</p>
-      <a class="btn btn-secondary" href="https://github.com/jestatsio/reolens/releases/latest" rel="noopener">
-        Download reolens-cli
-      </a>
-      <p class="card-meta">Apple Silicon + Intel · Unsigned for now — first run: <code>xattr -d com.apple.quarantine reolens-cli</code></p>
-    </article>
-    <article class="download-card">
-      <h3 id="install">Build from source</h3>
-      <p>Prefer to build it yourself? Clone the repo and run:</p>
-      <pre><code>./Scripts/build-app.sh run</code></pre>
-      <p class="card-meta">macOS: Xcode 26 + Swift 6.2.<br>iOS: see <a href="https://github.com/jestatsio/reolens/blob/main/AppiOS/README.md" rel="noopener">AppiOS/README</a>.</p>
-    </article>
+<section class="section night" id="whats-new">
+  <div class="stack">
+    {% include pic.html src="follow.jpg" alt="Follow the Action plays one camera above a timeline of four cameras" w=2560 h=1600 class="picture" %}
+    <div class="split top-aligned">
+      <div class="text">
+        <h2>Follow the Action</h2>
+        <p class="large">Someone walks from the driveway to the door and on to the backyard. Reolens plays one camera after another, wherever something moved next.</p>
+      </div>
+      <div class="text">
+        <h3>Or just ask</h3>
+        <p class="ask">vehicles yesterday at the driveway</p>
+        <p>Search understands the type, the day and the camera, on your device.</p>
+      </div>
+    </div>
   </div>
 </section>
 
-<section id="requirements" class="section section-quiet">
-  <h2>System requirements</h2>
-  <ul class="reqs">
-    <li><strong>Mac</strong> — macOS 26 Tahoe or later, Apple Silicon or Intel</li>
-    <li><strong>iPad / iPhone</strong> — iPadOS / iOS 26 or later</li>
-    <li>Reolink cameras, NVRs, or Home Hubs reachable on the local network</li>
-    <li>Each device reachable on its CGI port (80 / 443) <em>or</em> its local protocol port (9000) — cameras that ship with the web API off connect automatically</li>
-    <li>iCloud account (optional) — used to sync the camera list and relay motion events between your own Apple devices</li>
-  </ul>
-  <p class="section-sub" style="margin-top: 1rem;">
-    Users on macOS 14 / iOS 18 should stay on the 0.4.x security-backport track.
-    The FoundationModels-driven Today digest falls back to a deterministic summary on devices without Apple Intelligence.
-  </p>
-</section>
-
-</main>
-
-<footer class="footer">
-  <div class="footer-inner">
-    <div class="footer-brand">
-      <img src="assets/icon-64.png" alt="" width="24" height="24">
-      <span>Reolens</span>
-    </div>
-    <div class="footer-links">
-      <a href="/privacy">Privacy</a>
-      <a href="/support">Support</a>
-      <a href="https://github.com/jestatsio/reolens" rel="noopener">GitHub</a>
-      <a href="https://github.com/jestatsio/reolens/issues" rel="noopener">Issues</a>
-      <a href="https://github.com/jestatsio/reolens/blob/main/CHANGELOG.md" rel="noopener">Changelog</a>
-      <a href="https://github.com/jestatsio/reolens/blob/main/docs/cli-mcp.md" rel="noopener">CLI + MCP</a>
-      <a href="https://github.com/jestatsio/reolens/blob/main/LICENSE" rel="noopener">MIT License</a>
-    </div>
-    <div class="footer-meta">
-      © 2026 <a href="https://jestats.io" rel="noopener">J&amp;E Stats</a>. MIT licensed.
-      Reolink is a trademark of its respective owner. Reolens is an
-      independent, unaffiliated third-party app.
+<section class="section">
+  <div class="split">
+    <div class="side">{% include pic.html src="activity-light.jpg" dark="activity-dark.jpg" alt="The Activity list on iPhone, with a picture for each alert" w=1320 h=2868 class="phone" %}</div>
+    <div class="text">
+      <h2>Know what it was before you open it.</h2>
+      <p class="large">Alerts come with a picture and say whether it was a person, a vehicle or an animal. You choose the cameras, and what they alert you to.</p>
+      <p class="large"><strong>Always-on Mac.</strong> iPhone and iPad can’t watch your cameras while Reolens is closed. One switch lets a Mac at home do that and send them the alerts, through your own iCloud.</p>
+      <p class="large"><strong>AI Descriptions, in beta.</strong> Apple’s model on your own device can put an alert into a sentence. It’s off until you turn it on, and needs Apple Intelligence.</p>
     </div>
   </div>
-</footer>
+</section>
 
-<script src="app.js"></script>
-</body>
-</html>
+<section class="section alt" id="privacy">
+  <div class="stack">
+    <h2>What your cameras see is your business.</h2>
+    <div class="columns ruled">
+      <div><h3>No Reolens server</h3><p>The app talks straight to your cameras on your own network.</p></div>
+      <div><h3>No account, no tracking</h3><p>You don’t sign up, and we don’t collect how you use the app. This page doesn’t track you either.</p></div>
+      <div><h3>Passwords stay in the Keychain</h3><p>They stay on each device. If you want them on all your devices, you can share them through your own iCloud.</p></div>
+    </div>
+    <p>The source code is open, so anyone can check. <a href="/privacy">How Reolens handles your data</a></p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="stack">
+    <h2>And everywhere else you look.</h2>
+    <div class="devices">
+      <figure class="tv">{% include pic.html src="tv.jpg" alt="The Driveway camera live on Apple TV" w=1920 h=1080 %}<figcaption><strong>Apple TV</strong>Choose a camera and watch it live on the big screen.</figcaption></figure>
+      <figure class="pad">{% include pic.html src="pad-light.jpg" dark="pad-dark.jpg" alt="The Live grid on an iPad" w=2752 h=2064 %}<figcaption><strong>iPad</strong>The whole app, with a window for each camera if you like.</figcaption></figure>
+      <figure class="watch">{% include pic.html src="watch.jpg" alt="The camera list on Apple Watch" w=416 h=496 %}<figcaption><strong>Apple Watch</strong>The latest picture from each camera.</figcaption></figure>
+    </div>
+    <p class="large">Widgets, Control Center, Shortcuts and Siri work, too.</p>
+  </div>
+</section>
+
+<section class="section" id="help">
+  <div class="stack">
+    <h2 id="install">Good to know</h2>
+    <div class="questions">
+      <div id="requirements"><h3>What do I need?</h3><p>A Reolink camera, hub or recorder on your home network, and a Mac with Apple silicon, an iPhone or an iPad with version 27 of its system. The Apple Watch app works with your iPhone and needs watchOS 11. The Apple TV app needs tvOS 26, and gets your cameras from your other devices if you share their passwords with it. If a camera’s web access is off, you get live video, but no recordings or settings.</p></div>
+      <div><h3>Does it work when I’m away?</h3><p>Reolens doesn’t go through anyone’s cloud. To watch from elsewhere, connect to your home network with a VPN such as Tailscale. <a href="/remote-connectivity">How to set it up</a></p></div>
+      <div><h3>What about battery cameras?</h3><p>They sleep to save power and wake when you open them.</p></div>
+      <div><h3>What does it cost?</h3><p>Nothing. Reolens is free.</p></div>
+    </div>
+    <div class="banner" id="cli">
+      <p class="large">For scripts and AI agents, the Mac app has a command line tool.</p>
+      <a class="more" href="/cli">See the command line</a>
+    </div>
+  </div>
+</section>

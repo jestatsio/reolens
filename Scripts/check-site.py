@@ -23,7 +23,7 @@ SOURCE = "https://github.com/jestatsio/reolens/blob/main/"
 
 # Addresses other places link to. They must never disappear.
 ADDRESSES = [
-    "/", "/cli-mcp", "/remote-connectivity", "/FEATURES", "/ROADMAP",
+    "/", "/cli", "/cli-mcp", "/remote-connectivity", "/FEATURES", "/ROADMAP",
     "/perf-baselines/", "/privacy", "/support", "/api/openapi.yaml", "/appcast.xml", "/assets/og.png",
 ]
 HOME_ANCHORS = [
