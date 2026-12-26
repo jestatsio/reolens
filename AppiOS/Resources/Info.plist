@@ -26,8 +26,6 @@
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
@@ -37,9 +35,9 @@
 		<string>_rtsp._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Reolens connects to Reolink cameras on your local Wi-Fi network for live view and recordings.</string>
+	<string>Reolens connects to compatible cameras, recorders, and hubs on your local Wi-Fi network for live view and recordings.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Reolens uses the microphone to talk back through your Reolink camera's two-way audio.</string>
+	<string>Reolens uses the microphone to talk back through your camera's two-way audio.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Reolens saves snapshots of your camera feeds to Photos when you tap Save Snapshot.</string>
 	<key>NSUserActivityTypes</key>

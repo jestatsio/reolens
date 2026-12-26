@@ -26,7 +26,7 @@ public struct OpenCameraControlWidget: ControlWidget {
             }
         }
         .displayName("Open Reolens Camera")
-        .description("Jump straight into a Reolink camera's live view.")
+        .description("Jump straight into a camera's live view.")
     }
 }
 

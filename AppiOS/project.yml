@@ -73,7 +73,7 @@ targets:
         # Required for any LAN scan / Bonjour discovery on iOS 14+. Without
         # this string the OS silently denies discovery and RTSP connections
         # to camera IPs on the local network.
-        NSLocalNetworkUsageDescription: "Reolens connects to Reolink cameras on your local Wi-Fi network for live view and recordings."
+        NSLocalNetworkUsageDescription: "Reolens connects to compatible cameras, recorders, and hubs on your local Wi-Fi network for live view and recordings."
         NSBonjourServices:
           - _http._tcp
           - _rtsp._tcp
@@ -81,7 +81,7 @@ targets:
         # over Baichuan MSG_ID_TALK. Audio background mode lets a single
         # live-view tile keep its stream open while the app is backgrounded
         # (PiP picks this up too).
-        NSMicrophoneUsageDescription: "Reolens uses the microphone to talk back through your Reolink camera's two-way audio."
+        NSMicrophoneUsageDescription: "Reolens uses the microphone to talk back through your camera's two-way audio."
         # Save Snapshot writes the latest decoded camera frame into the
         # Photos library. We request the add-only authorization
         # (PHPhotoLibrary.requestAuthorization(for: .addOnly)) so Reolens
@@ -115,12 +115,12 @@ targets:
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}
-        # Reolink cameras on LAN serve HTTP/HTTPS with self-signed certs.
-        # Matches the macOS app's ATS exception; both are limited to local
-        # networking — no public-Internet HTTP traffic is intended.
+        # Local IP cameras and recorders on home networks frequently serve
+        # plain HTTP or self-signed HTTPS. NSAllowsLocalNetworking covers
+        # IP literals, .local, and unqualified hostnames without opening
+        # arbitrary public-Internet HTTP.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-          NSAllowsArbitraryLoads: true
     entitlements:
       path: Resources/ReolensiOS.entitlements
       properties:
@@ -359,10 +359,9 @@ targets:
         CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
-        NSLocalNetworkUsageDescription: "Reolens connects to your Reolink cameras on your home network to show live video."
+        NSLocalNetworkUsageDescription: "Reolens connects to your cameras on your home network to show live video."
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-          NSAllowsArbitraryLoads: true
     entitlements:
       path: TVOS/ReolensTVOS.entitlements
       properties:
@@ -472,8 +471,8 @@ targets:
         LSApplicationCategoryType: public.app-category.video
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSHighResolutionCapable: true
-        NSLocalNetworkUsageDescription: "Reolens needs to connect to Reolink cameras, NVRs, and Home Hubs on your local network."
-        NSMicrophoneUsageDescription: "Reolens uses the microphone for two-way talk to your Reolink cameras."
+        NSLocalNetworkUsageDescription: "Reolens connects to compatible cameras, recorders, and hubs on your local network."
+        NSMicrophoneUsageDescription: "Reolens uses the microphone for two-way audio with your cameras."
         NSBonjourServices:
           - _http._tcp
           - _rtsp._tcp
@@ -481,7 +480,6 @@ targets:
           - io.reolens.camera-detail
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-          NSAllowsArbitraryLoads: true
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.reolens.channelDrag
             UTTypeDescription: Reolens channel drag payload
