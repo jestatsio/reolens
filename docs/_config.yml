@@ -1,2 +1,8 @@
 title: Reolens
 description: A native app for Reolink cameras
+# The address of the app in the App Store. While it is empty, the website
+# offers the TestFlight build.
+app_store: ""
+testflight: https://testflight.apple.com/join/c815tbVE
+exclude:
+  - app-store.md

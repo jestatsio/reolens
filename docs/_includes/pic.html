@@ -1,0 +1,1 @@
+<picture>{% if include.dark %}<source srcset="/assets/site/{{ include.dark }}" media="(prefers-color-scheme: dark)">{% endif %}<img src="/assets/site/{{ include.src }}" alt="{{ include.alt }}" width="{{ include.w }}" height="{{ include.h }}"{% if include.class %} class="{{ include.class }}"{% endif %}{% unless include.first %} loading="lazy"{% endunless %}></picture>
