@@ -18,11 +18,13 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
 HOST = "reolens.io"
+REPO = Path(__file__).resolve().parent.parent
+SOURCE = "https://github.com/jestatsio/reolens/blob/main/"
 
 # Addresses other places link to. They must never disappear.
 ADDRESSES = [
     "/", "/cli-mcp", "/remote-connectivity", "/FEATURES", "/ROADMAP",
-    "/perf-baselines/", "/api/openapi.yaml", "/appcast.xml", "/assets/og.png",
+    "/perf-baselines/", "/privacy", "/support", "/api/openapi.yaml", "/appcast.xml", "/assets/og.png",
 ]
 HOME_ANCHORS = [
     "whats-new", "features", "cli", "screenshots", "download", "testflight",
@@ -41,13 +43,14 @@ class Page(HTMLParser):
         self.css = ""
         self.headings: list[str] = []
         self.images_without_alt: list[str] = []
-        self.in_style = False
+        self.script = ""
+        self.inside = ""
         self.feed(text)
         self.close()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {name: value or "" for name, value in attrs}
-        self.in_style = tag == "style"
+        self.inside = tag
         self.css += a.get("style", "") + "\n"
         self.ids.add(a.get("id", ""))
         self.loads += [a[name] for name in ("src", "poster") if name in a]
@@ -68,11 +71,13 @@ class Page(HTMLParser):
             self.headings.append(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        self.in_style = False
+        self.inside = ""
 
     def handle_data(self, data: str) -> None:
-        if self.in_style:
+        if self.inside == "style":
             self.css += data
+        elif self.inside == "script":
+            self.script += data
 
 
 def css_loads(css: str) -> list[str]:
@@ -100,12 +105,23 @@ def check(folder: Path) -> list[str]:
         if url.hostname != HOST:
             if load:
                 faults.append(f"{source}: loads from another host: {target}")
+            elif target.startswith(SOURCE) and not source.startswith("/archive/"):
+                file = unquote(urlsplit(target).path).split("/blob/main/", 1)[1]
+                if not (REPO / file).exists():
+                    faults.append(f"{source}: not in the repository: {target}")
             return
         found = find(unquote(url.path) or "/")
         if found is None:
             faults.append(f"{source}: leads nowhere: {target}")
+        elif found.endswith(".md"):
+            faults.append(f"{source}: leads to a raw file: {target}")
         elif found in pages and unquote(url.fragment) not in pages[found].ids:
             faults.append(f"{source}: no such anchor: {target}")
+
+    def read_script(source: str, script: str) -> None:
+        for address in re.findall(r"""https://[^\s"'`<>()\\]+""", script, re.I):
+            if urlsplit(address).hostname != HOST:
+                faults.append(f"{source}: address in a script: {address}")
 
     for address in ADDRESSES:
         if find(address) is None:
@@ -119,6 +135,7 @@ def check(folder: Path) -> list[str]:
             follow(name, target, load=True)
         for target in page.links:
             follow(name, target, load=False)
+        read_script(name, page.script)
         faults += [f"{name}: picture without alt: {src}" for src in page.images_without_alt]
         if page.headings.count("h1") > 1:
             faults.append(f"{name}: more than one h1")
@@ -128,11 +145,13 @@ def check(folder: Path) -> list[str]:
         if name.endswith(".css"):
             for target in css_loads(files[name].read_text("utf-8")):
                 follow(name, target, load=True)
+        elif name.endswith(".js"):
+            read_script(name, files[name].read_text("utf-8"))
     return faults
 
 
 def self_test() -> None:
-    def build(root: str, home: str, drop: str = "") -> list[str]:
+    def build(root: str, home: str, drop: str = "", script: str = "", archived: str = "") -> list[str]:
         folder = Path(tempfile.mkdtemp(dir=root))
         for address in ADDRESSES:
             path = address.strip("/")
@@ -144,6 +163,10 @@ def self_test() -> None:
                 (folder / path).parent.mkdir(parents=True, exist_ok=True)
                 (folder / path).write_text("<h1 id='a b'>x</h1>")
         (folder / "site.css").write_text("/* url(https://cdn.example/no.png) */ p { color: red }")
+        (folder / "app.js").write_text(script)
+        (folder / "notes.md").write_text("# x")
+        (folder / "archive").mkdir()
+        (folder / "archive/old.html").write_text(archived)
         if drop != "/":
             (folder / "index.html").write_text(home)
         return check(folder)
@@ -173,11 +196,20 @@ def self_test() -> None:
         ("<a href=/cli-mcp#gone></a>", ["no such anchor"]),
         ("<img src=assets/og.png>", ["picture without alt"]),
         ("<h1>y</h1>", ["more than one h1"]),
+        (f"<a href={SOURCE}README.md></a><a href={SOURCE}docs/api/#x></a>", []),
+        (f"<a href={SOURCE}gone.md></a>", ["not in the repository"]),
+        (f"<a href={SOURCE}README.md:40></a>", ["not in the repository"]),
+        ("<a href=/notes.md></a>", ["leads to a raw file"]),
+        ("<script>fetch('https://reolens.io/x')</script>", []),
+        ("<script>fetch('https://cdn.example/x')</script>", ["address in a script"]),
     ]
     with tempfile.TemporaryDirectory() as root:
         for extra, expected in cases:
             faults = build(root, good + extra)
             assert len(faults) == len(expected) and all(e in f for e, f in zip(expected, faults)), (extra, faults)
+        assert build(root, good, script="'https://cdn.example/x'") == ["/app.js: address in a script: https://cdn.example/x"]
+        gone = f"<a href={SOURCE}gone.md></a>"
+        assert build(root, good, archived=gone) == []
         assert build(root, "<h3>x</h3>" + good) == ["/index.html: h3 before the first h2"]
         for address in ADDRESSES:
             assert f"address is missing: {address}" in build(root, good, drop=address), address
