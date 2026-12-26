@@ -28,8 +28,6 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
@@ -41,9 +39,9 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Reolens needs to connect to Reolink cameras, NVRs, and Home Hubs on your local network.</string>
+	<string>Reolens connects to compatible cameras, recorders, and hubs on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Reolens uses the microphone for two-way talk to your Reolink cameras.</string>
+	<string>Reolens uses the microphone for two-way audio with your cameras.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>io.reolens.camera-detail</string>

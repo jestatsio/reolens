@@ -22,13 +22,11 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Reolens connects to your Reolink cameras on your home network to show live video.</string>
+	<string>Reolens connects to your cameras on your home network to show live video.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

@@ -104,7 +104,7 @@ public enum ConnectFailureMessage {
 
     static func text(for reason: Reason, bothWebPortsRefused: Bool = false) -> String {
         if bothWebPortsRefused {
-            return "Reolens couldn't reach this camera's web API on HTTP or HTTPS — it may be turned off, or the camera has a new address. To turn it on, open the Reolink app: Network → Advanced → Port Settings, enable HTTP/HTTPS, turn off Privacy Mode, then reconnect. (Reolens also tries the camera's Baichuan port automatically.)"
+            return "Reolens couldn't reach this camera's web API on HTTP or HTTPS — it may be turned off, or the camera has a new address. To turn it on, open the Reolink app: Network → Advanced → Port Settings, enable HTTP/HTTPS, turn off Privacy Mode, then reconnect. (Reolens also tries the camera's local protocol port automatically.)"
         }
         switch reason {
         case .refusedPort:

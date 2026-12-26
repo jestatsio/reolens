@@ -46,7 +46,7 @@ public struct CGIError: Decodable, Sendable, Error, CustomStringConvertible {
 
     public var description: String {
         let known = CGIErrorCode(rawValue: rspCode).map { ": \($0.description)" } ?? ""
-        return "Reolink error \(rspCode)\(known)\(detail.map { " — \($0)" } ?? "")"
+        return "Camera error \(rspCode)\(known)\(detail.map { " — \($0)" } ?? "")"
     }
 }
 

@@ -46,23 +46,35 @@ struct AboutView: View {
                     .textSelection(.enabled)
             }
 
-            Text("A modern, Apple-silicon-native macOS client for Reolink cameras and NVRs.")
+            Text("An independent macOS app for Reolink cameras and NVRs.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
 
-            HStack(spacing: 12) {
-                Link("Website", destination: URL(string: "https://reolens.io")!)
-                Link("GitHub",  destination: URL(string: "https://github.com/jestatsio/reolens")!)
-                Link("Issues",  destination: URL(string: "https://github.com/jestatsio/reolens/issues")!)
-                Link("J&E Stats", destination: URL(string: "https://jestats.io")!)
+            VStack(spacing: 6) {
+                HStack(spacing: 12) {
+                    Link("Website", destination: URL(string: "https://reolens.io")!)
+                    Link("GitHub",  destination: URL(string: "https://github.com/jestatsio/reolens")!)
+                    Link("Issues",  destination: URL(string: "https://github.com/jestatsio/reolens/issues")!)
+                }
+                HStack(spacing: 12) {
+                    Link("Privacy Policy", destination: URL(string: "https://reolens.io/privacy")!)
+                    Link("Support", destination: URL(string: "https://reolens.io/support")!)
+                    Link("J&E Stats", destination: URL(string: "https://jestats.io")!)
+                }
             }
             .font(.system(size: 11))
 
-            Text(copyright)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+            VStack(spacing: 4) {
+                Text(copyright)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Text("Not affiliated with Reolink. Reolink is a trademark of its respective owner.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+            }
         }
         .padding(24)
         .frame(width: 360)

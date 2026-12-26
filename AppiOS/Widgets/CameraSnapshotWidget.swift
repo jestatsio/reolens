@@ -22,7 +22,7 @@ public struct CameraSnapshotWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Camera Snapshot")
-        .description("Latest snapshot from a Reolink camera, with the last motion event.")
+        .description("Latest snapshot from one of your cameras, with the last motion event.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

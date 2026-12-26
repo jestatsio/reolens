@@ -35,7 +35,7 @@ struct DiagnosticsBundleTests {
         let record = AppErrorRecord(
             timestamp: when,
             category: .network,
-            detail: "Reolink error 503: timeout",
+            detail: "Camera error 503: timeout",
             userMessage: nil,
             context: "ingest.recording"
         )
@@ -43,7 +43,7 @@ struct DiagnosticsBundleTests {
         #expect(bundle.contains("2001-01-01T00:00:00Z"))
         #expect(bundle.contains("network"))
         #expect(bundle.contains("[ingest.recording]"))
-        #expect(bundle.contains("Reolink error 503: timeout"))
+        #expect(bundle.contains("Camera error 503: timeout"))
     }
 
     @Test("Record without context omits the bracketed tag")
