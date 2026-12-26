@@ -128,12 +128,14 @@ public final class CameraPreviewPrefetcher {
         let session: CameraSession
         let cameraID: UUID
         let channel: Int
+        let name: String
     }
 
     private func collectWork(store: CameraStore) -> [WorkItem] {
         var items: [WorkItem] = []
-        for session in store.sessions.values {
-            guard session.status == .connected else { continue }
+        // Not all sessions: one of a camera removed on another device stays connected.
+        for camera in store.cameras {
+            guard let session = store.sessions[camera.id], session.status == .connected else { continue }
             for channel in session.liveChannels {
                 // Battery-camera carve-out: see header comment. Wake
                 // path is reserved for explicit user interaction.
@@ -156,7 +158,8 @@ public final class CameraPreviewPrefetcher {
                 items.append(WorkItem(
                     session: session,
                     cameraID: session.entry.id,
-                    channel: channel.channel
+                    channel: channel.channel,
+                    name: session.name(of: channel)
                 ))
             }
         }
@@ -166,7 +169,6 @@ public final class CameraPreviewPrefetcher {
     private static func fetch(_ item: WorkItem) async {
         let snapURL = await item.session.snapshotURL(channel: item.channel)
         guard let snapURL else { return }
-        let cameraName = await MainActor.run { item.session.entry.displayName }
         let bytes = await CameraPreviewService.shared.refresh(
             snapshotURL: snapURL,
             cameraID: item.cameraID,
@@ -181,7 +183,7 @@ public final class CameraPreviewPrefetcher {
             data: bytes,
             cameraID: item.cameraID,
             channel: item.channel,
-            cameraName: cameraName
+            cameraName: item.name
         )
     }
 }

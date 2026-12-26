@@ -743,23 +743,11 @@ public final class EventNotifier {
             // No widget shows this picture, and a Mac never purges the folder.
             triggerFrameRelativePath: nil
         )
-        try? SharedContainer.appendMotionEvent(record, cap: 50)
+        try? SharedContainer.appendMotionEvent(record)
 
         // Bump lastMotionAt on the per-camera snapshot record so the
         // CameraSnapshotWidget's "fired Xm ago" subtitle is fresh.
-        var snapshots = SharedContainer.readLatestSnapshots()
-        if let index = snapshots.firstIndex(where: { $0.cameraID == cameraID && $0.channel == Int(event.channelID) }) {
-            let prior = snapshots[index]
-            snapshots[index] = SharedContainer.LatestSnapshot(
-                cameraID: prior.cameraID,
-                channel: prior.channel,
-                cameraName: prior.cameraName,
-                lastUpdated: prior.lastUpdated,
-                imageRelativePath: prior.imageRelativePath,
-                lastMotionAt: Date()
-            )
-            try? SharedContainer.writeLatestSnapshots(snapshots)
-        }
+        try? SharedContainer.saveLastMotion(.now, cameraID: cameraID, channel: Int(event.channelID))
         // Trigger widget reload so the new event appears within
         // seconds rather than at the next scheduled timeline tick.
         #if canImport(WidgetKit)

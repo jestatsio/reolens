@@ -88,8 +88,36 @@ public struct OpenCameraIntent: AppIntent {
     }
 
     public func perform() async throws -> some IntentResult {
-        AppIntentFocus.requestFocus(deviceID: camera.id)
+        AppIntentFocus.request(.liveCamera(deviceID: camera.id))
         log.info("OpenCameraIntent requested focus for \(camera.id, privacy: .public)")
+        return .result()
+    }
+}
+
+/// What the control in Control Center does. `OpenCameraIntent` can't do it: the
+/// system looks up its camera first, and does nothing when there is none. This one
+/// opens the app then. It also knows which camera of a hub was chosen.
+public struct OpenControlCameraIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Open Camera"
+    public static let isDiscoverable = false
+    public static let openAppWhenRun = true
+
+    /// The link of the camera, as in a widget. Nil without a camera.
+    @Parameter(title: "Camera")
+    public var link: String?
+
+    public init() {}
+
+    public init(cameraID: UUID?, channel: Int?) {
+        link = cameraID.map { AppIntentFocus.Target.link(cameraID: $0, channel: channel ?? 0).absoluteString }
+    }
+
+    var target: AppIntentFocus.Target? {
+        link.flatMap(URL.init(string:)).flatMap(AppIntentFocus.Target.init(link:))
+    }
+
+    public func perform() async throws -> some IntentResult {
+        if let target { AppIntentFocus.request(target) }
         return .result()
     }
 }
@@ -108,7 +136,7 @@ public enum AppIntentFocus {
     /// across an app upgrade.
     public enum Target: Sendable, Codable, Equatable {
         /// Open the live view for the named device. Used by
-        /// `OpenCameraIntent` (Shortcuts/Siri, which is channel-
+        /// `OpenCameraIntent` from Shortcuts/Siri (which is channel-
         /// unaware) and by notification taps on single-camera
         /// devices when the event is recent (< `liveTapThreshold`).
         case liveCamera(deviceID: UUID)
@@ -153,11 +181,6 @@ public enum AppIntentFocus {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: didUpdate, object: nil)
         }
-    }
-
-    /// Convenience wrapper for the common case (live view of a device).
-    public static func requestFocus(deviceID: UUID) {
-        request(.liveCamera(deviceID: deviceID))
     }
 
     /// Drain and return any pending focus request. Idempotent on the

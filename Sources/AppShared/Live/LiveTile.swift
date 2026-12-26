@@ -395,10 +395,7 @@ public struct LiveTile: View {
     private func capturePreviewWhenReady() {
         let cameraID = session.entry.id
         let channelID = channel.channel
-        let cameraName: String = {
-            let channelName = (channel.name?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
-            return channelName ?? session.entry.displayName
-        }()
+        let cameraName = session.name(of: channel)
         Task { @MainActor in
             for attempt in 1...5 {
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)

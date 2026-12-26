@@ -159,29 +159,30 @@ public actor CameraPreviewService {
         cameraName: String
     ) async {
         do {
-            let relPath = try SharedContainer.writeSnapshotImage(
-                cameraID: cameraID,
-                channel: channel,
-                jpegData: data
-            )
-            var snapshots = SharedContainer.readLatestSnapshots()
-            // Pull any preserved last-motion timestamp from the existing
-            // record. Event-side updates land separately.
-            let priorLastMotion = snapshots.first { $0.cameraID == cameraID && $0.channel == channel }?.lastMotionAt
-            snapshots.removeAll { $0.cameraID == cameraID && $0.channel == channel }
-            snapshots.append(SharedContainer.LatestSnapshot(
-                cameraID: cameraID,
-                channel: channel,
-                cameraName: cameraName,
-                lastUpdated: Date(),
-                imageRelativePath: relPath,
-                lastMotionAt: priorLastMotion
-            ))
-            try SharedContainer.writeLatestSnapshots(snapshots)
+            let isKnown = SharedContainer.readLatestSnapshots().contains {
+                $0.cameraID == cameraID && $0.channel == channel && $0.cameraName == cameraName
+            }
+            guard try SharedContainer.saveSnapshot(
+                data, cameraID: cameraID, channel: channel, cameraName: cameraName) else { return }
             await reloadWidgetTimelines()
+            // A control shows the name, not the picture.
+            if !isKnown { reloadControls() }
         } catch {
             Self.publishLogger.debug("Skipping widget publish (likely no App Group entitlement): \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// `SharedContainer.forgetCameras`, and lets the widgets and controls know.
+    nonisolated static func forgetCameras(except listed: Set<UUID>? = nil) async {
+        guard SharedContainer.forgetCameras(except: listed) else { return }
+        await reloadWidgetTimelines()
+        reloadControls()
+    }
+
+    nonisolated private static func reloadControls() {
+        #if canImport(WidgetKit)
+        ControlCenter.shared.reloadAllControls()
+        #endif
     }
 
     /// Static logger so the `nonisolated public static func

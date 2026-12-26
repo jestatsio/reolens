@@ -56,6 +56,7 @@ AppiOS/
 ├── Widgets/                        # iOS and macOS widget extensions
 │   ├── ReolensWidgetsBundle.swift
 │   ├── CameraSnapshotWidget.swift  # Home Screen (iOS), desktop (macOS)
+│   ├── CamerasWidget.swift         # Up to six cameras, extra large
 │   ├── LastMotionWidget.swift      # Lock Screen (iOS), desktop (macOS)
 │   ├── MotionDigestWidget.swift    # Home Screen (iOS), desktop (macOS)
 │   ├── OpenCameraControlWidget.swift  # Control Center
@@ -217,7 +218,7 @@ that stay platform-specific are called out below.
   alongside its Home Screen siblings. macOS gets `systemSmall` /
   `systemMedium` variants instead.
 - ✅ **Control Center widget (0.5.0)** — `OpenCameraControlWidget`
-  binds `OpenCameraIntent` to a one-tap Control Center toggle
+  binds `OpenControlCameraIntent` to a one-tap Control Center toggle
   on iOS and macOS 27+.
 - ✅ **Stage Manager / multi-window (0.5.0)** — long-press any
   sidebar device / channel row for "Open in New Window".

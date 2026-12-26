@@ -6,9 +6,6 @@ import AppShared
 /// last-motion-event timestamp. Configurable via `SelectCameraIntent`.
 /// Reads everything from the App-Group container — no network, no
 /// Keychain. AGENTS.md §16.
-///
-/// `#if os(...)`: the snapshot decodes to `NSImage` on Mac and `UIImage`
-/// on iPhone and iPad, and SwiftUI has a separate `Image` init for each.
 public struct CameraSnapshotWidget: Widget {
 
     public static let kind = "io.reolens.widget.cameraSnapshot"
@@ -34,20 +31,20 @@ public struct CameraSnapshotEntry: TimelineEntry {
     public let date: Date
     public let cameraID: UUID?
     public let cameraName: String
-    public let snapshotImageData: Data?
+    public let picture: CGImage?
     public let lastMotionAt: Date?
 
     public init(
         date: Date,
         cameraID: UUID?,
         cameraName: String,
-        snapshotImageData: Data?,
+        picture: CGImage?,
         lastMotionAt: Date?
     ) {
         self.date = date
         self.cameraID = cameraID
         self.cameraName = cameraName
-        self.snapshotImageData = snapshotImageData
+        self.picture = picture
         self.lastMotionAt = lastMotionAt
     }
 }
@@ -63,7 +60,7 @@ public struct CameraSnapshotProvider: AppIntentTimelineProvider {
             date: .now,
             cameraID: nil,
             cameraName: "Front Door",
-            snapshotImageData: nil,
+            picture: nil,
             lastMotionAt: nil
         )
     }
@@ -83,32 +80,14 @@ public struct CameraSnapshotProvider: AppIntentTimelineProvider {
     }
 
     private static func makeEntry(for configuration: SelectCameraIntent) -> CameraSnapshotEntry {
-        let snapshots = SharedContainer.readLatestSnapshots()
-        let snapshot = snapshots.first(where: { $0.cameraID == configuration.camera?.id })
-            ?? snapshots.first
-        let imageData: Data? = {
-            guard let path = snapshot?.imageRelativePath,
-                  let dir = SharedContainer.snapshotImagesDirectory
-            else { return nil }
-            return try? Data(contentsOf: dir.appending(path: path))
-        }()
+        let snapshot = SharedContainer.readLatestSnapshots().camera(configuration.camera?.id)
         return CameraSnapshotEntry(
             date: .now,
             cameraID: snapshot?.cameraID,
             cameraName: snapshot?.cameraName ?? "No Camera",
-            snapshotImageData: imageData,
+            picture: snapshot?.picture(),
             lastMotionAt: snapshot?.lastMotionAt
         )
-    }
-}
-
-private extension Image {
-    init(platformImage: PlatformImage) {
-        #if os(macOS)
-        self.init(nsImage: platformImage)
-        #else
-        self.init(uiImage: platformImage)
-        #endif
     }
 }
 
@@ -117,8 +96,8 @@ struct CameraSnapshotView: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            if let data = entry.snapshotImageData, let image = PlatformImage(data: data) {
-                Image(platformImage: image)
+            if let picture = entry.picture {
+                Image(decorative: picture, scale: 1)
                     .resizable()
                     .scaledToFill()
             } else {

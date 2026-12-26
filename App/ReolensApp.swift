@@ -172,6 +172,8 @@ struct ReolensApp: App {
                     Text(err.message)
                 }
                 .cameraListSaveAlert(for: store)
+                .opensReolensLinks()
+                .widgetsForgetOldCameras(of: store)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
 

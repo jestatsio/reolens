@@ -98,6 +98,7 @@ If you find yourself wanting to add a network call, ask whether it can be avoide
 **Shared App-Group container (0.5.0).** The WidgetKit extension and the Live Activity extension read snapshots + recent motion-event metadata from a *device-local* App Group container at `group.com.reolens.Reolens`. The container holds:
 
 - `LatestSnapshots.plist` — per-camera last snapshot + last-motion timestamp.
+- `MissingCameras.plist` — since when a camera with a snapshot or an event is missing from the list. After 7 days its data goes.
 - `RecentMotionEvents.plist` — capped to 50 entries, rotated by `EventNotifier`.
 - `digests/<yyyy-MM-dd>.json` — daily-digest records (≤ 30 days).
 - `snapshots/<cameraID>_ch<channel>.jpg` — small jpegs for widget reads.
