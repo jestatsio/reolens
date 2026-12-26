@@ -59,7 +59,7 @@ public struct AppSectionView: View {
             if store.places.sample == nil {
                 SettingsView()
             } else {
-                DemoNotice("Settings are for your own cameras.")
+                DemoNotice("Settings are for your own cameras.", showsAbout: true)
             }
             #else
             EmptyView()

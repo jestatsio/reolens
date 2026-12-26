@@ -49,13 +49,14 @@ struct ClosedAPIPortClassifierTests {
         let message = CameraSession.connectionFailureMessage(for: URLError(.cannotConnectToHost))
         #expect(message.contains("Port Settings"))
         #expect(message.contains("HTTP/HTTPS"))
-        #expect(!message.contains("Baichuan"))   // the single-port message, not the both-ports one
+        #expect(!message.contains("local protocol port"))   // the single-port message, not the both-ports one
     }
 
-    @Test("both web ports refused points at the web-API toggle and mentions Baichuan")
+    @Test("both web ports refused points at the web-API toggle and mentions the local protocol port")
     func bothPortsRefusedMessage() {
         let message = CameraSession.connectionFailureMessage(for: URLError(.cannotConnectToHost), bothWebPortsRefused: true)
-        #expect(message.contains("Baichuan"))
+        #expect(message.contains("local protocol port"))
+        #expect(!message.localizedCaseInsensitiveContains("baichuan"))
         #expect(message.contains("Privacy Mode"))
     }
 

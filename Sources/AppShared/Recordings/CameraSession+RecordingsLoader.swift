@@ -109,7 +109,7 @@ extension CameraSession: RecordingsDataSource {
                     if cgiError.isAccountLocked || cgiError.isTooManyLogins {
                         return ConnectFailureMessage.text(for: ReolinkClientError.commandFailed(cmd: command.cmd, error: cgiError))
                     }
-                    return "Reolink error \(cgiError.rspCode): \(cgiError.detail ?? "no detail")"
+                    return "Camera error \(cgiError.rspCode): \(cgiError.detail ?? "no detail")"
                 }()
                 return .failure(detail)
             }

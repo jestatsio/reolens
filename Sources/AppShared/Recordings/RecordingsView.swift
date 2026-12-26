@@ -268,12 +268,12 @@ public struct RecordingsView: View {
             let tagged = Set(loader.alarmVideoEntries.map(\.fileName)).count
             let live = session.aiEventLog.count
             note(
-                "AI tags from Reolink Baichuan: \(tagged) tagged recording\(tagged == 1 ? "" : "s"), \(live) live event\(live == 1 ? "" : "s") this session.",
+                "AI tags from camera: \(tagged) tagged recording\(tagged == 1 ? "" : "s"), \(live) live event\(live == 1 ? "" : "s") this session.",
                 systemImage: "antenna.radiowaves.left.and.right"
             )
         } else if loader.eventsUnsupported, !loader.alarmVideoLoading,
                   loader.files.allSatisfy({ loader.effectiveDetections(for: $0).isEmpty }) {
-            note("AI tags aren't being delivered from this camera. CGI Search doesn't expose them, and the Baichuan event channel hasn't reported any events yet for this session — tags will appear here as new motion/AI events are pushed by the hub.", systemImage: "info.circle")
+            note("AI tags aren't being delivered from this camera. CGI Search doesn't expose them, and the camera's event stream hasn't reported any events yet for this session — tags will appear here as new motion/AI events are pushed by the hub.", systemImage: "info.circle")
         }
     }
 

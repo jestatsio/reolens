@@ -12,7 +12,7 @@ struct WelcomeStep: View {
     var body: some View {
         SetupPage(
             "Welcome to Reolens",
-            text: "Watch your own Reolink cameras. No account, no ads, no tracking.",
+            text: "An independent app for your Reolink cameras. No account, no ads, no tracking.",
             next: SetupButton(title: "Set Up") { home.begin(home.facts()) },
             other: home.sample == nil ? nil : SetupButton(title: "Try a Demo") { Task { await home.openDemo() } },
             skip: SetupButton(title: "Skip Setup") { home.finishSetup() }
