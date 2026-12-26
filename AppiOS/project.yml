@@ -458,6 +458,8 @@ targets:
           - "Reolens.appstore.entitlements"
       - path: MacResources/Assets.xcassets
         buildPhase: resources
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../Resources/DemoHome
         type: folder
         buildPhase: resources

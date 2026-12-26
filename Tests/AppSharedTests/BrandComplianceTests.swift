@@ -73,6 +73,35 @@ struct BrandComplianceTests {
         #expect(ats["NSAllowsArbitraryLoads"] == nil)
     }
 
+    @Test("macOS App Store targets declare PrivacyInfo.xcprivacy and clean Info.plist")
+    func macTargetBundlesPrivacyManifest() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let projectYML = try String(contentsOf: repoRoot.appending(path: "AppiOS/project.yml"), encoding: .utf8)
+        let macBlockRange = try #require(projectYML.range(of: "  ReolensMac:"))
+        let widgetsBlockRange = try #require(projectYML.range(of: "  ReolensMacWidgets:"))
+        let macSection = String(projectYML[macBlockRange.lowerBound..<widgetsBlockRange.lowerBound])
+        #expect(
+            macSection.contains("PrivacyInfo.xcprivacy"),
+            "ReolensMac must bundle PrivacyInfo.xcprivacy for Mac App Store ITMS-91053 compliance"
+        )
+        #expect(FileManager.default.fileExists(atPath: repoRoot.appending(path: "AppiOS/Resources/PrivacyInfo.xcprivacy").path))
+        #expect(FileManager.default.fileExists(atPath: repoRoot.appending(path: "AppiOS/Widgets/PrivacyInfo.xcprivacy").path))
+
+        let macPlistURL = repoRoot.appending(path: "AppiOS/MacResources/Info.plist")
+        let data = try Data(contentsOf: macPlistURL)
+        let plist = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        let localNet = try #require(plist["NSLocalNetworkUsageDescription"] as? String)
+        let mic = try #require(plist["NSMicrophoneUsageDescription"] as? String)
+        #expect(!localNet.localizedCaseInsensitiveContains("reolink"))
+        #expect(!mic.localizedCaseInsensitiveContains("reolink"))
+        let ats = try #require(plist["NSAppTransportSecurity"] as? [String: Any])
+        #expect(ats["NSAllowsLocalNetworking"] as? Bool == true)
+        #expect(ats["NSAllowsArbitraryLoads"] == nil)
+    }
+
     #if os(macOS)
     @Test("macOS AboutView link rows fit within the 360pt panel inner width")
     func macAboutViewLinkRowsFitPanelWidth() throws {
