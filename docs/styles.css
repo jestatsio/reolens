@@ -69,9 +69,10 @@ a:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 3px solid v
 }
 .brand { gap: 12px; color: var(--text); font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .brand img { width: 34px; height: 34px; }
-.top nav { display: flex; flex-wrap: wrap; gap: 0 22px; font-size: 16px; }
+.top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; font-size: 16px; }
 .top nav a { color: var(--soft); }
 .top nav a[aria-current] { color: var(--text); font-weight: 600; }
+.top nav a.nav-cta { color: var(--accent); font-weight: 600; }
 .bottom {
   padding: 32px var(--side) 44px;
   border-top: 1px solid var(--line);
@@ -158,6 +159,10 @@ a:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 3px solid v
 .pad img { border-radius: 22px; }
 .watch { flex: 1 1 150px; }
 .watch img { max-width: 220px; border-radius: 22%; }
+
+.download-grid { display: flex; flex-wrap: wrap; gap: 24px; }
+.download-card { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); }
+.download-card .row { margin-top: auto; padding-top: 6px; }
 
 .questions > div { display: flex; flex-wrap: wrap; gap: 8px 48px; padding: 24px 0; border-top: 1px solid var(--line); }
 .questions h3 { flex: 1 1 280px; font-size: 20px; }
