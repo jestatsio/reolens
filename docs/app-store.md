@@ -170,3 +170,97 @@ Regenerate anytime with `bash Scripts/ios-store-shots.sh` (validated by `sips` f
    - Paste App Review Notes from Section 5 and enter your Reviewer Contact details (name, phone, email).
    - Set **Version Release** to **Manually release this version** so approval waits until you are ready to flip PR #184 and publish the GitHub Release.
 5. **Click Add for Review.**
+
+---
+
+## 8. macOS App Store Submission Packet (`0.11.0`)
+
+Separate macOS platform submission under the same multiplatform App Store Connect record (`com.reolens.Reolens`, Apple ID `6774733481`). Shares App Information, `4+` Age Rating, `Data Not Collected` App Privacy, and `Free` pricing with iOS.
+
+### Promotional Text (145 / 170 chars)
+
+```text
+Watch your home cameras live in native Mac windows or the menu bar, browse motion alerts, and follow a whole day in one player. Free and private.
+```
+
+### Keywords (97 / 100 bytes — zero third-party trademarks)
+
+```text
+security,ip camera,nvr,rtsp,cctv,surveillance,motion,alert,recording,timeline,ptz,doorbell,viewer
+```
+
+### Description (macOS — paste verbatim)
+
+```text
+Reolens is an independent native Mac app for Reolink cameras, hubs, and recorders. It connects directly to devices on your own network—no account, no cloud relay, no ads, and no tracking.
+
+WATCH LIVE
+View every camera in an adaptive grid, pop cameras into separate windows, or keep an eye on your home from the Mac menu bar. Control pan, tilt, zoom, focus, and two-way talk where your camera supports them.
+
+ACTIVITY & RECORDINGS
+Activity collects motion and AI detection alerts across all of your cameras with snapshots. Recordings lets you browse clips by day, search recent days on-device, bookmark clips for offline viewing, save snapshots to ~/Pictures/Reolens, and export recordings wherever you choose.
+
+FOLLOW THE ACTION
+Watch motion events move across your home in a single player. Follow the Action plays clips from one camera to the next in chronological order wherever movement occurred next.
+
+ALWAYS-ON MAC HUB & DESKTOP WIDGETS
+Optionally enable Always-on Mac so your Mac listens for camera motion events and relays alerts to your other Apple devices through your own private iCloud database—no third-party server required. Keep snapshots and overnight digests on your desktop with native macOS widgets.
+
+OPTIONAL LOCAL API
+Under Settings -> Advanced -> Developer Mode, turn on the opt-in Local HTTP API to automate cameras from scripts or local tools using revocable bearer tokens. Off by default and never exposed to the public internet.
+
+PRIVATE BY DESIGN
+- No developer account, no third-party servers, no ads, and no analytics.
+- Live video, audio, and recordings travel directly between your cameras and your Mac.
+- Your camera list and preferences sync through your own iCloud Drive.
+- Camera passwords stay in your Mac's Keychain by default; iCloud Keychain sharing is strictly opt-in.
+
+TRY IT WITHOUT A CAMERA
+Launch Reolens and click Try a Demo to explore live feeds, Activity, Recordings, and Follow the Action using built-in sample cameras.
+
+WHAT YOU NEED
+- Mac with Apple silicon running macOS 27 or later.
+- A compatible Reolink camera, NVR, or Home Hub reachable on your local network (or over your own VPN when away from home).
+
+Reolens is an independent third-party app made by J&E Stats and is not affiliated with, sponsored by, or endorsed by Reolink. Reolink is a trademark of its respective owner.
+```
+
+### App Review Notes (macOS — paste verbatim)
+
+**Sign-in required:** No (built-in Demo Home requires no account or hardware).
+
+```text
+HOW TO TEST WITHOUT CAMERA HARDWARE (DEMO HOME)
+Reolens connects to local IP cameras on a user's home network, so we included a self-contained Demo Home with procedural sample video so you can test every screen without hardware:
+
+1. Launch Reolens on Mac to see "Welcome to Reolens".
+2. Click "Try a Demo".
+3. Live: view the 4 live sample camera feeds (Front Door, Driveway, Backyard, Garage). Click Driveway in the sidebar or grid to open the single-camera view with floating PTZ, zoom, focus, and talkback controls.
+4. Activity: browse sample motion and AI detection alerts with snapshots.
+5. Recordings: browse sample daily recordings and click "Follow the Action" in the toolbar to test the multi-camera chronological motion player. Click Close when finished.
+6. Settings: shows the Demo notice alongside direct Privacy Policy and Support links and the non-affiliation notice. Open Reolens -> About Reolens in the menu bar to inspect the About window links and disclaimer.
+7. Click "Leave Demo", then click "Skip Setup", and open Reolens -> Settings -> About to inspect the full Privacy Policy link, Support link, version info, and trademark/non-affiliation notice.
+
+INDEPENDENT CLIENT & LOCAL NETWORKING (GUIDELINES 4.1, 5.2.1, 5.2.2)
+Reolens is an independent, open-source third-party client made by J&E Stats and is not affiliated with, sponsored by, or endorsed by Reolink. It connects strictly over the user's own local network (LAN or user-managed VPN) directly to camera hardware the user owns using standard and local camera protocols (HTTP/HTTPS, RTSP, local port 9000). Reolens never connects to Reolink cloud servers, accounts, or third-party web services.
+
+SANDBOX ENTITLEMENTS & PRIVACY MANIFESTS
+- com.apple.security.network.client & NSAllowsLocalNetworking: Connects directly to local IP cameras and recorders on the user's LAN/VPN (which frequently serve plain HTTP or self-signed HTTPS).
+- com.apple.security.network.server: Powers the optional Local HTTP API (Settings -> Advanced -> Developer Mode -> Local API), which is OFF by default, binds strictly to loopback or the user's LAN (never the public internet), and requires a Keychain-stored bearer token.
+- com.apple.security.device.audio-input: Used solely while the user holds the Talk button for two-way audio with their own camera.
+- com.apple.security.assets.pictures.read-write: Saves camera snapshots to ~/Pictures/Reolens when the user clicks Save Snapshot without prompting each time.
+- com.apple.security.files.user-selected.read-write: Exports recordings to a user-chosen folder via the standard Save panel.
+- PrivacyInfo.xcprivacy: Bundled in both Reolens.app and ReolensMacWidgets.appex declaring UserDefaults (CA92.1, 1C8F.1) and FileTimestamp (C617.1).
+```
+
+### Verified Mac App Store Screenshots (`build-shots/app-store/mac/`, `2560 × 1600`, JPEG, no alpha)
+1. `01-mac-live-light.jpg` — Live 4-camera adaptive grid (Light Mode)
+2. `02-mac-camera-light.jpg` — Single camera with floating PTZ, zoom, focus, and talkback controls (Light Mode)
+3. `03-mac-follow.jpg` — Follow the Action multi-camera timeline player
+4. `04-mac-live-dark.jpg` — Live 4-camera adaptive grid (Dark Mode)
+5. `05-mac-camera-dark.jpg` — Single camera with floating controls (Dark Mode)
+
+### Ordered Mac Submission Steps
+1. Merge the Mac compliance PR into `rc/0.11`.
+2. Push `v0.11.0-beta.4` on `origin/rc/0.11` so `.github/workflows/release.yml` uploads the Mac build with `PrivacyInfo.xcprivacy` bundled in both `Reolens.app` and `ReolensMacWidgets.appex`.
+3. In App Store Connect under **macOS App `0.11.0`**, attach the new Mac build, clear Export Compliance, drag the 5 screenshots from `build-shots/app-store/mac/`, confirm Review Notes / Contact Info / Manual Release, and click **Add for Review**.
