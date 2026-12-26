@@ -89,6 +89,74 @@ final class ReolensiOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Set Up"].waitForExistence(timeout: 5))
     }
 
+    /// Walks the exact steps documented in App Review Notes so Apple reviewers
+    /// without Reolink hardware can exercise Demo Home and reach the Privacy
+    /// Policy and non-affiliation notices both inside and outside Demo.
+    @MainActor
+    func testReviewNotesPath() throws {
+        let app = launch(setup: "never")
+        XCTAssertTrue(app.staticTexts["Welcome to Reolens"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Try a Demo"].waitForExistence(timeout: 5))
+
+        // 1. Enter Demo Home and verify Live feeds appear.
+        app.buttons["Try a Demo"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["Live video, Front Door"].firstMatch.waitForExistence(timeout: 15),
+            "Demo Home live grid should display Front Door"
+        )
+
+        // 2. Activity tab shows sample motion alerts.
+        XCTAssertTrue(app.tabBars.buttons["Activity"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Activity"].tap()
+        XCTAssertTrue(app.staticTexts["Person detected"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["No alerts yet"].exists)
+
+        // 3. Recordings tab exposes Follow the Action.
+        app.tabBars.buttons["Recordings"].tap()
+        let followButton = app.buttons["Follow the Action"].firstMatch
+        XCTAssertTrue(followButton.waitForExistence(timeout: 10), "Follow the Action should be reachable in Demo")
+        followButton.tap()
+        XCTAssertTrue(app.navigationBars["Follow the Action"].waitForExistence(timeout: 10))
+        app.buttons["Close"].firstMatch.tap()
+
+        // 4. Demo Settings tab shows Setup CTA plus Privacy Policy, Support, and disclaimer.
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Set Up Reolens"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Privacy Policy"].waitForExistence(timeout: 5) || app.links["Privacy Policy"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Support"].waitForExistence(timeout: 5) || app.links["Support"].waitForExistence(timeout: 5))
+        let demoDisclaimer = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "not affiliated with Reolink")
+        ).firstMatch
+        XCTAssertTrue(demoDisclaimer.waitForExistence(timeout: 5), "Demo Settings should show non-affiliation notice")
+
+        // 5. Leave Demo -> Skip Setup -> Settings -> About shows Privacy Policy, Support, and full notice.
+        app.buttons["Leave Demo"].tap()
+        XCTAssertTrue(app.buttons["Skip Setup"].waitForExistence(timeout: 8))
+        app.buttons["Skip Setup"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 8))
+        app.tabBars.buttons["Settings"].tap()
+
+        let about = app.descendants(matching: .any)["settings-about"].firstMatch
+        if !about.waitForExistence(timeout: 5) || !about.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(about.waitForExistence(timeout: 5), "Settings should list About")
+        about.tap()
+
+        XCTAssertTrue(
+            app.buttons["Privacy Policy"].waitForExistence(timeout: 5) || app.links["Privacy Policy"].waitForExistence(timeout: 5),
+            "Settings > About should include Privacy Policy link"
+        )
+        XCTAssertTrue(
+            app.buttons["Support"].waitForExistence(timeout: 5) || app.links["Support"].waitForExistence(timeout: 5),
+            "Settings > About should include Support link"
+        )
+        let fullDisclaimer = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "J&E Stats")
+        ).firstMatch
+        XCTAssertTrue(fullDisclaimer.waitForExistence(timeout: 5), "Settings > About should include J&E Stats disclaimer")
+    }
+
     @MainActor
     func testSetupFitsTheLargestText() throws {
         let app = launch(setup: "never", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])

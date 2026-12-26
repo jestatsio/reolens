@@ -20,7 +20,13 @@ public struct HomeRoot<Screens: View>: View {
                 DemoBar()
                 #else
                 // Not a safe area inset: the navigation bar would lie under it.
+                #if DEBUG
+                if !ProcessInfo.processInfo.arguments.contains("-ReolensHideDemoBar") {
+                    DemoBar()
+                }
+                #else
                 DemoBar()
+                #endif
                 screens()
                 #endif
             }
