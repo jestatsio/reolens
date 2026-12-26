@@ -1,2 +1,4 @@
 title: Reolens
 description: A native app for Reolink cameras
+exclude:
+  - app-store.md
