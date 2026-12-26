@@ -4,12 +4,13 @@ title: Reolens, an app for Reolink cameras on Mac, iPhone and iPad
 description: See every Reolink camera at once, find what happened, and get alerts with a picture. For Mac, iPhone, iPad, Apple TV and Apple Watch. Free, without an account.
 demo: true
 ---
-<section class="hero" id="download">
+<section class="hero">
   <div class="text">
     <h1>Your Reolink cameras, as a real Apple app.</h1>
     <p class="lead">See every camera at once, find what happened, and get an alert with a picture when someone is at the door. On your Mac, iPhone and iPad, with apps for Apple TV and Apple Watch.</p>
     <div class="row" id="testflight">
-      {% if site.app_store != "" %}<a class="button" href="{{ site.app_store }}">Get it on the App Store</a>{% else %}<a class="button" href="{{ site.testflight }}">Get it on TestFlight</a>{% endif %}
+      {% if site.app_store != "" %}<a class="button" href="{{ site.app_store }}">Download on the App Store</a>{% else %}<a class="button" href="{{ site.testflight }}">Download on TestFlight</a>{% endif %}
+      <a class="more" href="#download">All downloads</a>
       <span>Free. No sign-up. Mac, iPhone, iPad, and Apple TV.</span>
     </div>
   </div>
@@ -101,6 +102,39 @@ demo: true
       <figure class="watch">{% include pic.html src="watch.jpg" alt="The camera list on Apple Watch" w=416 h=496 %}<figcaption><strong>Apple Watch</strong>The latest picture from each camera.</figcaption></figure>
     </div>
     <p class="large">Widgets, Control Center, Shortcuts and Siri work, too.</p>
+  </div>
+</section>
+
+<section class="section alt" id="download">
+  <div class="stack">
+    <div class="text">
+      <h2>Download Reolens</h2>
+      <p class="large">{% if site.app_store != "" %}Free on the App Store with one download covering Mac, iPhone, iPad, Apple Watch, and Apple TV.{% else %}Free via Apple TestFlight while App Store review is in progress — one open invite covers Mac, iPhone, iPad, Apple Watch, and Apple TV.{% endif %}</p>
+    </div>
+    <div class="download-grid">
+      <div class="download-card">
+        <h3>Mac, iPhone, iPad &amp; Apple TV</h3>
+        <p>{% if site.app_store != "" %}Signed, sandboxed builds with automatic updates and iCloud sync on macOS 27 (Apple silicon), iOS 27, iPadOS 27, watchOS 11, and tvOS 26.{% else %}Signed builds with automatic updates and iCloud sync on macOS 27 (Apple silicon), iOS 27, iPadOS 27, watchOS 11, and tvOS 26.{% endif %}</p>
+        <div class="row">
+          {% if site.app_store != "" %}<a class="button" href="{{ site.app_store }}">Download on the App Store</a>{% else %}<a class="button" href="{{ site.testflight }}">Download on TestFlight</a>{% endif %}
+        </div>
+      </div>
+      <div class="download-card">
+        <h3>Command line (macOS)</h3>
+        <p><code>reolens-cli</code> and the MCP server for scripts and AI agents. Connects locally to Reolens on your Mac.</p>
+        <div class="row">
+          <a class="more" href="https://github.com/jestatsio/reolens/releases/latest">Download reolens-cli</a>
+          <a class="more" href="/cli">Setup guide</a>
+        </div>
+      </div>
+      <div class="download-card">
+        <h3>Build from source</h3>
+        <p>MIT licensed with zero third-party dependencies. Clone the repository and build locally with Xcode 27.</p>
+        <div class="row">
+          <a class="more" href="https://github.com/jestatsio/reolens">View on GitHub</a>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
