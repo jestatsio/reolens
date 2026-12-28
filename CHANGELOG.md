@@ -173,6 +173,8 @@ four sections on iPhone, iPad and Mac. Reolens now needs version 27.
 - **Show Camera Name and Show Date and Time go back when the camera refuses,** so
   the switches always show what the camera does.
 - **An alert always names its camera,** also when the hub leaves the name out.
+- **An always-on Mac with its own notifications off lists what it sends to your
+  other devices,** in Activity and in the menu bar.
 - **A hub you closed in the list stays closed.**
 - **Fullscreen video stays when you turn a large iPhone.**
 - **"Open in New Window" works on iPad.**
