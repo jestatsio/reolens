@@ -73,7 +73,7 @@ public actor BaichuanClient {
     public let credentials: BaichuanCredentials
     private let transport: any BcMessageTransport
     /// For the checks of a silent event connection, in `BaichuanEvents`.
-    var lastMessageAt = ContinuousClock.now
+    var heardSinceCheck = false
     var hasEvents = false
 
     /// LAN-only convenience init for backward compatibility.

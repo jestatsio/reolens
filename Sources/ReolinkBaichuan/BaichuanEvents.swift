@@ -28,9 +28,10 @@ extension BaichuanClient {
     /// Ask the camera to start delivering motion / AI alarm events. Returns
     /// an `AsyncStream` of decoded `BaichuanEvent`s that closes when the
     /// connection drops, or when the camera no longer answers the check that
-    /// follows `checkEvery` without a message.
+    /// follows a `pause` without a message.
     public func subscribeToAlarmEvents(
-        channelID: UInt8 = 0, checkEvery: Duration = .seconds(30)
+        channelID: UInt8 = 0,
+        pause: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(30)) }
     ) async throws -> AsyncStream<BaichuanEvent> {
         // Register the unsolicited-message listener BEFORE sending the request,
         // so any fast push that arrives immediately after the camera accepts
@@ -44,7 +45,7 @@ extension BaichuanClient {
         let bridgeTask = Task {
             var loggedFirstAlarm = false
             for await msg in raw {
-                lastMessageAt = .now
+                heardSinceCheck = true
                 if msg.header.msgID == BcMessageID.motion {
                     hasEvents = true
                     if !loggedFirstAlarm {
@@ -67,7 +68,7 @@ extension BaichuanClient {
             }
             continuation.finish()
         }
-        let checkTask = Task { await checkSilence(every: checkEvery, channelID: channelID) }
+        let checkTask = Task { await checkSilence(after: pause, channelID: channelID) }
         continuation.onTermination = { _ in
             bridgeTask.cancel()
             checkTask.cancel()
@@ -78,11 +79,14 @@ extension BaichuanClient {
     /// Closes the connection when the camera stops answering, so the session
     /// connects again. Silence alone proves nothing: a quiet camera has nothing
     /// to report. Nor does a check that this camera has never answered.
-    private func checkSilence(every interval: Duration, channelID: UInt8) async {
+    private func checkSilence(
+        after pause: @Sendable () async throws -> Void, channelID: UInt8
+    ) async {
         var known: Set<UInt32> = []
         var misses = 0
-        while (try? await Task.sleep(for: interval)) != nil {
-            guard ContinuousClock.now - lastMessageAt >= interval else {
+        while (try? await pause()) != nil {
+            guard !heardSinceCheck else {
+                heardSinceCheck = false
                 misses = 0
                 continue
             }

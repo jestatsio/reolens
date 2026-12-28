@@ -7,94 +7,116 @@ import Testing
 @Suite("Event connection checks", .timeLimit(.minutes(1)))
 struct EventKeepaliveTests {
     private let camera = EventCamera()
-    private var client: BaichuanClient {
-        BaichuanClient(
+    private let pauses = Pauses()
+
+    private func subscribe() async throws -> AsyncStream<BaichuanEvent> {
+        let client = BaichuanClient(
             credentials: BaichuanCredentials(host: "192.0.2.30", username: "x", password: "x"), transport: camera
         )
+        let events = try await client.subscribeToAlarmEvents(pause: pauses.pause)
+        await pauses.begins()
+        return events
     }
 
-    /// Reads events until the stream ends.
-    private func listen(to client: BaichuanClient, checkEvery: Duration = .milliseconds(5)) async throws -> Task<Int, Never> {
-        let events = try await client.subscribeToAlarmEvents(checkEvery: checkEvery)
-        return Task {
-            var count = 0
-            for await _ in events { count += 1 }
-            return count
+    /// Ends a number of pauses, each with the check after it.
+    private func check(_ times: Int = 1) async {
+        for _ in 0..<times {
+            pauses.end()
+            await pauses.begins()
         }
-    }
-
-    private func wait(until condition: () async -> Bool) async {
-        while !(await condition()), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
     }
 
     @Test("A quiet camera that answers keeps its connection, and is asked for events again")
     func quiet() async throws {
-        let listening = try await listen(to: client)
-        await wait { await camera.sent.count > 10 }
-        #expect(await camera.sent.allSatisfy { $0 == BcMessageID.motionRequest })
+        let events = try await subscribe()
+        await check(10)
+        #expect(await camera.sent == Array(repeating: BcMessageID.motionRequest, count: 11))
         #expect(await camera.closes == 0)
-        listening.cancel()
+        withExtendedLifetime(events) {}
     }
 
     @Test("Once events come, the check no longer asks for them again")
     func pings() async throws {
-        let listening = try await listen(to: client)
+        var events = try await subscribe().makeAsyncIterator()
         await camera.push()
-        await wait { await camera.sent.suffix(3) == Array(repeating: BcMessageID.ping, count: 3)[...] }
+        #expect(await events.next() != nil)
+        await check(4)
+        #expect(await camera.sent == [BcMessageID.motionRequest] + Array(repeating: BcMessageID.ping, count: 3))
         #expect(await camera.closes == 0)
-        listening.cancel()
     }
 
     @Test("A camera that stops answering ends the stream, so the session connects again")
     func gone() async throws {
-        let listening = try await listen(to: client)
-        await wait { await camera.sent.count > 3 }
+        var events = try await subscribe().makeAsyncIterator()
+        await check()
         await camera.stopAnswering()
-        await wait { await camera.closes > 0 }
-        listening.cancel()
+        await check()
+        #expect(await camera.closes == 0)
+        pauses.end()
+        #expect(await events.next() == nil)
         #expect(await camera.closes == 1)
     }
 
     @Test("A camera that never answers these checks keeps its connection")
     func neverAnswers() async throws {
         await camera.stopAnswering()
-        let listening = try await listen(to: client)
-        await wait { await camera.sent.count > 10 }
+        let events = try await subscribe()
+        await check(10)
+        #expect(await camera.sent.count == 11)
         #expect(await camera.closes == 0)
-        listening.cancel()
+        withExtendedLifetime(events) {}
     }
 
     @Test("A camera that knows only one of the two checks keeps its connection")
     func noPing() async throws {
         await camera.stopAnswering(only: BcMessageID.ping)
-        let listening = try await listen(to: client)
+        var events = try await subscribe().makeAsyncIterator()
+        await check()
         await camera.push()
-        await wait { await camera.sent.filter { $0 == BcMessageID.ping }.count > 5 }
+        #expect(await events.next() != nil)
+        await check(6)
+        #expect(await camera.sent.filter { $0 == BcMessageID.ping }.count == 5)
         #expect(await camera.closes == 0)
-        listening.cancel()
     }
 
     @Test("A camera that talks is not checked")
     func busy() async throws {
-        let listening = try await listen(to: client, checkEvery: .milliseconds(500))
-        for _ in 0..<60 {
+        var events = try await subscribe().makeAsyncIterator()
+        for _ in 0..<10 {
             await camera.push()
-            try await Task.sleep(for: .milliseconds(20))
+            #expect(await events.next() != nil)
+            await check()
         }
         #expect(await camera.sent == [BcMessageID.motionRequest])
-        listening.cancel()
     }
 
     @Test("The checks end with the stream")
     func ends() async throws {
-        let listening = try await listen(to: client)
+        let events = try await subscribe()
+        let listening = Task { for await _ in events {} }
         listening.cancel()
-        _ = await listening.value
-        try await Task.sleep(for: .milliseconds(30))
-        let sent = await camera.sent.count
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await camera.sent.count == sent)
+        // Hangs until the time limit if the checks go on.
+        await pauses.canceled()
+        #expect(await camera.sent == [BcMessageID.motionRequest])
     }
+}
+
+/// The pauses between checks, which end when the test says so.
+private final class Pauses: Sendable {
+    private let begun = AsyncStream<Void>.makeStream()
+    private let ended = AsyncStream<Void>.makeStream()
+    private let stopped = AsyncStream<Void>.makeStream()
+
+    @Sendable func pause() async throws {
+        begun.continuation.yield()
+        for await _ in ended.stream { return }
+        stopped.continuation.yield()
+        throw CancellationError()
+    }
+
+    func begins() async { for await _ in begun.stream { return } }
+    func end() { ended.continuation.yield() }
+    func canceled() async { for await _ in stopped.stream { return } }
 }
 
 private actor EventCamera: BcMessageTransport {
