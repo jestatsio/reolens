@@ -129,6 +129,19 @@ final class CameraPreviewServiceTests {
         #expect(service.savedTurn(cameraID: camera, channel: 0) == nil)
     }
 
+    @Test("a turned picture of an older version still doesn't count as known")
+    func guessedTurn() async throws {
+        let camera = UUID(), service = CameraPreviewService(directory: folder)
+        let context = try #require(CGContext(
+            data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        await service.storeFromLive(cgImage: try #require(context.makeImage()), cameraID: camera, channel: 0, turn: 90)
+        try FileManager.default.removeItem(at: folder.appending(path: "PreviewTurns.json"))
+        await service.follow(cameraID: camera, turns: [:], from: [0: 90])
+        #expect(try size(service.cachedData(cameraID: camera, channel: 0)) == [32, 64])
+        #expect(service.savedTurn(cameraID: camera, channel: 0) == nil)
+    }
+
     @Test("a saved picture that can't be turned goes")
     func turnUnreadable() async {
         let service = CameraPreviewService(directory: folder), camera = UUID()

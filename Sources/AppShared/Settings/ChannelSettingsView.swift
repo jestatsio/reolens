@@ -419,6 +419,8 @@ public struct ChannelSettingsView: View {
         defer { isLoading = false }
         // One that is still on its way changes what the camera answers.
         await osdSave?.value
+        // Another camera is on screen by now, and loads its own.
+        guard !Task.isCancelled else { return }
         do {
             let env = try await session.withBackgroundPollingPaused {
                 try await session.client.send(
@@ -428,6 +430,7 @@ public struct ChannelSettingsView: View {
             }
             osd = OsdEdits(env.Osd)
         } catch {
+            guard !Task.isCancelled else { return }
             pictureError = CamerasSettings.message(for: error, saving: false)
         }
     }

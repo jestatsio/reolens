@@ -134,12 +134,15 @@ public actor CameraPreviewService {
         // All of them first: a new picture can be saved while an earlier one is turned.
         for channel in channels { wanted[Self.fileName(cameraID: cameraID, channel: channel)] = turns[channel] ?? 0 }
         for channel in channels.sorted() {
-            guard let before = savedTurn(cameraID: cameraID, channel: channel) ?? old.map({ $0[channel] ?? 0 }) else { continue }
-            await turn(cameraID: cameraID, channel: channel, from: before, to: turns[channel] ?? 0)
+            let noted = savedTurn(cameraID: cameraID, channel: channel)
+            guard let before = noted ?? old.map({ $0[channel] ?? 0 }) else { continue }
+            await turn(cameraID: cameraID, channel: channel, from: before, to: turns[channel] ?? 0, isSure: noted != nil)
         }
     }
 
-    private func turn(cameraID: UUID, channel: Int, from before: Int, to after: Int) async {
+    /// - Parameter isSure: Whether `before` was noted. A guess stays without a note, so that
+    ///   no privacy zone is drawn on a picture that may lie another way.
+    private func turn(cameraID: UUID, channel: Int, from before: Int, to after: Int, isSure: Bool) async {
         let degrees = CameraEntry.normalized(after - before)
         guard degrees != 0 else { return }
         let published = SharedContainer.readLatestSnapshots().first { $0.cameraID == cameraID && $0.channel == channel }
@@ -158,11 +161,12 @@ public actor CameraPreviewService {
                 log.warning("Turned preview write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 return
             }
-        } else {
+        }
+        if data == nil {
             // The system can empty the caches. The widgets' picture stays then.
             data = published.flatMap(SharedContainer.jpeg(of:)).flatMap { Self.turned($0, by: degrees) }
         }
-        note(turn: after, cameraID: cameraID, channel: channel)
+        if isSure { note(turn: after, cameraID: cameraID, channel: channel) }
         guard let published, let data else { return }
         await Self.publishToSharedContainer(
             data: data, cameraID: cameraID, channel: channel, cameraName: published.cameraName,
