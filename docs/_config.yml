@@ -6,3 +6,11 @@ app_store: ""
 testflight: https://testflight.apple.com/join/c815tbVE
 exclude:
   - app-store.md
+# These pages are part of the docs but keep their old addresses.
+defaults:
+  - scope: { path: docs }
+    values: { layout: docs }
+  - scope: { path: cli-mcp.md }
+    values: { layout: docs }
+  - scope: { path: api/README.md }
+    values: { layout: docs }

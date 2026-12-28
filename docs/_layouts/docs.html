@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% include head.html %}
+  <title>{{ page.title | escape_once }} | {{ site.title }} docs</title>
+  <meta name="description" content="{{ page.description | default: site.description | escape_once }}">
+  <script src="/assets/docs-search.js?v={{ site.github.build_revision | default: '1' }}" defer></script>
+</head>
+<body>
+{% include top.html docs=true %}
+{% assign here = page.url | remove: 'index.html' | remove: 'README.html' | remove: '.html' %}
+{% assign entries = '' | split: '' %}
+{% for section in site.data.docs %}{% assign entries = entries | concat: section.pages %}{% endfor %}
+{% for entry in entries %}{% if entry.url == here %}{% assign place = forloop.index0 %}{% endif %}{% endfor %}
+<div class="docs">
+  <div class="docs-side">
+    <form class="docs-search" role="search" hidden>
+      <label for="docs-search">Search the docs</label>
+      <input id="docs-search" type="search" autocomplete="off" spellcheck="false" aria-controls="docs-results">
+      <p class="docs-status" role="status"></p>
+      <ul id="docs-results" role="list"></ul>
+    </form>
+    <details class="docs-menu" open>
+      <summary>All topics</summary>
+      <nav aria-label="Docs">
+{% include docs-menu.html here=here %}
+      </nav>
+    </details>
+  </div>
+  <main class="page docs-page">
+{% comment %} Links out of docs/ work on GitHub but not here, so they go to GitHub. {% endcomment %}
+{% assign repo = 'href="https://github.com/jestatsio/reolens/blob/main/' %}
+{{ content | replace: 'href="../../', repo | replace: 'href="../', repo }}
+    <nav class="docs-next" aria-label="Previous and next page">
+      {% if place > 0 %}{% assign i = place | minus: 1 %}<a href="{{ entries[i].url }}"><small>Previous</small> {{ entries[i].title }}</a>{% endif %}
+      {% assign i = place | plus: 1 %}{% if entries[i] %}<a class="next" href="{{ entries[i].url }}"><small>Next</small> {{ entries[i].title }}</a>{% endif %}
+    </nav>
+  </main>
+  {% assign parts = content | split: '<h2 id="' %}
+  {% if parts.size > 2 %}
+  <nav class="docs-toc" aria-labelledby="docs-toc">
+    <h2 id="docs-toc">On this page</h2>
+    <ul role="list">
+    {% for part in parts offset: 1 %}{% assign id = part | split: '"' | first %}{% assign name = part | split: '</h2>' | first | split: '>' | shift | join: '>' | strip_html %}<li><a href="#{{ id }}">{{ name }}</a></li>
+    {% endfor %}</ul>
+  </nav>
+  {% endif %}
+</div>
+{% include bottom.html edit=true demo=page.demo %}
+</body>
+</html>
