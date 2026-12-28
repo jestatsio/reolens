@@ -686,31 +686,37 @@ public final class EventNotifier {
 
     #if os(macOS)
     /// Posts this Mac's alert unless the always-on Mac's alert about the same
-    /// event is there already, and removes one that comes later.
-    /// shortcut: two alerts in the same instant both show. Announce this one
-    /// in the App Group before its picture loads if that happens.
+    /// event was shown already, and removes the quiet one if that comes later.
     static func postOnce(
         _ request: UNNotificationRequest,
-        delivered: @escaping @MainActor () async -> [DuplicateAlert.Alert] = { await DuplicateAlert.delivered() },
+        defaults: UserDefaults? = DuplicateAlert.appGroup,
         post: @MainActor (UNNotificationRequest) async -> (any Error)? = { await EventNotifier.post($0) },
-        wait: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(DuplicateAlert.window)) },
-        remove: @escaping @MainActor ([String]) -> Void = {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: $0)
-        }
+        cleanUp: @escaping @MainActor () async -> Void = { await EventNotifier.removeQuietAlerts() }
     ) async -> (any Error)? {
-        let own = DuplicateAlert.Alert(identifier: request.identifier, content: request.content)
-        if await delivered().contains(where: own.repeats) {
+        guard DuplicateAlert.claim(request.content, byApp: true, in: defaults) else {
             log.info("Another Mac's alert already shows this event")
             removePictureFiles(of: request)
             return nil
         }
-        if let error = await post(request) { return error }
-        Task {
-            await wait()
-            let duplicates = await delivered().filter { $0.repeats(own) }.map(\.identifier)
-            if !duplicates.isEmpty { remove(duplicates) }
+        if let error = await post(request) {
+            DuplicateAlert.forget(request.content, byApp: true, in: defaults)
+            return error
         }
+        Task { await cleanUp() }
         return nil
+    }
+
+    /// Waits for late pushes first. What comes even later goes with the next alert.
+    private static func removeQuietAlerts() async {
+        try? await Task.sleep(for: .seconds(DuplicateAlert.window))
+        let quiet: [String] = await withCheckedContinuation { continuation in
+            let handler: @Sendable ([UNNotification]) -> Void = { delivered in
+                continuation.resume(returning: delivered
+                    .filter { $0.request.content.interruptionLevel == .passive }.map(\.request.identifier))
+            }
+            UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: handler)
+        }
+        if !quiet.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: quiet) }
     }
     #endif
 

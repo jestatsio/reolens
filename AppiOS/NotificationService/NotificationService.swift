@@ -231,17 +231,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
                 Self.recordOutcome("noRecord")
                 self.applyFallbackBody(to: bestAttempt, reason: nil)
             }
-            #if os(macOS)
-            let new = DuplicateAlert.Alert(identifier: "", content: bestAttempt)
-            DuplicateAlert.delivered { delivered in
-                // The extension can't drop an alert. The app, which showed this
-                // event already, removes the quiet one.
-                if delivered.contains(where: new.repeats) { DuplicateAlert.quiet(bestAttempt) }
-                self.deliver(bestAttempt)
-            }
-            #else
             self.deliver(bestAttempt)
-            #endif
         }
     }
 
@@ -350,13 +340,16 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
 
     // MARK: - Helpers
 
-    private func deliver(_ content: UNNotificationContent) {
+    private func deliver(_ content: UNMutableNotificationContent) {
         // Guarded to handle the rare race where
         // `serviceExtensionTimeWillExpire` fired first and already
         // delivered. Both paths null the handler so only one ever
         // wins.
         guard let handler = contentHandler else { return }
         contentHandler = nil
+        #if os(macOS)
+        if !DuplicateAlert.claim(content, byApp: false) { DuplicateAlert.quiet(content) }
+        #endif
         handler(content)
     }
 
@@ -452,25 +445,28 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         if detection.hasSuffix(".burst") {
             return "Activity burst detected"
         }
-        switch detection {
+        switch detection.lowercased() {
         case "test":
             return "Reolens test event received"
-        case "motion":
+        case "motion", "md":
             return "Motion detected"
-        case "people", "person":
+        case "people", "person", "human":
             return "Person detected"
-        case "vehicle":
+        case "vehicle", "car":
             return "Vehicle detected"
-        case "dog_cat", "pet":
+        case "dog_cat", "pet", "animal":
             return "Animal detected"
         case "face":
             return "Face detected"
-        case "package":
+        case "package", "packagedelivery":
             return "Package detected"
         case "visitor", "doorbell":
             return "Visitor detected"
-        default:
+        case "":
             return "Motion detected"
+        default:
+            // As in `EventNotifier.classify`: a kind newer than this build.
+            return "\(detection.capitalized) detected"
         }
     }
 }
