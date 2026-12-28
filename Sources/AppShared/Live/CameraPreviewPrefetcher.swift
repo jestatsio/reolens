@@ -177,16 +177,12 @@ public final class CameraPreviewPrefetcher {
             channel: item.channel,
             turn: item.rotation
         )
-        guard let picture else { return }
+        guard picture != nil else { return }
         // Publish into the shared App-Group container so widgets
         // pick up the freshly-prefetched snapshot on their next
         // timeline reload. AGENTS.md §16 — extensions read, main
         // app writes.
-        await CameraPreviewService.publishToSharedContainer(
-            data: picture.saved,
-            cameraID: item.cameraID,
-            channel: item.channel,
-            cameraName: item.name
-        )
+        await CameraPreviewService.shared.publishSaved(
+            cameraID: item.cameraID, channel: item.channel, cameraName: item.name)
     }
 }

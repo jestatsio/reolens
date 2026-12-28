@@ -240,8 +240,10 @@ public struct ChannelSettingsView: View {
     /// cover another part: when the user turned the video, and with two lenses,
     /// whose video the app turns.
     private var savedBackground: PrivacyZoneBackgroundImage? {
-        guard !session.isDualLens(channel: channel.channel), rotation == 0 else { return nil }
-        return CameraPreviewService.shared.cachedData(cameraID: session.entry.id, channel: channel.channel)
+        let id = session.entry.id, pictures = CameraPreviewService.shared
+        guard !session.isDualLens(channel: channel.channel), rotation == 0,
+              pictures.savedTurn(cameraID: id, channel: channel.channel) == 0 else { return nil }
+        return pictures.cachedData(cameraID: id, channel: channel.channel)
             .flatMap(Self.makeBackground)
     }
 
@@ -279,7 +281,7 @@ public struct ChannelSettingsView: View {
         if let url = await session.snapshotURL(channel: channel.channel) {
             bytes = await CameraPreviewService.shared.refresh(
                 snapshotURL: url, cameraID: session.entry.id, channel: channel.channel, turn: rotation
-            )?.original
+            )
         }
         privacyBackground = bytes.flatMap(Self.makeBackground) ?? savedBackground
     }
@@ -415,6 +417,8 @@ public struct ChannelSettingsView: View {
         pictureError = nil
         isLoading = true
         defer { isLoading = false }
+        // One that is still on its way changes what the camera answers.
+        await osdSave?.value
         do {
             let env = try await session.withBackgroundPollingPaused {
                 try await session.client.send(

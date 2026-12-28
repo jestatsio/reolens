@@ -181,6 +181,13 @@ public enum SharedContainer {
         return (try? saved(LatestSnapshot.self, at: url)) ?? []
     }
 
+    /// A camera's saved picture. Nil when it can't be read.
+    static func jpeg(of snapshot: LatestSnapshot) -> Data? {
+        guard let name = snapshot.imageRelativePath, let folder = snapshotImagesDirectory else { return nil }
+        // safe: a widget shows none either then.
+        return try? Data(contentsOf: folder.appending(path: name))
+    }
+
     /// The picture at `url`, never larger than asked for: an extension has little
     /// memory, and a camera's picture can be 4K. Nil when it can't be read.
     static func picture(at url: URL, longestSide: Int) -> CGImage? {

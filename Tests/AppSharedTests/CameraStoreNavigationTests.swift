@@ -227,9 +227,9 @@ struct CameraStoreNavigationTests {
 
     @Test("one rotation counts for every stream, and the saved picture follows")
     func rotation() async {
-        let turns = Mutex<[Int]>([])
+        let turns = Mutex<[[Int: Int]?]>([])
         let store = makeStore()
-        store.turnPicture = { _, _, turn in turns.withLock { $0.append(turn) } }
+        store.turnPictures = { _, new, old in turns.withLock { $0 += [old, new] } }
         store.rotateClockwise(deviceID: yard.id, channel: 2)
         store.rotateClockwise(deviceID: yard.id, channel: 2)
         #expect(store.rotation(for: yard.id, channel: 2) == 180)
@@ -239,7 +239,13 @@ struct CameraStoreNavigationTests {
         store.setRotation(0, for: yard.id, channel: 2)
         #expect(store.cameras.last?.channelStreamRotations == [:])
         await store.lastTurn?.value
-        #expect(turns.withLock { $0 } == [90, 90, 180])
+        #expect(turns.withLock { $0 } == [[:], [2: 90], [2: 90], [2: 180], [2: 180], [:]])
+        // The next launch knows only how it is now.
+        turns.withLock { $0 = [] }
+        store.cameras = []
+        store.cameras = [yard]
+        await store.lastTurn?.value
+        #expect(turns.withLock { $0 } == [nil, [:]])
     }
 
     @Test("rotations of an older version: the open camera counts, then the grid")
@@ -247,7 +253,11 @@ struct CameraStoreNavigationTests {
         var camera = yard
         camera.channelStreamRotations = ["0:main": 90, "0:sub": 270, "1:sub": 180]
         #expect([0, 1, 2].map(camera.rotation) == [90, 180, 0])
-        #expect(camera.turnedChannels == [0, 1])
+        #expect(camera.turns == [0: 90, 1: 180])
+        // Turned here, then turned back in an older version, which knows only the open camera.
+        camera.setRotation(90, channel: 2)
+        camera.channelStreamRotations["2:main"] = nil
+        #expect(camera.rotation(channel: 2) == 0)
     }
 
     @Test("an alert always names its camera")
@@ -274,7 +284,6 @@ struct CameraStoreNavigationTests {
         let store = makeStore()
         store.recordTLSFingerprint("pin", for: yard.id)
         store.recordControlTransport(.baichuan, for: yard.id)
-        store.turnPicture = { _, _, _ in }  // the real one looks in the user's caches
         store.setRotation(90, for: yard.id, channel: 0)
         let porchSession = openSession(porch, in: store)
         _ = openSession(yard, in: store)

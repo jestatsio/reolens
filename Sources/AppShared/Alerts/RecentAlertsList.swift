@@ -50,31 +50,37 @@ public struct RecentAlertsList: View {
 
     @ViewBuilder
     private func row(for record: NotificationRecord) -> some View {
-        let target = ActivityFeed.target(for: record, cameras: store.cameras)
-        Button { open(record) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: record.kind?.systemImage ?? "circle.fill")
-                    .foregroundStyle(.tint)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(record.cameraName).font(.callout.weight(.medium))
-                    Text("\(record.kind?.label ?? record.title) · \(Self.time(of: record.timestamp))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+        if let target = ActivityFeed.target(for: record, cameras: store.cameras) {
+            Button { open(record) } label: {
+                label(for: record)
+                    .background(.quaternary.opacity(hovered == record.id ? 1 : 0))
+                    .contentShape(.rect)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.quaternary.opacity(hovered == record.id && target != nil ? 1 : 0))
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 ? record.id : hovered == record.id ? nil : hovered }
+            .accessibilityHint(target.clipAt == nil ? "Opens live video." : "Opens the recording.")
+        } else {
+            // Its camera was removed. It stays readable.
+            label(for: record).accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
-        // Its camera was removed. It stays readable.
-        .allowsHitTesting(target != nil)
-        .onHover { hovered = $0 ? record.id : hovered == record.id ? nil : hovered }
-        .accessibilityHint(target == nil ? "" : target?.clipAt == nil ? "Opens live video." : "Opens the recording.")
+    }
+
+    private func label(for record: NotificationRecord) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: record.kind?.systemImage ?? "circle.fill")
+                .foregroundStyle(.tint)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.cameraName).font(.callout.weight(.medium))
+                Text("\(record.kind?.label ?? record.title) · \(Self.time(of: record.timestamp))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 
     private func open(_ record: NotificationRecord) {

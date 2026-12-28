@@ -42,7 +42,11 @@ extension CameraEntry {
     /// How far the user turned a camera's picture, in degrees clockwise. The open camera
     /// counts where an older version turned only one stream.
     func rotation(channel: Int) -> Int {
-        Self.streams.lazy.compactMap { channelStreamRotations["\(channel):\($0.rawValue)"] }.first ?? 0
+        let turns = Self.streams.map { channelStreamRotations["\(channel):\($0.rawValue)"] }
+        if let open = turns[0] { return open }
+        // This version turns all three. Without the first, an older one turned the open camera back.
+        if let grid = turns[1], grid == turns[2] { return 0 }
+        return turns[1] ?? turns[2] ?? 0
     }
 
     mutating func setRotation(_ degrees: Int, channel: Int) {
@@ -53,9 +57,10 @@ extension CameraEntry {
         channelStreamRotations = all
     }
 
-    /// The channels with a rotation.
-    var turnedChannels: Set<Int> {
-        Set(channelStreamRotations.keys.compactMap { $0.split(separator: ":").first.flatMap { Int($0) } })
+    /// The rotation of every channel that has one.
+    var turns: [Int: Int] {
+        let channels = Set(channelStreamRotations.keys.compactMap { $0.split(separator: ":").first.flatMap { Int($0) } })
+        return Dictionary(uniqueKeysWithValues: channels.map { ($0, rotation(channel: $0)) })
     }
 
     static func normalized(_ degrees: Int) -> Int { (degrees % 360 + 360) % 360 }
@@ -426,10 +431,9 @@ public final class CameraStore {
         await CameraPreviewService.forgetCameras()
         await ClipPictures.shared.purge(camera: $0)
     }
-    /// Turns a camera's saved picture clockwise. Tests replace it, for the same reason.
-    @ObservationIgnored package var turnPicture: @Sendable (UUID, Int, Int) async -> Void = {
-        await CameraPreviewService.shared.turn(cameraID: $0, channel: $1, by: $2)
-    }
+    /// Turns a camera's saved pictures: its rotations by channel, and those before the change
+    /// if they are known. Does nothing for a store over another list than the app's own.
+    @ObservationIgnored package var turnPictures: @Sendable (UUID, [Int: Int], [Int: Int]?) async -> Void = { _, _, _ in }
     @ObservationIgnored private(set) var lastTurn: Task<Void, Never>?
     /// Removes the saved live and clip pictures of cameras that aren't in the list.
     private let purgePictures: @Sendable (Set<UUID>) async -> Void
@@ -459,6 +463,9 @@ public final class CameraStore {
             }
         } else {
             self.purgePictures = { _ in }
+        }
+        if listPersistence === CameraListPersistence.shared {
+            turnPictures = { await CameraPreviewService.shared.follow(cameraID: $0, turns: $1, from: $2) }
         }
         self.listPersistence = listPersistence
         isUsersHome = places.sample == nil && listPersistence === CameraListPersistence.shared
@@ -812,21 +819,17 @@ public final class CameraStore {
     }
 
     /// The saved pictures are turned as the video is, so they follow a change made here
-    /// or on another device.
+    /// or on another device, also one from while the app was closed.
     private func turnSavedPictures(from old: [CameraEntry]) {
         // The demo has no saved pictures.
         guard places.sample == nil else { return }
         for camera in cameras {
-            guard let before = old.first(where: { $0.id == camera.id }),
-                  before.channelStreamRotations != camera.channelStreamRotations else { continue }
-            for channel in before.turnedChannels.union(camera.turnedChannels) {
-                let turn = CameraEntry.normalized(camera.rotation(channel: channel) - before.rotation(channel: channel))
-                guard turn != 0 else { continue }
-                // One after the other, or two quick turns could each start from the same picture.
-                lastTurn = Task { [turnPicture, lastTurn] in
-                    await lastTurn?.value
-                    await turnPicture(camera.id, channel, turn)
-                }
+            let before = old.first { $0.id == camera.id }
+            guard before?.channelStreamRotations != camera.channelStreamRotations else { continue }
+            // One after the other, or two quick turns could each start from the same picture.
+            lastTurn = Task { [turnPictures, lastTurn] in
+                await lastTurn?.value
+                await turnPictures(camera.id, camera.turns, before?.turns)
             }
         }
     }

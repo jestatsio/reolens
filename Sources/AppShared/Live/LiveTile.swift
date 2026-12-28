@@ -510,11 +510,13 @@ public struct LiveTile: View {
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)
                 if Task.isCancelled { return }
                 guard let cgImage = player?.currentSnapshot() else { continue }
+                let turn = userRotation
                 Task.detached(priority: .utility) {
                     await CameraPreviewService.shared.storeFromLiveAndPublishToWidget(
                         cgImage: cgImage,
                         cameraID: cameraID,
                         channel: channelID,
+                        turn: turn,
                         cameraName: cameraName
                     )
                 }
