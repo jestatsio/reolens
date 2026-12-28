@@ -94,7 +94,8 @@ the release if they diverge (AGENTS.md §13). Edit, regenerate, verify:
 
 - [ ] `App/Info.plist` → `CFBundleShortVersionString` (the reference).
 - [ ] `AppiOS/project.yml` → every `MARKETING_VERSION` (iOS, Widgets,
-  Notification Service, tvOS, `ReolensMac`, `ReolensMacWidgets`, Watch)
+  Notification Service, tvOS, `ReolensMac`, `ReolensMacWidgets`,
+  `ReolensMacNotificationService`, Watch)
   **and** every literal `info.properties.CFBundleShortVersionString`.
 - [ ] Regenerate the committed plists: `cd AppiOS && xcodegen generate`.
 - [ ] `bash Scripts/check-versions.sh` → green.

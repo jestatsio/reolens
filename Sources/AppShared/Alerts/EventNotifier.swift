@@ -504,7 +504,13 @@ public final class EventNotifier {
                 )
             },
             publish: { await CloudKitMotionEventPublisher().publish($0, lateDescription: $1) },
-            post: Self.post
+            post: {
+                #if os(macOS)
+                await Self.postOnce($0)
+                #else
+                await Self.post($0)
+                #endif
+            }
         )
         guard localNotificationAllowed else { return }
 
@@ -677,6 +683,36 @@ public final class EventNotifier {
         removePictureFiles(of: request)
         return await add(retry)
     }
+
+    #if os(macOS)
+    /// Posts this Mac's alert unless the always-on Mac's alert about the same
+    /// event is there already, and removes one that comes later.
+    /// shortcut: two alerts in the same instant both show. Announce this one
+    /// in the App Group before its picture loads if that happens.
+    static func postOnce(
+        _ request: UNNotificationRequest,
+        delivered: @escaping @MainActor () async -> [DuplicateAlert.Alert] = { await DuplicateAlert.delivered() },
+        post: @MainActor (UNNotificationRequest) async -> (any Error)? = { await EventNotifier.post($0) },
+        wait: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(DuplicateAlert.window)) },
+        remove: @escaping @MainActor ([String]) -> Void = {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: $0)
+        }
+    ) async -> (any Error)? {
+        let own = DuplicateAlert.Alert(identifier: request.identifier, content: request.content)
+        if await delivered().contains(where: own.repeats) {
+            log.info("Another Mac's alert already shows this event")
+            removePictureFiles(of: request)
+            return nil
+        }
+        if let error = await post(request) { return error }
+        Task {
+            await wait()
+            let duplicates = await delivered().filter { $0.repeats(own) }.map(\.identifier)
+            if !duplicates.isEmpty { remove(duplicates) }
+        }
+        return nil
+    }
+    #endif
 
     /// The same alert without its picture, or nil if it had none: a second
     /// try would fail the same way.
@@ -1131,6 +1167,13 @@ public final class NotificationTapDelegate: NSObject, UNUserNotificationCenterDe
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        #if os(macOS)
+        // Only `DuplicateAlert.quiet` makes an alert passive.
+        if notification.request.content.interruptionLevel == .passive {
+            completionHandler([])
+            return
+        }
+        #endif
         completionHandler([.banner, .sound])
     }
 

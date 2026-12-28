@@ -27,7 +27,7 @@ have **all** the capabilities either platform uses:
 - **iCloud** → click Edit and attach the container `iCloud.com.reolens.Reolens`
   (CloudKit + iCloud Documents).
 - **App Groups** → `group.com.reolens.Reolens`.
-- **Push Notifications** ← *easy to miss.* The Mac app doesn't use push, but
+- **Push Notifications** ← *easy to miss.* The Mac app doesn't register for push, but
   the **iOS** app declares `aps-environment` for the CloudKit silent-push
   motion relay. If Push isn't enabled here, the **iOS** archive fails with
   *"Provisioning profile … doesn't include the aps-environment entitlement"*
@@ -38,7 +38,9 @@ have **all** the capabilities either platform uses:
 
 You do **not** create profiles by hand — `Scripts/asc_ensure_profile.py`
 (`PLATFORM=MAC_APP_STORE`) creates/refreshes the `Reolens Mac App Store`
-profile against the ASC API key.
+profile against the ASC API key. The Mac's widgets and notification extension
+get their own profiles the same way, for the App IDs they share with iOS
+(`com.reolens.Reolens.Widgets` and `com.reolens.Reolens.NotificationService`).
 
 ### 2. App Store Connect record (multiplatform)
 

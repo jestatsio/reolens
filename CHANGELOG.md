@@ -148,6 +148,9 @@ four sections on iPhone, iPad and Mac. Reolens now needs version 27.
 
 ### Fixed
 
+- **Alerts on the Mac name their camera while Reolens is closed, too.** They
+  said only "Reolens" and "Motion detected". They now show the picture as well,
+  and an event that two Macs report gives one alert.
 - **Alerts no longer stop after a short Wi-Fi break.** The connection that
   brings a camera's motion could stay open and deliver nothing for hours.
   Reolens now notices and connects again.
