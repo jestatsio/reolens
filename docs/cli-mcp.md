@@ -24,7 +24,7 @@ holds is the Local API token, which you control and can regenerate.
 ## Setup (once)
 
 1. On your Mac: Reolens → Settings → Advanced → turn on **Developer
-   Mode**, then enable the **Local HTTP API** in the section it
+   Mode**, then enable the **Local API** in the section it
    reveals. Copy a token shown there (you can copy it again any
    time; Regenerate invalidates the old one). For an AI agent that
    only needs to look, copy the **snapshot-only token**: Reolens
@@ -44,7 +44,7 @@ reolens-cli health
 ## Install
 
 **From a GitHub Release:** download
-`reolens-cli-<version>-macos-universal.tar.gz`, extract, and put
+`reolens-cli-<version>-macos-arm64.tar.gz`, extract, and put
 `reolens-cli` on your `PATH` (for example `~/.local/bin`). The binary
 is not notarized yet, so first run needs:
 
@@ -52,11 +52,11 @@ is not notarized yet, so first run needs:
 xattr -d com.apple.quarantine ./reolens-cli
 ```
 
-**From source** (Xcode 26):
+**From source** (Xcode 27):
 
 ```bash
 swift build -c release --product reolens-cli
-# or the universal release tarball:
+# or the release tarball:
 ./Scripts/build-cli.sh
 ```
 
@@ -134,7 +134,7 @@ Notes for agents and their operators:
   `camera_recording_download` saves the MP4 in `~/Downloads/Reolens`. A
   reasonable setup allows the search and asks before the other two.
 - With the snapshot-only token, recordings also need **Also allow
-  recordings** in Reolens → Settings → Local API.
+  recordings** in Reolens → Settings → Advanced.
 - `camera_reboot` requires `"confirm": true`.
 - Tool errors carry only the API's sanitized `code`/`message` — never
   hosts in raw transport text, never credentials.

@@ -1,0 +1,42 @@
+# The menu of the docs, in reading order. One entry per page.
+- group: Get started
+  pages:
+    - { title: Overview, url: /docs/ }
+    - { title: Install Reolens, url: /docs/install }
+    - { title: Add your cameras, url: /docs/add-cameras }
+    - { title: Manage cameras and hubs, url: /docs/manage-cameras }
+- group: Watch
+  pages:
+    - { title: Live view, url: /docs/live }
+    - { title: Camera controls and talk, url: /docs/camera-controls }
+- group: Look back
+  pages:
+    - { title: Recordings, url: /docs/recordings }
+    - { title: Search, url: /docs/search }
+    - { title: Follow the Action, url: /docs/follow-the-action }
+    - { title: Save and bookmark clips, url: /docs/save-clips }
+- group: Alerts
+  pages:
+    - { title: Set up alerts, url: /docs/alerts }
+    - { title: Activity and daily summary, url: /docs/activity }
+    - { title: Always-on Mac, url: /docs/always-on-mac }
+    - { title: AI Descriptions, url: /docs/ai-descriptions }
+- group: Set up your way
+  pages:
+    - { title: "Camera settings, zones and schedules", url: /docs/camera-settings }
+    - { title: iCloud and passwords, url: /docs/icloud }
+    - { title: Every setting explained, url: /docs/settings }
+- group: Everywhere
+  pages:
+    - { title: "Widgets, Shortcuts and Siri", url: /docs/widgets-and-shortcuts }
+    - { title: Apple TV, url: /docs/apple-tv }
+    - { title: Apple Watch, url: /docs/apple-watch }
+    - { title: Away from home, url: /docs/away-from-home }
+- group: Help
+  pages:
+    - { title: Troubleshooting, url: /docs/troubleshooting }
+    - { title: Keyboard and accessibility, url: /docs/keyboard-and-accessibility }
+- group: Developers
+  pages:
+    - { title: Command line and AI agents, url: /cli-mcp }
+    - { title: Local API, url: /api/ }

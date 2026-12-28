@@ -1,0 +1,6 @@
+{% for section in site.data.docs %}
+<h2>{{ section.group }}</h2>
+<ul role="list">
+{% for entry in section.pages %}<li><a href="{{ entry.url }}"{% if entry.url == include.here %} aria-current="page"{% endif %}>{{ entry.title }}</a></li>
+{% endfor %}</ul>
+{% endfor %}

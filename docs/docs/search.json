@@ -1,0 +1,7 @@
+---
+layout: null
+---
+{% assign entries = '' | split: '' %}{% for section in site.data.docs %}{% assign entries = entries | concat: section.pages %}{% endfor %}[
+{% assign first = true %}{% for entry in entries %}{% for p in site.pages %}{% assign u = p.url | remove: 'index.html' | remove: 'README.html' | remove: '.html' %}{% if u == entry.url %}{% assign html = p.content | markdownify %}{% assign parts = html | split: '<h2 id="' %}{% for part in parts %}{% if forloop.first %}{% assign id = '' %}{% assign name = '' %}{% assign text = part %}{% else %}{% assign id = part | split: '"' | first %}{% assign bits = part | split: '</h2>' %}{% assign name = bits[0] | split: '>' | shift | join: '>' | strip_html %}{% assign text = bits | shift | join: ' ' %}{% endif %}{% unless first %},{% endunless %}{% assign first = false %}
+{"page":{{ entry.title | jsonify }},"url":"{{ entry.url }}{% if id != '' %}#{{ id }}{% endif %}","name":{{ name | jsonify }},"text":{{ text | strip_html | normalize_whitespace | jsonify }}}{% endfor %}{% endif %}{% endfor %}{% endfor %}
+]

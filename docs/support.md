@@ -35,6 +35,7 @@ Please don't open a public issue for a security problem. [Report it privately on
 
 ## Guides
 
+- [All docs](docs/index.md), with help for [common problems](docs/troubleshooting.md)
 - [Watch your cameras away from home](remote-connectivity.md)
 - [Use Reolens from the command line or with an AI assistant](cli-mcp.md)
 - [Privacy Policy](privacy.md)
