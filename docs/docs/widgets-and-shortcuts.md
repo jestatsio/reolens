@@ -15,7 +15,7 @@ Keep an eye on your cameras without opening Reolens.
 | Camera Snapshot | Home Screen and desktop, small to large | The latest picture of one camera |
 | Cameras | iPad and Mac, extra large | Up to six cameras |
 | Last Motion | iPhone and iPad Lock Screen, Mac desktop | The last thing a camera saw |
-| Overnight Digest | Home Screen and desktop, medium and large | The [daily summary](/docs/activity#daily-summary) |
+| Daily Summary | Home Screen and desktop, medium and large | [What happened yesterday](/docs/activity#daily-summary) |
 
 A tap opens the camera.
 

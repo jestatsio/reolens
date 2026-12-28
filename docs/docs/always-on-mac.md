@@ -44,7 +44,7 @@ A sleeping Mac can't watch anything. In **System Settings**, under **Energy** (o
 
 ## In the menu bar
 
-The Reolens icon shows the latest events of all cameras. From there you can open Reolens, or choose **Quit**. After quitting, no alerts are sent until you open it again.
+The Reolens icon shows the latest alerts of all cameras. Click one to see its recording, or live video if it's new. From there you can open Reolens, or choose **Quit**. After quitting, no alerts are sent until you open it again.
 
 ## Choose what is sent
 

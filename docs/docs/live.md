@@ -47,7 +47,7 @@ A camera stays among the cameras of its hub. The arrangement is the same on all 
 Right-click a picture on the Mac, or touch and hold it on iPhone and iPad:
 
 - **Save Snapshot** keeps the current picture. It's there while the video is live. On the Mac it goes to the folder **Pictures > Reolens**, on iPhone and iPad to Photos.
-- **Rotate feed** turns the picture by 90 degrees, for a camera that hangs sideways. The small and the large video are turned separately.
+- **Rotate feed** turns the picture by 90 degrees, for a camera that hangs sideways. It's then turned everywhere: in the grid, when you open the camera, and in widgets.
 - **Reconnect** starts the connection again.
 
 ## Full screen

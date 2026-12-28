@@ -21,21 +21,21 @@ A hand beside an alert means that you tapped it when it arrived. A cloud means t
 
 ## Filter the list
 
-You can filter by camera, by where the alert came from (**Source**), and by what happened to it (**Status**):
+You can filter by camera, by what was seen (**Seen**), by where the alert came from (**Source**), and by what happened to it (**Status**):
 
 | Status | Why |
 |---|---|
 | Delivered | You got it |
-| Too soon | The same camera had alerted you about the same thing within 30 seconds |
-| Permission off | Reolens isn't allowed to send notifications |
-| Camera muted | Alerts of this camera are off |
-| Tag muted | This event type is off |
-| Motion off | Alerts for plain motion are off |
-| AI off | Alerts for what the camera recognizes are off |
-| Notifications off | Alerts are off altogether |
-| Failed | The system didn't accept it |
+| Too Soon After Another | The same camera had alerted you about the same thing within 30 seconds |
+| Not Allowed by the System | Reolens isn't allowed to send notifications |
+| Camera Muted | Alerts of this camera are off |
+| Event Type Muted | This event type is off |
+| Motion Alerts Off | Alerts for plain motion are off |
+| Detection Alerts Off | Alerts for what the camera recognizes are off |
+| All Alerts Off | Alerts are off altogether |
+| Couldn't Be Shown | The system didn't accept it |
 
-Sources are this device (**Local**), your always-on Mac (**Relayed**), the daily summary (**Digest**) and test alerts (**Test**).
+The source is **This Device**, **Your Always-on Mac**, the **Daily Summary** or a test alert.
 
 Activity keeps up to 1,000 alerts, and only on this device. **Clear All…** in the … menu empties the list here. It doesn't delete any recordings.
 
@@ -43,6 +43,6 @@ Activity keeps up to 1,000 alerts, and only on this device. **Clear All…** in 
 
 Once a day, Reolens can tell you what happened the day before: the number of events, the busiest hour, and how many there were for each camera and kind.
 
-Turn it on in **Settings > Alerts > Daily Summary** and choose the hour. **Show Last Summary** opens the latest one, **Make One Now** makes one right away.
+Turn it on in **Settings > Alerts > Daily Summary** and choose the hour. **Show Yesterday's Summary** opens it at any time.
 
 The summary counts the events that this device knows of. An iPhone that was rarely open and has no always-on Mac behind it counts only a part of the day.

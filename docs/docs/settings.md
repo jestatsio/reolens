@@ -22,7 +22,7 @@ A page for each camera and hub. See [Camera settings, privacy zones and schedule
 | Event Types | What you want to be alerted about |
 | Cameras | Which cameras alert you, on all your devices |
 | Daily Summary | A summary of the day before, at the hour you choose |
-| Show Last Summary, Make One Now | Opens the latest summary, or makes one right away |
+| Show Yesterday's Summary | Opens the summary right away |
 
 More in [Set up alerts](/docs/alerts) and [Daily summary](/docs/activity#daily-summary).
 

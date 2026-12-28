@@ -25,7 +25,7 @@ Press and hold the round pad in the direction you want, in up to eight direction
 
 The − and + buttons for zoom and focus move the lens of the camera. For everyone who watches, and in recordings, the picture changes.
 
-To look closer without touching the camera, zoom into the picture: pinch on iPhone, iPad or a trackpad, up to 4x. Then drag to look around. Double-tap or double-click to go back.
+To look closer without touching the camera, zoom into the picture: pinch on iPhone, iPad or a trackpad, up to 4x, or double-tap the spot you want to see. On the Mac, double-click it. Then drag to look around. Double-tap or double-click again to go back.
 
 ## Talk
 
@@ -37,7 +37,7 @@ With VoiceOver, activate the button once to start and once more to stop.
 
 ## Turn the picture
 
-If the camera hangs sideways, choose **Rotate Video** in the … menu. It only changes how you see it, not the recording.
+If the camera hangs sideways, choose **Rotate Video** in the … menu. It only changes how you see it, not the camera itself.
 
 ## Picture in Picture
 
