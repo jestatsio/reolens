@@ -27,33 +27,26 @@ extension BaichuanClient {
 
     /// Ask the camera to start delivering motion / AI alarm events. Returns
     /// an `AsyncStream` of decoded `BaichuanEvent`s that closes when the
-    /// connection drops.
-    public func subscribeToAlarmEvents(channelID: UInt8 = 0) async throws -> AsyncStream<BaichuanEvent> {
+    /// connection drops, or when the camera no longer answers the check that
+    /// follows `checkEvery` without a message.
+    public func subscribeToAlarmEvents(
+        channelID: UInt8 = 0, checkEvery: Duration = .seconds(30)
+    ) async throws -> AsyncStream<BaichuanEvent> {
         // Register the unsolicited-message listener BEFORE sending the request,
         // so any fast push that arrives immediately after the camera accepts
         // the subscription doesn't slip through unobserved.
         let raw = await subscribe()
 
-        let msgNum = await nextMessageNumber()
-        let header = BcHeader(
-            msgID: BcMessageID.motionRequest,
-            bodyLength: 0,
-            channelID: channelID,
-            streamType: 0,
-            msgNum: msgNum,
-            responseCode: 0,
-            msgClass: BcConstants.classModernWithOffset,
-            payloadOffset: 0
-        )
-        let req = BcMessage(header: header, body: Data())
-        _ = try? await sendAndAwait(req, timeout: 5)
+        _ = await isAnswered(BcMessageID.motionRequest, channelID: channelID, timeout: 5)
         log.info("Subscribed to alarm events on channel \(channelID)")
 
         let (stream, continuation) = AsyncStream<BaichuanEvent>.makeStream(bufferingPolicy: .bufferingNewest(1024))
         let bridgeTask = Task {
             var loggedFirstAlarm = false
             for await msg in raw {
+                lastMessageAt = .now
                 if msg.header.msgID == BcMessageID.motion {
+                    hasEvents = true
                     if !loggedFirstAlarm {
                         loggedFirstAlarm = true
                         let preview = String(data: msg.body.prefix(400), encoding: .utf8) ?? "<non-utf8>"
@@ -74,8 +67,52 @@ extension BaichuanClient {
             }
             continuation.finish()
         }
-        continuation.onTermination = { _ in bridgeTask.cancel() }
+        let checkTask = Task { await checkSilence(every: checkEvery, channelID: channelID) }
+        continuation.onTermination = { _ in
+            bridgeTask.cancel()
+            checkTask.cancel()
+        }
         return stream
+    }
+
+    /// Closes the connection when the camera stops answering, so the session
+    /// connects again. Silence alone proves nothing: a quiet camera has nothing
+    /// to report. Nor does a check that this camera has never answered.
+    private func checkSilence(every interval: Duration, channelID: UInt8) async {
+        var known: Set<UInt32> = []
+        var misses = 0
+        while (try? await Task.sleep(for: interval)) != nil {
+            guard ContinuousClock.now - lastMessageAt >= interval else {
+                misses = 0
+                continue
+            }
+            // Until the first event, the camera may have missed the request for them.
+            let check = hasEvents ? BcMessageID.ping : BcMessageID.motionRequest
+            if await isAnswered(check, channelID: channelID, timeout: 10) {
+                known.insert(check)
+                misses = 0
+            } else if known.contains(check) {
+                misses += 1
+                guard misses == 2 else { continue }
+                log.notice("The camera no longer answers on the event connection. Closing.")
+                await close()
+                return
+            }
+        }
+    }
+
+    private func isAnswered(_ msgID: UInt32, channelID: UInt8, timeout: TimeInterval) async -> Bool {
+        let header = BcHeader(
+            msgID: msgID,
+            bodyLength: 0,
+            channelID: channelID,
+            streamType: 0,
+            msgNum: await nextMessageNumber(),
+            responseCode: 0,
+            msgClass: BcConstants.classModernWithOffset,
+            payloadOffset: 0
+        )
+        return (try? await sendAndAwait(BcMessage(header: header, body: Data()), timeout: timeout)) != nil
     }
 
     static func parseAlarmEvents(xml: String, channelID: UInt8) -> [BaichuanEvent] {

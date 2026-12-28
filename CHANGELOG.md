@@ -136,6 +136,9 @@ four sections on iPhone, iPad and Mac. Reolens now needs version 27.
 
 ### Fixed
 
+- **Alerts no longer stop after a short Wi-Fi break.** The connection that
+  brings a camera's motion could stay open and deliver nothing for hours.
+  Reolens now notices and connects again.
 - **Alerts work again after you change your iCloud account.** Settings asks
   whether Reolens may use the new account. Before, nothing did, and alerts to
   your other devices stayed off.
