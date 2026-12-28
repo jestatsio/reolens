@@ -14,7 +14,8 @@ enum DuplicateAlert {
     static let window: TimeInterval = 30
 
     /// How long after the app's own alert a push may come without a camera
-    /// and still count as shown. The app is running, so it sees every event.
+    /// and still count as shown. The app is running then, so it most likely
+    /// alerted about the same event.
     static let unnamedWindow: TimeInterval = 60
 
     static let key = "alerts.shown"
@@ -43,8 +44,9 @@ enum DuplicateAlert {
             guard let alert = note(content, byApp: byApp) else {
                 return !shown.contains { $0.byApp && abs(now.timeIntervalSince1970 - $0.time) < unnamedWindow }
             }
+            // Alerts from the same side are spaced by its own cooldown.
             let isKnown = shown.contains {
-                $0.thread == alert.thread && $0.title == alert.title && abs($0.time - alert.time) < window
+                $0.byApp != byApp && $0.thread == alert.thread && $0.title == alert.title && abs($0.time - alert.time) < window
             }
             if !isKnown { write(shown + [alert], defaults) }
             return !isKnown

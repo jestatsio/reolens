@@ -8,13 +8,7 @@ import UserNotifications
 @MainActor
 struct DuplicateAlertTests {
     let porch = EventNotifier.threadIdentifier(cameraID: UUID(), channel: 2)
-    let suite = "DuplicateAlertTests.\(UUID().uuidString)"
-
-    func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        try await body(defaults)
-    }
+    let defaults = ThrowawayDefaults("alerts").defaults
 
     func alert(
         _ title: String = "Person detected", thread: String? = nil, at time: TimeInterval? = 1000
@@ -27,45 +21,43 @@ struct DuplicateAlertTests {
     }
 
     @Test("whoever is second stays quiet", arguments: [true, false])
-    func second(appIsFirst: Bool) async throws {
-        try await withDefaults { defaults in
-            #expect(DuplicateAlert.claim(alert(), byApp: appIsFirst, in: defaults))
-            #expect(!DuplicateAlert.claim(alert(at: 1029), byApp: !appIsFirst, in: defaults))
-            #expect(DuplicateAlert.window == AlertCooldown.interval)
-        }
+    func second(appIsFirst: Bool) {
+        #expect(DuplicateAlert.claim(alert(), byApp: appIsFirst, in: defaults))
+        #expect(!DuplicateAlert.claim(alert(at: 1029), byApp: !appIsFirst, in: defaults))
+        #expect(DuplicateAlert.window == AlertCooldown.interval)
     }
 
     @Test("another camera, kind or time is another event")
-    func others() async throws {
-        try await withDefaults { defaults in
-            #expect(DuplicateAlert.claim(alert(), byApp: true, in: defaults))
-            #expect(DuplicateAlert.claim(alert("Vehicle detected"), byApp: false, in: defaults))
-            #expect(DuplicateAlert.claim(alert(thread: "other"), byApp: false, in: defaults))
-            #expect(DuplicateAlert.claim(alert(at: 1030), byApp: false, in: defaults))
-        }
+    func others() {
+        #expect(DuplicateAlert.claim(alert(), byApp: true, in: defaults))
+        #expect(DuplicateAlert.claim(alert("Vehicle detected"), byApp: false, in: defaults))
+        #expect(DuplicateAlert.claim(alert(thread: "other"), byApp: false, in: defaults))
+        #expect(DuplicateAlert.claim(alert(at: 1030), byApp: false, in: defaults))
     }
 
     @Test("a push that stayed quiet doesn't hold back the next alert")
-    func quietDoesNotCount() async throws {
-        try await withDefaults { defaults in
-            #expect(DuplicateAlert.claim(alert(at: 1000), byApp: true, in: defaults))
-            #expect(!DuplicateAlert.claim(alert(at: 1010), byApp: false, in: defaults))
-            #expect(DuplicateAlert.claim(alert(at: 1030), byApp: true, in: defaults))
-        }
+    func quietDoesNotCount() {
+        #expect(DuplicateAlert.claim(alert(at: 1000), byApp: true, in: defaults))
+        #expect(!DuplicateAlert.claim(alert(at: 1010), byApp: false, in: defaults))
+        #expect(DuplicateAlert.claim(alert(at: 1020), byApp: true, in: defaults))
+    }
+
+    @Test("two alerts from the same side are two events", arguments: [true, false])
+    func sameSide(byApp: Bool) {
+        #expect(DuplicateAlert.claim(alert(), byApp: byApp, in: defaults))
+        #expect(DuplicateAlert.claim(alert(at: 1029.9), byApp: byApp, in: defaults))
     }
 
     @Test("a push without its camera is quiet only right after the app's own alert")
-    func unnamed() async throws {
-        try await withDefaults { defaults in
-            let unnamed = alert("Camera alert", thread: "", at: nil)
-            let soon = Date(timeIntervalSince1970: 1010), later = Date(timeIntervalSince1970: 1060)
-            #expect(DuplicateAlert.claim(unnamed, byApp: false, now: soon, in: defaults))
-            #expect(DuplicateAlert.claim(alert(), byApp: false, in: defaults))
-            #expect(DuplicateAlert.claim(unnamed, byApp: false, now: soon, in: defaults))
-            #expect(DuplicateAlert.claim(alert("Vehicle detected"), byApp: true, in: defaults))
-            #expect(!DuplicateAlert.claim(unnamed, byApp: false, now: soon, in: defaults))
-            #expect(DuplicateAlert.claim(unnamed, byApp: false, now: later, in: defaults))
-        }
+    func unnamed() {
+        let unnamed = alert("Camera alert", thread: "", at: nil)
+        let soon = Date(timeIntervalSince1970: 1010), later = Date(timeIntervalSince1970: 1060)
+        #expect(DuplicateAlert.claim(unnamed, byApp: false, now: soon, in: defaults))
+        #expect(DuplicateAlert.claim(alert(), byApp: false, in: defaults))
+        #expect(DuplicateAlert.claim(unnamed, byApp: false, now: soon, in: defaults))
+        #expect(DuplicateAlert.claim(alert("Vehicle detected"), byApp: true, in: defaults))
+        #expect(!DuplicateAlert.claim(unnamed, byApp: false, now: soon, in: defaults))
+        #expect(DuplicateAlert.claim(unnamed, byApp: false, now: later, in: defaults))
     }
 
     #if os(macOS)
@@ -74,28 +66,26 @@ struct DuplicateAlertTests {
     }
 
     @Test("the app posts and then cleans up, unless the push was first")
-    func post() async throws {
-        try await withDefaults { defaults in
-            var posts = 0, cleanUps = 0
-            for _ in 1...2 {
-                #expect(await EventNotifier.postOnce(
-                    request(), defaults: defaults, post: { _ in posts += 1; return nil }, cleanUp: { cleanUps += 1 }
-                ) == nil)
-            }
-            await waitUntil { cleanUps > 0 }
-            #expect(posts == 1)
-            #expect(cleanUps == 1)
+    func post() async {
+        var posts = 0, cleanUps = 0
+        for pushIsFirst in [false, true] {
+            defaults.removeObject(forKey: DuplicateAlert.key)
+            if pushIsFirst { #expect(DuplicateAlert.claim(alert(), byApp: false, in: defaults)) }
+            #expect(await EventNotifier.postOnce(
+                request(), defaults: defaults, post: { _ in posts += 1; return nil }, cleanUp: { cleanUps += 1 }
+            ) == nil)
         }
+        await waitUntil { cleanUps > 0 }
+        #expect(posts == 1)
+        #expect(cleanUps == 1)
     }
 
     @Test("an alert that macOS refuses leaves room for the push")
-    func refused() async throws {
-        try await withDefaults { defaults in
-            #expect(await EventNotifier.postOnce(
-                request(), defaults: defaults, post: { _ in CocoaError(.fileNoSuchFile) }, cleanUp: {}
-            ) != nil)
-            #expect(DuplicateAlert.claim(alert(), byApp: false, in: defaults))
-        }
+    func refused() async {
+        #expect(await EventNotifier.postOnce(
+            request(), defaults: defaults, post: { _ in CocoaError(.fileNoSuchFile) }, cleanUp: {}
+        ) != nil)
+        #expect(DuplicateAlert.claim(alert(), byApp: false, in: defaults))
     }
     #endif
 
