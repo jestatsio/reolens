@@ -850,9 +850,9 @@ extension EndToEndTests {
             _ = try await session.client.login()
             let url = try #require(await session.snapshotURL(channel: 0))
 
-            #expect(await service.refresh(snapshotURL: url, cameraID: id, channel: 0) == MockReolinkServer.jpeg)
+            #expect(await service.refresh(snapshotURL: url, cameraID: id, channel: 0, turn: 0)?.original == MockReolinkServer.jpeg)
             await camera.alwaysAnswer("Snap", with: .refused("Snap", -6, "please login first"))
-            #expect(await service.refresh(snapshotURL: url, cameraID: id, channel: 0) == nil)
+            #expect(await service.refresh(snapshotURL: url, cameraID: id, channel: 0, turn: 0) == nil)
             #expect(service.cachedData(cameraID: id, channel: 0) == MockReolinkServer.jpeg)
             await service.purge(cameraID: id)
             // A preview is background work, so it doesn't log in.
