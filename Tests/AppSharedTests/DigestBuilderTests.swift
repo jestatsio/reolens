@@ -126,4 +126,16 @@ struct OvernightDigestSettingsTests {
         #expect(digest.totalEvents == 2)
         #expect(digest.perTagCounts == ["motion": 2])
     }
+
+    @Test("What was seen has one name, whichever device noted it")
+    func oneNamePerKind() throws {
+        let now = Date(timeIntervalSince1970: 1_699_945_200)
+        let alerts = ["people", "Person", "dog_cat", "Package", "packageDelivery"].map {
+            SharedContainer.RecentMotionEvent(
+                id: UUID(), cameraID: UUID(), channel: 0, cameraName: "Porch",
+                timestamp: now.addingTimeInterval(-86_400), aiTags: [$0], triggerFrameRelativePath: nil)
+        }
+        let digest = try #require(DigestScheduler.digest(of: alerts, before: now))
+        #expect(digest.perTagCounts == ["person": 2, "pet": 1, "packageDelivery": 2])
+    }
 }

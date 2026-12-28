@@ -1,6 +1,7 @@
 import Combine
 import Testing
 import Foundation
+import ImageIO
 @testable import AppShared
 
 /// CameraPreviewService caches snapshots on disk and is consumed
@@ -57,6 +58,46 @@ final class CameraPreviewServiceTests {
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         #expect(heard == 1)
         tile.cancel()
+    }
+
+    @Test("a turned picture lies the other way and keeps its age")
+    func turn() async throws {
+        let service = CameraPreviewService(directory: folder), camera = UUID()
+        // Red on the left, blue on the right.
+        let context = try #require(CGContext(
+            data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill([CGRect(x: 0, y: 0, width: 32, height: 32)])
+        context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+        context.fill([CGRect(x: 32, y: 0, width: 32, height: 32)])
+        await service.storeFromLive(cgImage: try #require(context.makeImage()), cameraID: camera, channel: 0)
+        let file = folder.appending(path: "\(camera.uuidString)-ch0.jpg")
+        let taken = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: taken], ofItemAtPath: file.path)
+
+        await service.turn(cameraID: camera, channel: 0, by: 90)
+        let data = try #require(service.cachedData(cameraID: camera, channel: 0))
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect([image.width, image.height] == [32, 64])
+        #expect(service.cachedAt(cameraID: camera, channel: 0) == taken)
+        // Clockwise, the left side is now on top.
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let top = try #require(image.cropping(to: CGRect(x: 16, y: 8, width: 1, height: 1)))
+        try #require(CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            .draw(top, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(pixel[0] > 200 && pixel[2] < 60)
+    }
+
+    @Test("a saved picture that can't be turned goes")
+    func turnUnreadable() async {
+        let service = CameraPreviewService(directory: folder), camera = UUID()
+        await service.storeFromLive(data: Data([1, 2]), cameraID: camera, channel: 0)
+        await service.turn(cameraID: camera, channel: 0, by: 90)
+        #expect(service.cachedData(cameraID: camera, channel: 0) == nil)
     }
 
     @Test("purge removes the cached file")

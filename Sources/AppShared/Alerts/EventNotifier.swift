@@ -1162,13 +1162,7 @@ public final class NotificationTapDelegate: NSObject, UNUserNotificationCenterDe
         // the digest path doesn't share the cameraID/channel
         // contract of the alarm notifications.
         if response.notification.request.content.categoryIdentifier == DigestScheduler.notificationCategory {
-            // The daily reminder comes before anything was counted. The other notification
-            // already has the count.
-            let isReminder = response.notification.request.identifier == DigestScheduler.scheduledRequestID
-            Task {
-                if isReminder { await DigestScheduler.shared.runDigest(posts: false) }
-                AppIntentFocus.request(.digest(day: .now))
-            }
+            AppIntentFocus.request(.digest(day: .now))
             return
         }
 

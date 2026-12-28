@@ -1,4 +1,5 @@
 import SwiftUI
+import ReolinkAPI
 
 /// Activity: the last 1,000 alerts of this device, delivered or silenced.
 /// A tap opens the clip behind an alert, or live video while it is new.
@@ -231,6 +232,10 @@ public struct ActivityView: View {
                 Text("All Cameras").tag(ActivityFeed.Camera.ID?.none)
                 ForEach(ActivityFeed.cameras(in: records)) { Text($0.name).tag(Optional($0.id)) }
             }
+            Picker("Seen", selection: $filter.kind) {
+                Text("Everything").tag(DetectionType?.none)
+                ForEach(kinds, id: \.self) { Label($0.pluralLabel, systemImage: $0.systemImage).tag(Optional($0)) }
+            }
             Picker("Status", selection: $filter.status) {
                 Text("Any Status").tag(NotificationRecord.DeliveryStatus?.none)
                 ForEach(present(\.deliveryStatus), id: \.self) { Text($0.shortLabel).tag(Optional($0)) }
@@ -264,6 +269,12 @@ public struct ActivityView: View {
     private func present<Value: CaseIterable & Hashable>(_ value: KeyPath<NotificationRecord, Value>) -> [Value] {
         let used = Set(records.map { $0[keyPath: value] })
         return Value.allCases.filter(used.contains)
+    }
+
+    /// What was seen in the alerts of the list.
+    private var kinds: [DetectionType] {
+        let seen = Set(records.compactMap(\.kind))
+        return DetectionType.allCases.filter(seen.contains)
     }
 
     private func refresh() async {
@@ -378,14 +389,14 @@ extension NotificationRecord.DeliveryStatus {
     var shortLabel: String {
         switch self {
         case .posted: return "Delivered"
-        case .throttledCooldown: return "Too soon"
-        case .permissionDenied: return "Permission off"
-        case .perCameraMuted: return "Camera muted"
-        case .tagMuted: return "Tag muted"
-        case .motionMutedGlobally: return "Motion off"
-        case .aiMutedGlobally: return "AI off"
-        case .globallyDisabled: return "Notifications off"
-        case .failed: return "Failed"
+        case .throttledCooldown: return "Too Soon After Another"
+        case .permissionDenied: return "Not Allowed by the System"
+        case .perCameraMuted: return "Camera Muted"
+        case .tagMuted: return "Event Type Muted"
+        case .motionMutedGlobally: return "Motion Alerts Off"
+        case .aiMutedGlobally: return "Detection Alerts Off"
+        case .globallyDisabled: return "All Alerts Off"
+        case .failed: return "Couldn't Be Shown"
         }
     }
 
@@ -394,13 +405,13 @@ extension NotificationRecord.DeliveryStatus {
         switch self {
         case .posted: return "Delivered"
         case .throttledCooldown: return "Not sent, too soon after the last alert"
-        case .permissionDenied: return "System permission off"
+        case .permissionDenied: return "Not allowed in system settings"
         case .perCameraMuted: return "Camera muted in Settings"
-        case .tagMuted: return "AI tag muted in Settings"
-        case .motionMutedGlobally: return "Motion notifications off"
-        case .aiMutedGlobally: return "AI notifications off"
-        case .globallyDisabled: return "Notifications disabled"
-        case .failed: return "Failed to post"
+        case .tagMuted: return "Event type muted in Settings"
+        case .motionMutedGlobally: return "Motion alerts are off"
+        case .aiMutedGlobally: return "Detection alerts are off"
+        case .globallyDisabled: return "Alerts are off"
+        case .failed: return "Couldn't be shown"
         }
     }
 }
@@ -417,9 +428,9 @@ extension NotificationRecord.Source {
 
     var shortLabel: String {
         switch self {
-        case .local: return "Local"
-        case .cloudKitSilentPush: return "Relayed"
-        case .digest: return "Digest"
+        case .local: return "This Device"
+        case .cloudKitSilentPush: return "Your Always-on Mac"
+        case .digest: return "Daily Summary"
         case .test: return "Test"
         }
     }

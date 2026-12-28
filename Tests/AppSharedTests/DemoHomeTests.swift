@@ -132,7 +132,7 @@ struct DemoHomeTests {
         let (store, _, sample, _) = try await makeHome()
         let id = DemoHome.cameraID
         store.rename(id, to: "My House")
-        store.setRotation(90, for: id, channel: 0, stream: .main)
+        store.setRotation(90, for: id, channel: 0)
         store.setPrimary(deviceID: id, channel: 2, allChannels: sample.channelStatuses)
         store.hubExpansion.setExpanded(false, for: id)
         store.showCameraNameOnFeed = true
@@ -141,7 +141,7 @@ struct DemoHomeTests {
         #expect(store.primaryChannel(for: id) == 2)
         let fresh = await DemoHome.makeStore(sample)
         #expect(fresh.cameras.first?.displayName == "Demo Home")
-        #expect(fresh.rotation(for: id, channel: 0, stream: .main) == 0)
+        #expect(fresh.rotation(for: id, channel: 0) == 0)
         #expect(fresh.hubExpansion.isExpanded(deviceID: id))
         #expect(!fresh.showCameraNameOnFeed)
         #expect(fresh.places.searches.entries.isEmpty)

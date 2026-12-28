@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Synchronization
 import ReolinkAPI
 @testable import AppShared
 
@@ -224,12 +225,57 @@ struct CameraStoreNavigationTests {
         return camera
     }
 
+    @Test("one rotation counts for every stream, and the saved picture follows")
+    func rotation() async {
+        let turns = Mutex<[Int]>([])
+        let store = makeStore()
+        store.turnPicture = { _, _, turn in turns.withLock { $0.append(turn) } }
+        store.rotateClockwise(deviceID: yard.id, channel: 2)
+        store.rotateClockwise(deviceID: yard.id, channel: 2)
+        #expect(store.rotation(for: yard.id, channel: 2) == 180)
+        #expect(store.rotation(for: yard.id, channel: 1) == 0)
+        // An older version on another device reads each stream's own.
+        #expect(store.cameras.last?.channelStreamRotations == ["2:main": 180, "2:sub": 180, "2:ext": 180])
+        store.setRotation(0, for: yard.id, channel: 2)
+        #expect(store.cameras.last?.channelStreamRotations == [:])
+        await store.lastTurn?.value
+        #expect(turns.withLock { $0 } == [90, 90, 180])
+    }
+
+    @Test("rotations of an older version: the open camera counts, then the grid")
+    func oldRotations() {
+        var camera = yard
+        camera.channelStreamRotations = ["0:main": 90, "0:sub": 270, "1:sub": 180]
+        #expect([0, 1, 2].map(camera.rotation) == [90, 180, 0])
+        #expect(camera.turnedChannels == [0, 1])
+    }
+
+    @Test("an alert always names its camera")
+    func alertName() {
+        func channel(_ number: Int, _ name: String?) -> ChannelStatus {
+            ChannelStatus(channel: number, name: name, online: 1, typeInfo: nil)
+        }
+        let store = makeStore()
+        let session = openSession(porch, in: store)
+        session.channels = [channel(0, " Door "), channel(1, "Gate")]
+        #expect(session.alertName(channel: 0) == "Door")
+        // The hub leaves a name out while the camera is out of reach.
+        session.channels = [channel(0, " "), channel(1, nil)]
+        #expect(session.alertName(channel: 0) == "Door")
+        session.channels = []
+        #expect(session.alertName(channel: 1) == "Gate")
+        // One it never named.
+        #expect(session.alertName(channel: 4) == "Porch, Camera 5")
+        #expect(openSession(yard, in: store).alertName(channel: 0) == "Yard")
+    }
+
     @Test("a new address keeps everything else, and the next session uses it")
     func changeAddress() throws {
         let store = makeStore()
         store.recordTLSFingerprint("pin", for: yard.id)
         store.recordControlTransport(.baichuan, for: yard.id)
-        store.setRotation(90, for: yard.id, channel: 0, stream: .main)
+        store.turnPicture = { _, _, _ in }  // the real one looks in the user's caches
+        store.setRotation(90, for: yard.id, channel: 0)
         let porchSession = openSession(porch, in: store)
         _ = openSession(yard, in: store)
         guard case .valid(let new) = CameraEntryDraft(displayName: "", host: " 10.0.0.9 ", port: "443", username: "admin", useHTTPS: true)
@@ -238,7 +284,7 @@ struct CameraStoreNavigationTests {
         #expect(store.changeAddress(of: yard.id, to: new))
         var expected = moved
         expected.tlsFingerprint = "pin"
-        expected.channelStreamRotations = ["0:main": 90]
+        expected.channelStreamRotations = ["0:main": 90, "0:sub": 90, "0:ext": 90]
         #expect(store.cameras == [porch, expected])
         #expect(try CameraListPersistence(backend: backend, errors: AppErrorRecorder(storeURL: nil)).load() == [porch, expected])
         #expect(store.sessions[yard.id] == nil)

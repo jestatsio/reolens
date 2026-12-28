@@ -107,7 +107,7 @@ public extension DetectionType {
         case "vehicle", "car": .vehicle
         case "dog_cat", "pet", "animal": .pet
         case "face": .face
-        case "package": .packageDelivery
+        case "package", "packagedelivery": .packageDelivery
         case "visitor", "doorbell": .visitor
         case "other": .other
         default: nil

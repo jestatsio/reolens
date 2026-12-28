@@ -202,10 +202,11 @@ struct CameraGridView: View {
             for case .camera(let camera) in cells {
                 let session = camera.session, device = camera.id.device, channel = camera.id.channel
                 guard !session.isBatteryPoweredOrAsleep(channel: channel) else { continue }
+                let rotation = store.rotation(for: device, channel: channel)
                 group.addTask {
                     guard let url = await session.snapshotURL(channel: channel) else { return }
                     await CameraPreviewService.shared.refresh(
-                        snapshotURL: url, cameraID: device, channel: channel
+                        snapshotURL: url, cameraID: device, channel: channel, turn: rotation
                     )
                 }
             }

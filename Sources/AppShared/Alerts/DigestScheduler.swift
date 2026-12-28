@@ -1,29 +1,15 @@
 import Foundation
 import UserNotifications
 import OSLog
-#if canImport(WidgetKit)
-import WidgetKit
-#endif
+import ReolinkAPI
 
 private let log = Logger(subsystem: "com.reolens.app", category: "digest-scheduler")
 
-/// 0.5.0 Theme A5 — daily-fire scheduler that wakes the app at the
-/// user-configured digest time (default 07:00 local), assembles a
-/// `DailyDigestRecord` from yesterday's events in the App-Group
-/// `RecentMotionEvents.plist`, writes it to
-/// `<AppGroup>/digests/<yyyy-MM-dd>.json`, and posts a local
-/// `UNNotificationRequest` whose tap deep-links into
-/// `DigestDetailView`.
+/// The daily summary: a reminder at the time the person chose, and the counts of yesterday.
+/// Nothing is saved. The widget and `DigestDetailView` count the alerts in the App Group
+/// when they show them, so they are always about yesterday.
 ///
-/// Uses `UNCalendarNotificationTrigger` for the fire — survives
-/// app death without a background mode, fires whether or not the
-/// user has the app in the foreground.
-///
-/// Idempotency: the digest record for a given local day is written
-/// at most once. If the scheduler fires twice on the same day (rare
-/// — clock change, time-zone shift, manual "run now"), the second
-/// write overwrites with the latest event roll-up; downstream
-/// readers just see the freshest version.
+/// `UNCalendarNotificationTrigger` sends the reminder, also when the app isn't running.
 public actor DigestScheduler {
 
     public static let shared = DigestScheduler()
@@ -35,16 +21,10 @@ public actor DigestScheduler {
 
     private init() {}
 
-    /// Reconcile the scheduled local notification with the user's
-    /// current settings. Call this:
-    ///   * on app launch
-    ///   * after the user toggles `digestEnabled` or
-    ///     changes `digestHourOfDay`
-    ///   * after a digest fires (so the trigger re-registers for
-    ///     the next day — `.repeats: true` does this for us, but
-    ///     we re-register defensively in case the hour changed
-    ///     mid-cycle)
+    /// Schedules the reminder as set, or removes it. Call it at launch and after a change
+    /// in Settings.
     public func reconcileSchedule() async {
+        removeSavedSummaries()
         let settings = OvernightDigestSettings()
         if !settings.enabled {
             await cancelScheduledNotification()
@@ -53,26 +33,16 @@ public actor DigestScheduler {
         await scheduleDailyNotification(hour: settings.hourOfDay)
     }
 
-    /// Counts yesterday's alerts and saves the summary. Doing it again on the same day
-    /// replaces it.
-    /// - Parameter posts: Also sends a notification with the count.
-    public func runDigest(posts: Bool = true) async {
-        guard let digest = Self.digest(of: SharedContainer.readRecentMotionEvents(), before: .now) else {
-            log.error("Couldn't compute yesterday for digest fire")
-            return
-        }
-        do {
-            try SharedContainer.writeDailyDigest(digest)
-            #if canImport(WidgetKit)
-            await MainActor.run {
-                WidgetCenter.shared.reloadAllTimelines()
-            }
-            #endif
-            log.info("Digest written: day=\(digest.day, privacy: .public) total=\(digest.totalEvents) cameras=\(digest.perCameraCounts.count)")
-            if posts { await postDigestNotification(digest: digest) }
-        } catch {
-            log.error("Couldn't write digest: \(error.localizedDescription, privacy: .public)")
-        }
+    /// Before 0.11, summaries were files. Nothing reads them any more.
+    private func removeSavedSummaries() {
+        guard let folder = SharedContainer.containerURL?.appending(path: "digests") else { return }
+        // Usually there is none.
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Yesterday's summary. Widgets call this, too.
+    public static func yesterday(now: Date = .now) -> SharedContainer.DailyDigestRecord? {
+        digest(of: SharedContainer.readRecentMotionEvents(), before: now)
     }
 
     /// The summary of the day before `now`.
@@ -82,9 +52,15 @@ public actor DigestScheduler {
         guard let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) else { return nil }
         let inputs = events.map {
             DigestBuilder.InputEvent(
-                cameraID: $0.cameraID, cameraName: $0.cameraName, detection: $0.aiTags.first ?? "motion", timestamp: $0.timestamp)
+                cameraID: $0.cameraID, cameraName: $0.cameraName, detection: Self.kind($0.aiTags.first), timestamp: $0.timestamp)
         }
         return DigestBuilder.build(day: yesterday, events: inputs, calendar: calendar)
+    }
+
+    /// The same name for what was seen, whichever device noted the alert.
+    private static func kind(_ tag: String?) -> String {
+        guard let tag else { return DetectionType.motion.rawValue }
+        return DetectionType.fromReolinkString(tag)?.rawValue ?? tag
     }
 
     // MARK: - Scheduling
@@ -113,8 +89,8 @@ public actor DigestScheduler {
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
 
         let content = UNMutableNotificationContent()
-        content.title = "Overnight digest"
-        content.body = "\(Pointer.tap) to see what your cameras caught overnight."
+        content.title = "Daily Summary"
+        content.body = "\(Pointer.tap) to see what your cameras saw yesterday."
         content.sound = .default
         content.categoryIdentifier = Self.notificationCategory
         content.targetContentIdentifier = EventNotifier.mainWindowID
@@ -135,37 +111,5 @@ public actor DigestScheduler {
     private func cancelScheduledNotification() async {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.scheduledRequestID])
-    }
-
-    /// Post a one-shot notification immediately after building the
-    /// digest record. The repeating `UNCalendarNotificationTrigger`
-    /// fires the *placeholder* notification at the scheduled time;
-    /// this one carries the actual count + summary so the user sees
-    /// useful information at-a-glance.
-    private func postDigestNotification(digest: SharedContainer.DailyDigestRecord) async {
-        let content = UNMutableNotificationContent()
-        let total = digest.totalEvents
-        if total == 0 {
-            content.title = "Quiet overnight"
-            content.body = "No motion events from your cameras."
-        } else {
-            content.title = "\(total) event\(total == 1 ? "" : "s") overnight"
-            let cameraNames = digest.perCameraCounts.prefix(3).map { $0.cameraName }
-            content.body = "Across \(digest.perCameraCounts.count) camera\(digest.perCameraCounts.count == 1 ? "" : "s") · \(cameraNames.joined(separator: ", "))"
-        }
-        content.sound = .default
-        content.categoryIdentifier = Self.notificationCategory
-        content.targetContentIdentifier = EventNotifier.mainWindowID
-
-        let request = UNNotificationRequest(
-            identifier: "com.reolens.overnightDigest.fire-\(Int(digest.day.timeIntervalSince1970))",
-            content: content,
-            trigger: nil
-        )
-        do {
-            try await UNUserNotificationCenter.current().add(request)
-        } catch {
-            log.warning("Couldn't post digest summary notification: \(error.localizedDescription, privacy: .public)")
-        }
     }
 }

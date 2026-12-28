@@ -2,11 +2,8 @@ import WidgetKit
 import SwiftUI
 import AppShared
 
-/// Home Screen widget showing last night's motion digest: total
-/// events, top-3 cameras, hourly sparkline. Built from the most-
-/// recent `DailyDigestRecord` written by `DigestBuilder`. Refreshes
-/// after the daily-digest task fires (the main app calls
-/// `WidgetCenter.shared.reloadTimelines(ofKind:)`). AGENTS.md §16.
+/// Yesterday's counts: all alerts, the three busiest cameras and a line of the hours.
+/// It counts them itself, so it is right without the app running. AGENTS.md §16.
 public struct MotionDigestWidget: Widget {
 
     public static let kind = "io.reolens.widget.motionDigest"
@@ -21,8 +18,8 @@ public struct MotionDigestWidget: Widget {
             MotionDigestView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Overnight Digest")
-        .description("Yesterday's motion-event summary across your cameras.")
+        .configurationDisplayName("Daily Summary")
+        .description("What your cameras saw yesterday.")
         .supportedFamilies([.systemMedium, .systemLarge])
     }
 }
@@ -47,16 +44,17 @@ public struct MotionDigestProvider: TimelineProvider {
     }
 
     public func getSnapshot(in context: Context, completion: @escaping @Sendable (MotionDigestEntry) -> Void) {
-        completion(MotionDigestEntry(date: .now, digest: SharedContainer.readMostRecentDigest()))
+        completion(MotionDigestEntry(date: .now, digest: DigestScheduler.yesterday()))
     }
 
     public func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<MotionDigestEntry>) -> Void) {
-        let entry = MotionDigestEntry(date: .now, digest: SharedContainer.readMostRecentDigest())
-        // Refresh hourly so the relative "yesterday" framing stays
-        // current; main app will trigger a forced reload after the
-        // daily digest task fires.
-        let next = Date().addingTimeInterval(60 * 60)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        let now = Date.now
+        let calendar = Calendar.autoupdatingCurrent
+        let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+            ?? now.addingTimeInterval(24 * 60 * 60)
+        // The second one is ready at midnight, however late the system asks again.
+        let entries = [now, midnight].map { MotionDigestEntry(date: $0, digest: DigestScheduler.yesterday(now: $0)) }
+        completion(Timeline(entries: entries, policy: .after(midnight)))
     }
 }
 
@@ -67,8 +65,13 @@ struct MotionDigestView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "moon.stars.fill").accessibilityHidden(true)
-                Text("Overnight digest")
+                Text("Daily Summary")
                     .font(.caption.weight(.semibold))
+                if let day = entry.digest?.day {
+                    Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 if let digest = entry.digest {
                     Text("\(digest.totalEvents)")
@@ -77,7 +80,7 @@ struct MotionDigestView: View {
                 }
             }
 
-            if let digest = entry.digest {
+            if let digest = entry.digest, digest.totalEvents > 0 {
                 ForEach(Array(digest.perCameraCounts.prefix(3)), id: \.cameraName) { row in
                     HStack(spacing: 4) {
                         Image(systemName: "video.fill")
@@ -99,7 +102,7 @@ struct MotionDigestView: View {
                     .frame(height: 24)
                     .accessibilityHidden(true)
             } else {
-                Text("No events overnight.")
+                Text("No motion events yesterday.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

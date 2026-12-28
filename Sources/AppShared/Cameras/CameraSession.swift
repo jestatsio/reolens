@@ -85,7 +85,14 @@ public final class CameraSession {
     /// "(retry 2)" badges on a long connect.
     public var connectionAttempt: Int = 0
     public var deviceInfo: DeviceInfo?
-    public var channels: [ChannelStatus] = []
+    public var channels: [ChannelStatus] = [] {
+        didSet {
+            for channel in channels {
+                guard let name = channel.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
+                knownNames[channel.channel] = name
+            }
+        }
+    }
     /// `channels` filtered to drop the empty paired-camera slots that
     /// Reolink Home Hub reports for unused channels (no name AND no
     /// typeInfo). Use this anywhere the UI shows real cameras to the
@@ -103,6 +110,20 @@ public final class CameraSession {
         let name = channel.name?.trimmingCharacters(in: .whitespaces) ?? ""
         return name.isEmpty ? entry.displayName : name
     }
+
+    /// What alerts call a camera. Never empty. A hub can leave a name out, for example
+    /// while the camera is out of reach, so the last one it gave counts, too.
+    func alertName(channel id: Int) -> String {
+        let name = channels.first { $0.channel == id }?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !name.isEmpty { return name }
+        if let known = knownNames[id] { return known }
+        let device = entry.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = "Camera \(id + 1)"
+        if device.isEmpty { return number }
+        return deviceInfo?.isNVR == true || id > 0 || channels.count > 1 ? "\(device), \(number)" : device
+    }
+    /// The last name of each channel, by channel number.
+    @ObservationIgnored private var knownNames: [Int: String] = [:]
     public var motionState: [Int: Bool] = [:]
     public var aiTriggered: [Int: Bool] = [:]
 
@@ -832,8 +853,7 @@ public final class CameraSession {
         // the event so the user only has to configure once and every
         // device with a session forwards into the same pipeline.
         let channelID = Int(event.channelID)
-        let cameraName = channels.first(where: { $0.channel == channelID })?.name
-            ?? "Camera \(channelID + 1)"
+        let cameraName = alertName(channel: channelID)
         // The cameraID we pass to `EventNotifier.notify` is the user-
         // visible camera UUID (i.e. the `CameraEntry.id` this session
         // is bound to), NOT the timestamped event's UUID. Notification

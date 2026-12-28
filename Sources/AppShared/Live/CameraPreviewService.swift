@@ -36,7 +36,7 @@ public actor CameraPreviewService {
 
     /// Refresh tasks in flight, keyed by cache filename, so two callers
     /// asking for the same preview only trigger one HTTP fetch.
-    private var inflight: [String: Task<Data?, Never>] = [:]
+    private var inflight: [String: Task<Refreshed?, Never>] = [:]
 
     public init(urlSession: URLSession? = nil, directory: URL? = nil) {
         let config = URLSessionConfiguration.ephemeral
@@ -65,17 +65,18 @@ public actor CameraPreviewService {
     }
 
     /// Download a fresh JPEG from the camera's `cmd=Snap` endpoint and
-    /// store it in the cache. Returns the new bytes, or nil on any
-    /// failure (network error, non-200 response, write error). Multiple
+    /// store it in the cache, turned as the user turned the video. Returns
+    /// it, or nil on any failure (network error, non-200 response, write error). Multiple
     /// concurrent calls for the same (cameraID, channel) deduplicate to
     /// a single HTTP request.
+    /// - Parameter turn: The user's rotation of this camera, in degrees clockwise.
     @discardableResult
-    public func refresh(snapshotURL: URL, cameraID: UUID, channel: Int) async -> Data? {
+    public func refresh(snapshotURL: URL, cameraID: UUID, channel: Int, turn: Int) async -> Refreshed? {
         let key = Self.fileName(cameraID: cameraID, channel: channel)
         if let existing = inflight[key] {
             return await existing.value
         }
-        let task = Task<Data?, Never> { [self, log] in
+        let task = Task<Refreshed?, Never> { [self, log] in
             do {
                 let (data, response) = try await session.data(from: snapshotURL)
                 if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
@@ -89,8 +90,12 @@ public actor CameraPreviewService {
                     log.info("Snap returned no picture; preview not updated")
                     return nil
                 }
-                try await write(data: data, cameraID: cameraID, channel: channel)
-                return data
+                guard let turned = turn == 0 ? data : Self.turned(data, by: turn) else {
+                    log.warning("Couldn't turn the picture; preview not updated")
+                    return nil
+                }
+                try write(data: turned, cameraID: cameraID, channel: channel)
+                return Refreshed(original: data, saved: turned)
             } catch {
                 log.warning("Preview refresh failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                 return nil
@@ -101,13 +106,63 @@ public actor CameraPreviewService {
         return await task.value
     }
 
+    public struct Refreshed: Sendable {
+        /// As the camera sees it. Privacy zones need this one.
+        public let original: Data
+        /// As the user turned it, like every saved picture.
+        public let saved: Data
+    }
+
+    /// Turns the saved picture after the user turned the video, for the app and the
+    /// widgets. It keeps its age, so it is replaced as soon as before.
+    public func turn(cameraID: UUID, channel: Int, by degrees: Int) async {
+        guard let old = cachedData(cameraID: cameraID, channel: channel) else { return }
+        guard let data = Self.turned(old, by: degrees) else {
+            // Better none than one that lies on its side.
+            try? FileManager.default.removeItem(at: Self.fileURL(in: directory, cameraID: cameraID, channel: channel))
+            return
+        }
+        let date = cachedAt(cameraID: cameraID, channel: channel)
+        do {
+            try write(data: data, cameraID: cameraID, channel: channel, date: date)
+        } catch {
+            log.warning("Turned preview write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+            return
+        }
+        let published = SharedContainer.readLatestSnapshots().first { $0.cameraID == cameraID && $0.channel == channel }
+        guard let published else { return }
+        await Self.publishToSharedContainer(
+            data: data, cameraID: cameraID, channel: channel, cameraName: published.cameraName, date: date ?? .now)
+    }
+
+    /// Clockwise, in steps of 90. Nil when it can't be read.
+    static func turned(_ jpeg: Data, by degrees: Int) -> Data? {
+        let turn = CameraEntry.normalized(degrees)
+        guard turn != 0 else { return jpeg }
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let isSideways = turn % 180 != 0
+        let width = isSideways ? image.height : image.width, height = isSideways ? image.width : image.height
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
+        // Core Graphics turns the other way.
+        context.rotate(by: -CGFloat(turn) * .pi / 180)
+        context.draw(image, in: CGRect(
+            x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2,
+            width: CGFloat(image.width), height: CGFloat(image.height)))
+        return context.makeImage().flatMap { jpegData(from: $0, quality: 0.85) }
+    }
+
     /// Overwrite the preview cache with bytes captured from a live
     /// decoded frame (e.g. when the user opens a single-channel detail
     /// view, the first keyframe doubles as the freshest possible
     /// preview). Skips the network entirely.
     public func storeFromLive(data: Data, cameraID: UUID, channel: Int) async {
         do {
-            try await write(data: data, cameraID: cameraID, channel: channel)
+            try write(data: data, cameraID: cameraID, channel: channel)
         } catch {
             log.warning("Live-frame preview write failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -157,14 +212,15 @@ public actor CameraPreviewService {
         data: Data,
         cameraID: UUID,
         channel: Int,
-        cameraName: String
+        cameraName: String,
+        date: Date = .now
     ) async {
         do {
             let isKnown = SharedContainer.readLatestSnapshots().contains {
                 $0.cameraID == cameraID && $0.channel == channel && $0.cameraName == cameraName
             }
             guard try SharedContainer.saveSnapshot(
-                data, cameraID: cameraID, channel: channel, cameraName: cameraName) else { return }
+                data, cameraID: cameraID, channel: channel, cameraName: cameraName, date: date) else { return }
             await reloadWidgetTimelines()
             #if os(iOS)
             await WatchLink.shared.sendSoon()
@@ -228,7 +284,8 @@ public actor CameraPreviewService {
     /// Atomic write to the cache directory: write to a tempfile in the
     /// same directory, then `replaceItemAt` to move it onto the target.
     /// Keeps concurrent readers from seeing a half-written file.
-    private func write(data: Data, cameraID: UUID, channel: Int) async throws {
+    /// - Parameter date: When the picture was taken. Now, unless given.
+    private func write(data: Data, cameraID: UUID, channel: Int, date: Date? = nil) throws {
         let target = Self.fileURL(in: directory, cameraID: cameraID, channel: channel)
         let temp = directory.appendingPathComponent("." + Self.fileName(cameraID: cameraID, channel: channel) + ".tmp-\(UUID().uuidString)")
         try data.write(to: temp, options: .atomic)
@@ -237,6 +294,7 @@ public actor CameraPreviewService {
         } else {
             try FileManager.default.moveItem(at: temp, to: target)
         }
+        if let date { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: target.path) }
         NotificationCenter.default.post(name: Self.didSave, object: nil, userInfo: ["file": target.lastPathComponent])
     }
 

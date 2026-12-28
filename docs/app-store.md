@@ -47,7 +47,7 @@ FOLLOW THE ACTION
 Watch motion events move across your home in a single player. Follow the Action plays clips from one camera to the next in chronological order wherever movement occurred next.
 
 WIDGETS & LIVE ACTIVITIES
-Keep an eye on your cameras from the Home Screen, Lock Screen, and Control Center with snapshot, multi-camera, last-motion, and overnight-digest widgets. Live Activities keep active motion alerts visible on the Lock Screen and Dynamic Island.
+Keep an eye on your cameras from the Home Screen, Lock Screen, and Control Center with snapshot, multi-camera, last-motion, and daily summary widgets. Live Activities keep active motion alerts visible on the Lock Screen and Dynamic Island.
 
 PRIVATE BY DESIGN
 - No developer account, no third-party servers, no ads, and no analytics.
@@ -204,7 +204,7 @@ FOLLOW THE ACTION
 Watch motion events move across your home in a single player. Follow the Action plays clips from one camera to the next in chronological order wherever movement occurred next.
 
 ALWAYS-ON MAC HUB & DESKTOP WIDGETS
-Optionally enable Always-on Mac so your Mac listens for camera motion events and relays alerts to your other Apple devices through your own private iCloud database—no third-party server required. Keep snapshots and overnight digests on your desktop with native macOS widgets.
+Optionally enable Always-on Mac so your Mac listens for camera motion events and relays alerts to your other Apple devices through your own private iCloud database—no third-party server required. Keep snapshots and the daily summary on your desktop with native macOS widgets.
 
 OPTIONAL LOCAL API
 Under Settings -> Advanced -> Developer Mode, turn on the opt-in Local HTTP API to automate cameras from scripts or local tools using revocable bearer tokens. Off by default and never exposed to the public internet.

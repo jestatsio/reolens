@@ -280,7 +280,7 @@ struct ChannelDetailView: View {
     }
 
     private var rotation: Int {
-        store.rotation(for: session.entry.id, channel: channel.channel, stream: .main)
+        store.rotation(for: session.entry.id, channel: channel.channel)
     }
 
     // Default placement on purpose. A Mac sheet, which is how the grid opens a
@@ -310,7 +310,7 @@ struct ChannelDetailView: View {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showsControls.toggle() }
                 }
                 Button("Rotate Video (\(rotation)°)", systemImage: "rotate.right") {
-                    store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: .main)
+                    store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel)
                 }
             }
             .menuIndicator(.hidden)
@@ -362,7 +362,7 @@ private struct VideoBackdrop: View {
                 SampleStill(file: sample.still(channel))
             } else {
                 CameraPreviewImage(
-                    cameraID: session.entry.id, channel: channel, snapshotURL: nil, showsWhole: false,
+                    cameraID: session.entry.id, channel: channel, rotation: 0, snapshotURL: nil, showsWhole: false,
                     takenAt: .constant(nil), saysWhenMissing: false)
             }
         }

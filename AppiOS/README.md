@@ -147,9 +147,9 @@ that stay platform-specific are called out below.
 - ✅ Motion privacy zones (0.5.0) — visual rectangle editor in
   per-channel Settings, writes back via `SetMask` with graceful
   firmware-not-supported fallback.
-- ✅ Overnight digest (0.5.0) — daily local notification at the
+- ✅ Daily summary (0.5.0) — daily local notification at the
   configured hour (default 07:00), `DigestDetailView` sheet with
-  24-hour bar chart, paired with `MotionDigestWidget` on the
+  yesterday's 24-hour bar chart, paired with `MotionDigestWidget` on the
   Home Screen.
 - ✅ **All Recordings view (0.5.1)** — hub-scoped *and* cross-hub
   feed via `AllRecordingsView(sessions:)` with bounded fan-out

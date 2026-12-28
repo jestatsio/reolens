@@ -91,7 +91,8 @@ extension RecordingFilter {
     }
 }
 
-private extension DetectionType {
+extension DetectionType {
+    /// For filters.
     var pluralLabel: String {
         switch self {
         case .motion: "Motion"

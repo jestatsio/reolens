@@ -62,8 +62,8 @@ In scope:
   Activity extension read snapshots and recent motion-event metadata
   from `group.com.reolens.Reolens`. Any path that lets data outside
   of (a) recent snapshot JPEGs, (b) recent motion-event metadata,
-  (c) daily digest records, (d) the alert log, (e) the recording search
-  index, (f) AI descriptions, or (g) small settings and delivery notes
+  (c) the alert log, (d) the recording search index, (e) AI
+  descriptions, or (f) small settings and delivery notes
   shared with the notification extension into that container, or that
   lets the widget or Live Activity extension write *back* to it, is in
   scope.
