@@ -57,6 +57,7 @@ AppiOS/                  — iOS / iPadOS Xcode project (xcodegen-managed)
                            LiveActivities/
   Widgets/               — WidgetKit + Control Center extensions for iOS and
                            macOS, plus the iOS-only Live Activity
+  NotificationService/   — fills in relayed alerts (camera, picture) on iOS and macOS
   UITests/               — XCUITest baseline journeys
   project.yml            — xcodegen spec; run `xcodegen generate` after edits
 Sources/

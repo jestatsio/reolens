@@ -520,6 +520,9 @@ targets:
       - target: ReolensMacWidgets
         embed: true
         codeSign: true
+      - target: ReolensMacNotificationService
+        embed: true
+        codeSign: true
   # ------------------------------------------------------------------
   # Mac WidgetKit extension. Same sources as ReolensiOSWidgets, minus the
   # Live Activity. Sandboxed, App Group only: no network, no Keychain.
@@ -567,3 +570,52 @@ targets:
         product: AppShared
       - package: Reolens
         product: ReolinkAPI
+  # ------------------------------------------------------------------
+  # Mac Notification Service Extension. Same source as the iOS one. macOS
+  # shows the relay's iCloud pushes even while Reolens is closed; without
+  # this extension they don't say which camera it was.
+  # ------------------------------------------------------------------
+  ReolensMacNotificationService:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: NotificationService
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+      - path: ../Sources/AppShared/Alerts/DuplicateAlert.swift
+    info:
+      path: MacResources/NotificationServiceInfo.plist
+      properties:
+        CFBundleDisplayName: Reolens Notification Service
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).NotificationService"
+    entitlements:
+      path: MacResources/ReolensMacNotificationService.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.developer.icloud-container-identifiers:
+          - "iCloud.com.reolens.Reolens"
+        com.apple.developer.icloud-services:
+          - CloudKit
+        com.apple.security.application-groups:
+          - group.com.reolens.Reolens
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.reolens.Reolens.NotificationService
+        PRODUCT_NAME: ReolensMacNotificationService
+        MARKETING_VERSION: "0.11.0"      # same value as ReolensMac
+        CURRENT_PROJECT_VERSION: "19"    # same value as ReolensMac
+        MACOSX_DEPLOYMENT_TARGET: "27.0"
+        DEVELOPMENT_TEAM: 5M9UT7VQ8Q
+        CODE_SIGN_STYLE: Automatic
+        PROVISIONING_PROFILE_SPECIFIER: "$(REOLENS_MAC_NOTIFICATION_SERVICE_PROFILE_NAME)"
+        PROVISIONING_PROFILE: "$(REOLENS_MAC_NOTIFICATION_SERVICE_PROFILE_UUID)"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES

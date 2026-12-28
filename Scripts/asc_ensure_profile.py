@@ -147,6 +147,14 @@ FLAVORS: dict[str, Flavor] = {
         bundle_platform="MAC_OS",
         default_profile_name="Reolens Mac Widgets App Store",
     ),
+    "MAC_NOTIFICATION_SERVICE": Flavor(
+        platform_label="Mac App Store (Notification Service extension)",
+        profile_type="MAC_APP_STORE",
+        cert_type="DISTRIBUTION",
+        bundle_env_var="MAC_NOTIFICATION_SERVICE_BUNDLE_ID",
+        bundle_platform="MAC_OS",
+        default_profile_name="Reolens Mac Notification Service App Store",
+    ),
     "TVOS": Flavor(
         platform_label="tvOS App Store",
         profile_type="TVOS_APP_STORE",

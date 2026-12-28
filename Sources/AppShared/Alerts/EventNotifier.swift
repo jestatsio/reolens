@@ -504,7 +504,13 @@ public final class EventNotifier {
                 )
             },
             publish: { await CloudKitMotionEventPublisher().publish($0, lateDescription: $1) },
-            post: Self.post
+            post: {
+                #if os(macOS)
+                await Self.postOnce($0)
+                #else
+                await Self.post($0)
+                #endif
+            }
         )
         guard localNotificationAllowed else { return }
 
@@ -677,6 +683,42 @@ public final class EventNotifier {
         removePictureFiles(of: request)
         return await add(retry)
     }
+
+    #if os(macOS)
+    /// Posts this Mac's alert unless the always-on Mac's alert about the same
+    /// event was shown already, and removes the quiet one if that comes later.
+    static func postOnce(
+        _ request: UNNotificationRequest,
+        defaults: UserDefaults? = DuplicateAlert.appGroup,
+        post: @MainActor (UNNotificationRequest) async -> (any Error)? = { await EventNotifier.post($0) },
+        cleanUp: @escaping @MainActor () async -> Void = { await EventNotifier.removeQuietAlerts() }
+    ) async -> (any Error)? {
+        guard DuplicateAlert.claim(request.content, byApp: true, in: defaults) else {
+            log.info("Another Mac's alert already shows this event")
+            removePictureFiles(of: request)
+            return nil
+        }
+        if let error = await post(request) {
+            DuplicateAlert.forget(request.content, byApp: true, in: defaults)
+            return error
+        }
+        Task { await cleanUp() }
+        return nil
+    }
+
+    /// Waits for late pushes first. What comes even later goes with the next alert.
+    private static func removeQuietAlerts() async {
+        try? await Task.sleep(for: .seconds(DuplicateAlert.window))
+        let quiet: [String] = await withCheckedContinuation { continuation in
+            let handler: @Sendable ([UNNotification]) -> Void = { delivered in
+                continuation.resume(returning: delivered
+                    .filter { $0.request.content.interruptionLevel == .passive }.map(\.request.identifier))
+            }
+            UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: handler)
+        }
+        if !quiet.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: quiet) }
+    }
+    #endif
 
     /// The same alert without its picture, or nil if it had none: a second
     /// try would fail the same way.
@@ -1131,6 +1173,13 @@ public final class NotificationTapDelegate: NSObject, UNUserNotificationCenterDe
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        #if os(macOS)
+        // Only `DuplicateAlert.quiet` makes an alert passive.
+        if notification.request.content.interruptionLevel == .passive {
+            completionHandler([])
+            return
+        }
+        #endif
         completionHandler([.banner, .sound])
     }
 

@@ -250,7 +250,7 @@ SANDBOX ENTITLEMENTS & PRIVACY MANIFESTS
 - com.apple.security.device.audio-input: Used solely while the user holds the Talk button for two-way audio with their own camera.
 - com.apple.security.assets.pictures.read-write: Saves camera snapshots to ~/Pictures/Reolens when the user clicks Save Snapshot without prompting each time.
 - com.apple.security.files.user-selected.read-write: Exports recordings to a user-chosen folder via the standard Save panel.
-- PrivacyInfo.xcprivacy: Bundled in both Reolens.app and ReolensMacWidgets.appex declaring UserDefaults (CA92.1, 1C8F.1) and FileTimestamp (C617.1).
+- PrivacyInfo.xcprivacy: Bundled in Reolens.app, ReolensMacWidgets.appex and ReolensMacNotificationService.appex declaring UserDefaults (CA92.1, 1C8F.1) and FileTimestamp (C617.1).
 ```
 
 ### Verified Mac App Store Screenshots (`build-shots/app-store/mac/`, `2560 × 1600`, JPEG, no alpha)

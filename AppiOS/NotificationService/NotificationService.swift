@@ -3,7 +3,8 @@
 //
 //  Notification Service Extension. Enriches CloudKit motion-event
 //  alert pushes with a detection-specific title and a snapshot
-//  attachment before iOS shows the banner.
+//  attachment before the system shows the banner. iOS and macOS each
+//  have a target for it.
 //
 //  Flow:
 //    1. APNs delivers the alert push from the CKQuerySubscription
@@ -60,6 +61,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     private static let recordKeyCameraID = "cameraID"
     private static let recordKeySnapshot = "snapshot"
     private static let recordKeyCameraName = "cameraName"
+    private static let recordKeyTimestamp = "timestamp"
     /// Encrypted: read it only through `encryptedValues`. Never log it.
     private static let recordKeyAIDescription = "aiDescription"
 
@@ -114,7 +116,13 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         // ever sees a "Motion detected" banner with no Reolens title,
         // the NSE itself isn't being invoked (extension wiring problem,
         // not a fetch problem).
+        #if os(macOS)
+        // Nothing replaces this one later: on the Mac the app gets no push.
+        bestAttempt.title = "Camera alert"
+        bestAttempt.body = "Open Reolens to see which camera."
+        #else
         bestAttempt.title = "Reolens"
+        #endif
         // `EventNotifier.mainWindowID`
         bestAttempt.targetContentIdentifier = "main"
 
@@ -191,10 +199,9 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         db.fetch(withRecordID: recordID) { [weak self] record, error in
             guard let self else { return }
             if let error {
-                let isUnknownItem = (error as? CKError)?.code == .unknownItem
-                if isUnknownItem, attempt < Self.unknownItemRetryDelays.count + 1 {
+                if Self.isWorthARetry(error), attempt < Self.unknownItemRetryDelays.count + 1 {
                     let delay = Self.unknownItemRetryDelays[attempt - 1]
-                    self.log.info("NSE fetch returned unknownItem (attempt \(attempt)); retrying in \(delay)s")
+                    self.log.info("NSE fetch failed (attempt \(attempt)); retrying in \(delay)s")
                     DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [weak self] in
                         guard let self else { return }
                         self.fetchWithRetry(db: db, recordID: recordID, attempt: attempt + 1, bestAttempt: bestAttempt)
@@ -228,6 +235,18 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         }
     }
 
+    /// A Mac that just woke up may not be online again yet, and nothing
+    /// adds the camera later. On iOS the host app does.
+    private static func isWorthARetry(_ error: any Error) -> Bool {
+        switch (error as? CKError)?.code {
+        case .unknownItem: true
+        #if os(macOS)
+        case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy: true
+        #endif
+        default: false
+        }
+    }
+
     /// Apply a friendly fallback body when CloudKit enrichment failed.
     /// "Camera event" beats the bare subscription default ("Motion
     /// detected") because it doesn't mislead the user into thinking
@@ -238,7 +257,9 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         to content: UNMutableNotificationContent,
         reason: (any Error)?
     ) {
+        #if !os(macOS)
         content.body = "Camera event — open Reolens for details"
+        #endif
     }
 
     override func serviceExtensionTimeWillExpire() {
@@ -319,13 +340,16 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
 
     // MARK: - Helpers
 
-    private func deliver(_ content: UNNotificationContent) {
+    private func deliver(_ content: UNMutableNotificationContent) {
         // Guarded to handle the rare race where
         // `serviceExtensionTimeWillExpire` fired first and already
         // delivered. Both paths null the handler so only one ever
         // wins.
         guard let handler = contentHandler else { return }
         contentHandler = nil
+        #if os(macOS)
+        if !DuplicateAlert.claim(content, byApp: false) { DuplicateAlert.quiet(content) }
+        #endif
         handler(content)
     }
 
@@ -342,13 +366,13 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             content.title = title(forDetection: detection)
         }
         // Prefer the publisher-supplied camera name when present.
-        // Falls back to "Channel <n+1>" so legacy records written
+        // Falls back to "Camera <n+1>" so legacy records written
         // before the `cameraName` field was promoted to Production
         // still produce a readable banner.
         if let cameraName {
             content.body = cameraName
         } else if let channel {
-            content.body = "Channel \(channel + 1)"
+            content.body = "Camera \(channel + 1)"
         }
         // Same layout as `AlertDescription.body` in AppShared. Text that
         // comes after the alert isn't waited for.
@@ -371,7 +395,9 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         if let channel {
             enrichedUserInfo["channelID"] = channel
         }
-        enrichedUserInfo["eventTime"] = Date().timeIntervalSince1970
+        // A late push must still open the recording of its event.
+        let eventTime = record[Self.recordKeyTimestamp] as? Date ?? Date()
+        enrichedUserInfo["eventTime"] = eventTime.timeIntervalSince1970
         content.userInfo = enrichedUserInfo
         // Group with locally-posted alarm notifications so the
         // category identifier matches and any future custom actions
@@ -419,23 +445,28 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         if detection.hasSuffix(".burst") {
             return "Activity burst detected"
         }
-        switch detection {
+        switch detection.lowercased() {
         case "test":
             return "Reolens test event received"
-        case "motion":
+        case "motion", "md":
             return "Motion detected"
-        case "people", "person":
+        case "people", "person", "human":
             return "Person detected"
-        case "vehicle":
+        case "vehicle", "car":
             return "Vehicle detected"
-        case "dog_cat", "pet":
+        case "dog_cat", "pet", "animal":
             return "Animal detected"
         case "face":
             return "Face detected"
-        case "package":
+        case "package", "packagedelivery":
             return "Package detected"
-        default:
+        case "visitor", "doorbell":
+            return "Visitor detected"
+        case "":
             return "Motion detected"
+        default:
+            // As in `EventNotifier.classify`: a kind newer than this build.
+            return "\(detection.capitalized) detected"
         }
     }
 }

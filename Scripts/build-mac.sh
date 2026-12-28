@@ -182,12 +182,14 @@ if command -v security >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; th
 fi
 
 # ---------------------------------------------------------------------------
-# Pre-create the Mac App Store profiles: one for the app, one for its widget
-# extension. Idempotent — safe to run on every build.
+# Pre-create the Mac App Store profiles: one for the app and one for
+# each of its extensions. Idempotent — safe to run on every build.
 APP_PROFILE_NAME=""
 APP_PROFILE_UUID=""
 WIDGETS_PROFILE_NAME=""
 WIDGETS_PROFILE_UUID=""
+NSE_PROFILE_NAME=""
+NSE_PROFILE_UUID=""
 if [[ -n "${AC_API_KEY_ID:-}" && -n "${AC_API_KEY_P8_PATH:-}" ]]; then
     echo "==> Ensuring Mac App Store provisioning profile via ASC API"
     export PLATFORM=MAC_APP_STORE
@@ -204,6 +206,14 @@ if [[ -n "${AC_API_KEY_ID:-}" && -n "${AC_API_KEY_P8_PATH:-}" ]]; then
     WIDGETS_PROFILE_NAME="$(printf '%s\n' "${HELPER_OUT}" | sed -n '1p')"
     WIDGETS_PROFILE_UUID="$(printf '%s\n' "${HELPER_OUT}" | sed -n '3p')"
     echo "    using mac-widgets profile: ${WIDGETS_PROFILE_NAME} (${WIDGETS_PROFILE_UUID})"
+
+    export PLATFORM=MAC_NOTIFICATION_SERVICE
+    export MAC_NOTIFICATION_SERVICE_BUNDLE_ID="${MAC_NOTIFICATION_SERVICE_BUNDLE_ID:-com.reolens.Reolens.NotificationService}"
+    export PROFILE_NAME="${MAC_NOTIFICATION_SERVICE_PROFILE_NAME:-Reolens Mac Notification Service App Store}"
+    HELPER_OUT="$(python3 "${REPO_ROOT}/Scripts/asc_ensure_profile.py")"
+    NSE_PROFILE_NAME="$(printf '%s\n' "${HELPER_OUT}" | sed -n '1p')"
+    NSE_PROFILE_UUID="$(printf '%s\n' "${HELPER_OUT}" | sed -n '3p')"
+    echo "    using mac-notification-service profile: ${NSE_PROFILE_NAME} (${NSE_PROFILE_UUID})"
 fi
 
 # ---------------------------------------------------------------------------
@@ -217,6 +227,8 @@ if [[ -n "${APP_PROFILE_NAME}" ]]; then
         "REOLENS_MAC_APP_PROFILE_UUID=${APP_PROFILE_UUID}"
         "REOLENS_MAC_WIDGETS_PROFILE_NAME=${WIDGETS_PROFILE_NAME}"
         "REOLENS_MAC_WIDGETS_PROFILE_UUID=${WIDGETS_PROFILE_UUID}"
+        "REOLENS_MAC_NOTIFICATION_SERVICE_PROFILE_NAME=${NSE_PROFILE_NAME}"
+        "REOLENS_MAC_NOTIFICATION_SERVICE_PROFILE_UUID=${NSE_PROFILE_UUID}"
     )
 else
     SIGN_BUILD_SETTINGS=("CODE_SIGN_IDENTITY=Apple Distribution")
@@ -273,6 +285,8 @@ cat > "${EXPORT_OPTIONS}" <<PLIST
         <string>${EXPORT_APP_PROFILE}</string>
         <key>${MAC_WIDGETS_BUNDLE_ID:-com.reolens.Reolens.Widgets}</key>
         <string>${WIDGETS_PROFILE_UUID:-${WIDGETS_PROFILE_NAME:-Reolens Mac Widgets App Store}}</string>
+        <key>${MAC_NOTIFICATION_SERVICE_BUNDLE_ID:-com.reolens.Reolens.NotificationService}</key>
+        <string>${NSE_PROFILE_UUID:-${NSE_PROFILE_NAME:-Reolens Mac Notification Service App Store}}</string>
     </dict>
     <key>uploadSymbols</key>
     <true/>
