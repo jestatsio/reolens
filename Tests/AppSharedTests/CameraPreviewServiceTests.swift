@@ -83,12 +83,12 @@ final class CameraPreviewServiceTests {
         #expect(try size(data) == [32, 64])
         #expect(service.cachedAt(cameraID: camera, channel: 0) == taken)
         // Clockwise, the left side is now on top.
-        var pixel = [UInt8](repeating: 0, count: 4)
         let top = try #require(image.cropping(to: CGRect(x: 16, y: 8, width: 1, height: 1)))
-        try #require(CGContext(
-            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        let spot = try #require(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-            .draw(top, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        spot.draw(top, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let pixel = try #require(spot.data).assumingMemoryBound(to: UInt8.self)
         #expect(pixel[0] > 200 && pixel[2] < 60)
     }
 
@@ -115,7 +115,8 @@ final class CameraPreviewServiceTests {
     }
 
     private func size(_ jpeg: Data?) throws -> [Int] {
-        let source = try #require(CGImageSourceCreateWithData(try #require(jpeg) as CFData, nil))
+        let data = try #require(jpeg)
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         return [image.width, image.height]
     }
