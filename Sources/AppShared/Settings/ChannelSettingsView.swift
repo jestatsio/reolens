@@ -416,7 +416,7 @@ public struct ChannelSettingsView: View {
         osd = nil
         pictureError = nil
         isLoading = true
-        defer { isLoading = false }
+        defer { if !Task.isCancelled { isLoading = false } }
         // One that is still on its way changes what the camera answers.
         await osdSave?.value
         // Another camera is on screen by now, and loads its own.
