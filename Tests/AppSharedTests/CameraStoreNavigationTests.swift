@@ -239,13 +239,15 @@ struct CameraStoreNavigationTests {
         store.setRotation(0, for: yard.id, channel: 2)
         #expect(store.cameras.last?.channelStreamRotations == [:])
         await store.lastTurn?.value
-        #expect(turns.withLock { $0 } == [[:], [2: 90], [2: 90], [2: 180], [2: 180], [:]])
+        let changes: [[Int: Int]?] = [[:], [2: 90], [2: 90], [2: 180], [2: 180], [:]]
+        #expect(turns.withLock { $0 } == changes)
         // The next launch knows only how it is now.
         turns.withLock { $0 = [] }
         store.cameras = []
         store.cameras = [yard]
         await store.lastTurn?.value
-        #expect(turns.withLock { $0 } == [nil, [:]])
+        let launch: [[Int: Int]?] = [nil, [:]]
+        #expect(turns.withLock { $0 } == launch)
     }
 
     @Test("rotations of an older version: the open camera counts, then the grid")

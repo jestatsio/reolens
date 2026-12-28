@@ -80,7 +80,7 @@ final class CameraPreviewServiceTests {
         let data = try #require(service.cachedData(cameraID: camera, channel: 0))
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        #expect([image.width, image.height] == [32, 64])
+        #expect(try size(data) == [32, 64])
         #expect(service.cachedAt(cameraID: camera, channel: 0) == taken)
         // Clockwise, the left side is now on top.
         var pixel = [UInt8](repeating: 0, count: 4)
