@@ -61,7 +61,7 @@ public struct NotificationRecord: Codable, Sendable, Equatable, Identifiable {
     /// `EventNotifier` composed it from a direct Baichuan event;
     /// `cloudKitSilentPush` means the iOS subscriber received a relayed
     /// event from another Apple device's publisher; `digest` is the
-    /// overnight summary; `test` is the user-triggered diagnostic.
+    /// daily summary; `test` is the user-triggered diagnostic.
     public enum Source: String, Codable, Sendable, CaseIterable {
         case local
         case cloudKitSilentPush

@@ -446,11 +446,20 @@ public final class EventNotifier {
             && permissionGranted
             && throttleOK
 
-        // Log the category-mute drop reason so the user still sees
-        // the event in the notification log with the right "muted"
-        // tag. We log even if the relay is going to publish — the
-        // local log records what happened on THIS device.
-        if let reason = locallySuppressedReason {
+        // Log why there is no alert here, so the user still sees the event in
+        // Activity and in the Mac's menu bar. We log even if the relay is
+        // going to publish: the local log records what happened on THIS device.
+        if !localNotificationAllowed {
+            let reason: NotificationRecord.DeliveryStatus
+            if let locallySuppressedReason {
+                reason = locallySuppressedReason
+            } else if !masterEnabled {
+                reason = .globallyDisabled
+            } else if !permissionGranted {
+                reason = .permissionDenied
+            } else {
+                reason = .throttledCooldown
+            }
             await logDroppedEvent(
                 event: event,
                 cameraID: cameraID,
@@ -461,27 +470,7 @@ public final class EventNotifier {
             )
         }
 
-        guard relayAllowed || localNotificationAllowed else {
-            if locallySuppressedReason == nil {
-                let reason: NotificationRecord.DeliveryStatus
-                if !masterEnabled {
-                    reason = .globallyDisabled
-                } else if !permissionGranted {
-                    reason = .permissionDenied
-                } else {
-                    reason = .throttledCooldown
-                }
-                await logDroppedEvent(
-                    event: event,
-                    cameraID: cameraID,
-                    cameraName: cameraName,
-                    title: title,
-                    tag: tag,
-                    reason: reason
-                )
-            }
-            return
-        }
+        guard relayAllowed || localNotificationAllowed else { return }
 
         #if os(iOS)
         let background = BackgroundTime()
@@ -1162,13 +1151,7 @@ public final class NotificationTapDelegate: NSObject, UNUserNotificationCenterDe
         // the digest path doesn't share the cameraID/channel
         // contract of the alarm notifications.
         if response.notification.request.content.categoryIdentifier == DigestScheduler.notificationCategory {
-            // The daily reminder comes before anything was counted. The other notification
-            // already has the count.
-            let isReminder = response.notification.request.identifier == DigestScheduler.scheduledRequestID
-            Task {
-                if isReminder { await DigestScheduler.shared.runDigest(posts: false) }
-                AppIntentFocus.request(.digest(day: .now))
-            }
+            AppIntentFocus.request(.digest(day: .now))
             return
         }
 

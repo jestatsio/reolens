@@ -14,7 +14,7 @@ import os
 ///
 /// - Closing the main window does NOT terminate the app
 ///   (`applicationShouldTerminateAfterLastWindowClosed` returns false).
-/// - A menu-bar icon shows the most recent events of every camera.
+/// - A menu-bar icon shows the latest alerts of every camera. A click opens one.
 /// - "Open Reolens" in the popover shows the window again. Quit is its own row,
 ///   so that users can still end the app when the window is gone.
 ///
@@ -190,7 +190,7 @@ private struct MenuBarPopoverView: View {
                 .font(.headline)
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
-            Text("Recent events across all cameras")
+            Text("Latest alerts from all cameras")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 14)
@@ -209,22 +209,7 @@ private struct MenuBarPopoverView: View {
                 .padding(.bottom, 8)
             }
             Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    let events = recentEvents()
-                    if events.isEmpty {
-                        Text("No events yet this session")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(14)
-                    } else {
-                        ForEach(events, id: \.id) { entry in
-                            eventRow(entry)
-                            Divider()
-                        }
-                    }
-                }
-            }
+            RecentAlertsList(store: store, showApp: onOpenApp)
             Divider()
             HStack(spacing: 8) {
                 Button("Open Reolens") { onOpenApp() }
@@ -236,157 +221,7 @@ private struct MenuBarPopoverView: View {
             .padding(12)
         }
     }
-
-    /// Latest events from every running camera session, newest first,
-    /// capped at 20 — fits inside the popover without scrolling for the
-    /// usual case while still bounded if a battery cam went chatty.
-    ///
-    /// 0.5.0 fixes:
-    ///   * iterate the log NEWEST-FIRST (`aiEventLog` is inserted at
-    ///     index 0, so `.suffix(20)` previously returned the OLDEST).
-    ///   * coalesce repeats of the same (camera, channel, detection)
-    ///     within a 3 s window — a single motion burst on the hub
-    ///     fires several events on the push channel and produced
-    ///     duplicate rows.
-    ///   * fall back to "Camera <N>" (1-indexed) when the channel's
-    ///     `name` is nil OR empty — Reolink firmware doesn't always
-    ///     populate the OSD-side name even when the user has set one
-    ///     on the camera itself, and rendering the hub's displayName
-    ///     for every row obscured which channel fired.
-    private func recentEvents() -> [PopoverEvent] {
-        var combined: [PopoverEvent] = []
-        for camera in store.cameras {
-            guard let session = store.sessions[camera.id] else { continue }
-            // aiEventLog is newest-first (inserted at index 0). Take
-            // the prefix, not the suffix.
-            for event in session.aiEventLog.prefix(60) {
-                let resolved = session.channels.first { $0.channel == event.channelID }
-                let trimmedName = resolved?.name?.trimmingCharacters(in: .whitespaces) ?? ""
-                let channelName: String? = trimmedName.isEmpty ? nil : trimmedName
-                combined.append(PopoverEvent(
-                    id: event.id,
-                    timestamp: event.timestamp,
-                    deviceName: camera.displayName,
-                    channelName: channelName,
-                    channelIndex: event.channelID,
-                    detection: event.detectionType,
-                    rawAITag: event.aiTag
-                ))
-            }
-        }
-        let sorted = combined.sorted { $0.timestamp > $1.timestamp }
-        return Self.coalesce(events: sorted, withinSeconds: 3).prefix(20).map { $0 }
-    }
-
-    /// Collapse adjacent same-camera same-detection events that fire
-    /// within `withinSeconds`. Motion bursts on a Reolink hub push
-    /// several events through the alarm stream for one physical
-    /// trigger; the popover should show them as a single row.
-    private static func coalesce(events: [PopoverEvent], withinSeconds: TimeInterval) -> [PopoverEvent] {
-        var out: [PopoverEvent] = []
-        for event in events {
-            if let last = out.last,
-               last.deviceName == event.deviceName,
-               last.channelIndex == event.channelIndex,
-               last.detection == event.detection,
-               abs(last.timestamp.timeIntervalSince(event.timestamp)) <= withinSeconds {
-                continue
-            }
-            out.append(event)
-        }
-        return out
-    }
-
-    private func eventRow(_ entry: PopoverEvent) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: entry.detection?.systemImage ?? "circle.fill")
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                // Lead with the channel name (the camera the user
-                // actually thinks about — "Back Yard", "Front Door")
-                // so multi-channel hubs surface which camera fired,
-                // not just which hub. Falls back to "Camera <N>" when
-                // the firmware didn't populate the per-channel name —
-                // never to the hub's displayName, which is the same
-                // for every channel and so doesn't help the user
-                // identify which camera fired.
-                Text(Self.primaryLabel(for: entry))
-                    .font(.callout.weight(.medium))
-                HStack(spacing: 4) {
-                    // Prefer the raw AI tag (Reolink's wire format —
-                    // "people", "vehicle", "dog_cat") rendered via
-                    // DetectionType. When the live push stream has
-                    // delivered AItype="none" the event is still a
-                    // genuine motion fire; surface that explicitly.
-                    Text(Self.detectionLabel(for: entry))
-                    Text("·").accessibilityHidden(true)
-                    Text(entry.deviceName)
-                    Text("·").accessibilityHidden(true)
-                    Text(entry.timestamp, format: .dateTime.hour().minute())
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-    }
-
-    private struct PopoverEvent: Sendable, Identifiable {
-        let id: UUID
-        let timestamp: Date
-        let deviceName: String
-        /// Trimmed, non-empty channel name when the firmware reported
-        /// one. Otherwise nil — `primaryLabel` falls back to
-        /// "Camera <N>".
-        let channelName: String?
-        /// 0-indexed Reolink channel number. The user-facing
-        /// "Camera N" label is 1-indexed.
-        let channelIndex: Int
-        let detection: ReolinkAPI.DetectionType?
-        /// Raw Reolink AI tag string from `<AItype>` — e.g. "people",
-        /// "vehicle", "dog_cat", "face". Carried separately so the
-        /// label fallback can distinguish "motion" from "AI-classified
-        /// but unknown tag".
-        let rawAITag: String?
-    }
-
-    /// Primary label shown on the popover row's first line. Channel
-    /// name wins; otherwise we compose `<hub displayName> · Channel <n+1>`
-    /// so a 24-channel NVR doesn't render every row as a bare
-    /// "Camera 14" — Reolink firmware leaves per-channel `name` blank
-    /// for many users even when the hub itself has been named.
-    private static func primaryLabel(for entry: PopoverEvent) -> String {
-        if let name = entry.channelName {
-            return name
-        }
-        let device = entry.deviceName.trimmingCharacters(in: .whitespaces)
-        if device.isEmpty {
-            return "Channel \(entry.channelIndex + 1)"
-        }
-        return "\(device) · Channel \(entry.channelIndex + 1)"
-    }
-
-    /// Secondary-line detection label. Prefers the AI tag rendered
-    /// through `DetectionType.label` ("Person", "Vehicle", "Animal")
-    /// when present; falls back to "Motion" for motion-only events
-    /// and to the raw tag string when the AI category isn't one we
-    /// know how to map (older firmware that ships a custom string).
-    private static func detectionLabel(for entry: PopoverEvent) -> String {
-        if let detection = entry.detection {
-            return detection.label
-        }
-        if let raw = entry.rawAITag, !raw.isEmpty, raw.lowercased() != "none" {
-            return raw.capitalized
-        }
-        return "Motion"
-    }
 }
-
-import ReolinkAPI
 #endif
 
 /// Put behind the main screen, it lets the menu bar find the window. The title

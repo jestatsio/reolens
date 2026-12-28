@@ -1,15 +1,6 @@
 import Foundation
-import OSLog
 
-private let log = Logger(subsystem: "com.reolens.app", category: "digest")
-
-/// Build a `DailyDigestRecord` from an array of motion events. Pure,
-/// stateless, deterministic — easy to unit-test. Production callers
-/// scan the previous local-midnight → trigger-time window of
-/// `EventNotifier.recentEvents` (or, on macOS, the Baichuan event
-/// store) and hand the result to `writeDailyDigest`.
-///
-/// 0.5.0 Theme A5.
+/// Counts the alerts of one day.
 public enum DigestBuilder {
 
     public struct InputEvent: Sendable, Hashable {
@@ -75,9 +66,17 @@ public enum DigestBuilder {
             hourlyBuckets: buckets
         )
     }
+
+    /// "7:00 AM" or "07:00", as set on the device. Short: "7 AM" or "07".
+    static func name(ofHour hour: Int, short: Bool = false) -> String {
+        // A fixed day without a clock change, so that every hour exists.
+        let parts = DateComponents(year: 2026, month: 1, day: 15, hour: hour)
+        guard let date = Calendar.current.date(from: parts) else { return "\(hour):00" }
+        return short ? date.formatted(.dateTime.hour()) : date.formatted(date: .omitted, time: .shortened)
+    }
 }
 
-/// User-facing settings for the overnight-digest pipeline.
+/// User-facing settings for the daily summary.
 /// Persisted in `UserDefaults` so the daily scheduling task can read
 /// them at fire-time, and the iOS Settings screen can write them.
 /// Default ON because a once-daily summary is well within the

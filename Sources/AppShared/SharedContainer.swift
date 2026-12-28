@@ -33,9 +33,6 @@ public enum SharedContainer {
     /// Capped array of `RecentMotionEvent`s.
     private static let eventsName = "RecentMotionEvents.plist"
 
-    /// Directory `digests/` — one `<yyyy-MM-dd>.json` per day.
-    public static var digestsDirectory: URL? { containerURL?.appending(path: "digests") }
-
     /// Directory `snapshots/` — small jpegs keyed by camera UUID for widget reads.
     public static var snapshotImagesDirectory: URL? { containerURL?.appending(path: "snapshots") }
 
@@ -99,7 +96,7 @@ public enum SharedContainer {
         }
     }
 
-    public struct DailyDigestRecord: Codable, Sendable, Hashable {
+    public struct DailyDigestRecord: Sendable, Hashable {
         /// Local midnight of the *day being summarized*.
         public let day: Date
         public let totalEvents: Int
@@ -125,7 +122,7 @@ public enum SharedContainer {
             self.hourlyBuckets = hourlyBuckets
         }
 
-        public struct PerCameraCount: Codable, Sendable, Hashable {
+        public struct PerCameraCount: Sendable, Hashable {
             public let cameraName: String
             public let count: Int
             public init(cameraName: String, count: Int) {
@@ -141,7 +138,8 @@ public enum SharedContainer {
     /// False when the camera was removed here: a picture can take seconds to arrive.
     @discardableResult
     public static func saveSnapshot(
-        _ jpegData: Data, cameraID: UUID, channel: Int, cameraName: String, in container: URL? = containerURL
+        _ jpegData: Data, cameraID: UUID, channel: Int, cameraName: String, date: Date = .now,
+        in container: URL? = containerURL
     ) throws -> Bool {
         guard let container else { return false }
         return try files.withLock { _ in
@@ -154,7 +152,7 @@ public enum SharedContainer {
             try jpegData.write(to: container.appending(path: "snapshots/\(filename)"), options: .atomic)
             snapshots.append(LatestSnapshot(
                 cameraID: cameraID, channel: channel, cameraName: cameraName,
-                lastUpdated: .now, imageRelativePath: filename, lastMotionAt: old?.lastMotionAt))
+                lastUpdated: date, imageRelativePath: filename, lastMotionAt: old?.lastMotionAt))
             try write(snapshots, to: list)
             return true
         }
@@ -181,6 +179,13 @@ public enum SharedContainer {
         // bytes get overwritten by the next successful main-app write.
         guard let url = container?.appending(path: snapshotsName) else { return [] }
         return (try? saved(LatestSnapshot.self, at: url)) ?? []
+    }
+
+    /// A camera's saved picture. Nil when it can't be read.
+    static func jpeg(of snapshot: LatestSnapshot) -> Data? {
+        guard let name = snapshot.imageRelativePath, let folder = snapshotImagesDirectory else { return nil }
+        // safe: a widget shows none either then.
+        return try? Data(contentsOf: folder.appending(path: name))
     }
 
     /// The picture at `url`, never larger than asked for: an extension has little
@@ -313,53 +318,6 @@ public enum SharedContainer {
         return (try? saved(RecentMotionEvent.self, at: url)) ?? []
     }
 
-    // MARK: - Daily digests
-
-    public static func writeDailyDigest(_ digest: DailyDigestRecord) throws {
-        guard let dir = digestsDirectory else { return }
-        try ensureContainerLayout(in: containerURL)
-        let filename = Self.digestFilename(for: digest.day)
-        let url = dir.appending(path: filename)
-        let data = try Self.jsonEncoder.encode(digest)
-        try data.write(to: url, options: .atomic)
-        // Cap to ~30 days. Iterate, sort by name (yyyy-MM-dd sorts
-        // lexicographically), delete excess.
-        try pruneDigests(keeping: 30)
-    }
-
-    public static func readMostRecentDigest() -> DailyDigestRecord? {
-        guard let dir = digestsDirectory else { return nil }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        let sorted = names.sorted().reversed()
-        for name in sorted {
-            let url = dir.appending(path: name)
-            if let data = try? Data(contentsOf: url),
-               let digest = try? Self.jsonDecoder.decode(DailyDigestRecord.self, from: data) {
-                return digest
-            }
-        }
-        return nil
-    }
-
-    static func digestFilename(for day: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: day) + ".json"
-    }
-
-    private static func pruneDigests(keeping max: Int) throws {
-        guard let dir = digestsDirectory else { return }
-        let fm = FileManager.default
-        let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
-        let sorted = names.sorted()  // ascending — oldest first
-        if sorted.count <= max { return }
-        let excess = sorted.prefix(sorted.count - max)
-        for name in excess {
-            try? fm.removeItem(at: dir.appending(path: name))
-        }
-    }
-
     // MARK: - Live-Activity assets
 
     /// Write a JPEG to `activity-assets/<eventID>.jpg` and return the file URL.
@@ -397,18 +355,6 @@ public enum SharedContainer {
 
     private static let plistDecoder = PropertyListDecoder()
 
-    private static let jsonEncoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .iso8601
-        return e
-    }()
-
-    private static let jsonDecoder: JSONDecoder = {
-        let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
-        return d
-    }()
-
     /// The entries at `url`: none without a file, and none when its bytes are bad,
     /// because the next write replaces those. Throws when it can't be read right
     /// now, so nobody saves a shorter list over it.
@@ -422,7 +368,7 @@ public enum SharedContainer {
     }
 
     private static func ensureContainerLayout(in container: URL?) throws {
-        for name in ["snapshots", "activity-assets", "digests"] {
+        for name in ["snapshots", "activity-assets"] {
             guard let dir = container?.appending(path: name) else { continue }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }

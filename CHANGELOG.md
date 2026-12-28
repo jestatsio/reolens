@@ -50,6 +50,10 @@ four sections on iPhone, iPad and Mac. Reolens now needs version 27.
   choose Move Up or Move Down in a camera's menu.
 - **Change a camera's address.** When a camera or hub can't be reached, "Change
   Address…" moves it to its new address. It keeps its name, password and settings.
+- **Double-tap live video to zoom in** on that spot, and again to zoom out.
+- **Filter Activity by what was seen,** such as people, vehicles or animals.
+- **Alerts in the Mac's menu bar are clickable.** One opens its recording, or live
+  video while it is new. They are still there after you restart Reolens.
 - **Privacy zones without drawing.** "Add Zone in the Middle" adds one, and
   VoiceOver, Voice Control and Switch Control can move it and change its size.
 
@@ -97,6 +101,14 @@ four sections on iPhone, iPad and Mac. Reolens now needs version 27.
   stay on 0.10. The Mac app needs Apple silicon.
 - **The daily summary states the counts.** It no longer uses Apple's
   on-device model, which could say nothing happened on a busy day.
+- **One name for the daily summary.** It was also called "Overnight digest". The
+  widget says which day it is about.
+- **Turning a camera's picture turns it everywhere:** in the grid, when it is open,
+  and in saved pictures and widgets. Each used to be turned on its own.
+- **The close button of fullscreen video on the Mac fades out,** together with the
+  pointer, until you move it.
+- **Activity uses plain words** for where an alert came from and why it wasn't
+  shown.
 - **`reolens-cli` is Apple silicon only.** The download's name now ends in
   `macos-arm64`.
 - **Mac, iPhone and iPad share one camera screen and one grid.** On the Mac,
@@ -154,8 +166,15 @@ four sections on iPhone, iPad and Mac. Reolens now needs version 27.
   opens the hub's grid.
 - **Activity says so when its log can't be read,** instead of claiming there
   are no alerts.
-- **The daily summary opens on the right day.** A tap on its reminder could
-  count an older day again.
+- **The daily summary is always about yesterday,** also in the widget and in
+  Settings. They could show an older day.
+- **Zoomed video stops at the edges of the picture.** You could drag it off the
+  screen.
+- **Show Camera Name and Show Date and Time go back when the camera refuses,** so
+  the switches always show what the camera does.
+- **An alert always names its camera,** also when the hub leaves the name out.
+- **An always-on Mac with its own notifications off lists what it sends to your
+  other devices,** in Activity and in the menu bar.
 - **A hub you closed in the list stays closed.**
 - **Fullscreen video stays when you turn a large iPhone.**
 - **"Open in New Window" works on iPad.**

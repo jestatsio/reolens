@@ -42,3 +42,39 @@ import Testing
                 == "This camera doesn't support this setting.")
     }
 }
+
+@Suite("What the camera draws on its picture")
+struct OsdEditsTests {
+    private func settings(name: Int, time: Int) -> OsdSettings {
+        OsdSettings(channel: 0, osdChannel: .init(enable: name), osdTime: .init(enable: time))
+    }
+
+    @Test("a switch goes back when the camera refuses")
+    func refused() {
+        var edits = OsdEdits(settings(name: 1, time: 1))
+        edits.shown = settings(name: 0, time: 1)
+        edits.startSaving()
+        edits.finishSaving(edits.shown, worked: false)
+        #expect(edits.shown == settings(name: 1, time: 1))
+    }
+
+    @Test("with two saves on the way, the last one decides")
+    func two() {
+        let first = settings(name: 0, time: 1), second = settings(name: 0, time: 0)
+        var edits = OsdEdits(settings(name: 1, time: 1))
+        for change in [first, second] {
+            edits.shown = change
+            edits.startSaving()
+        }
+        var refusedLast = edits
+        // The second sends the first change, too.
+        edits.finishSaving(first, worked: false)
+        #expect(edits.shown == second)
+        edits.finishSaving(second, worked: true)
+        #expect(edits.shown == second)
+
+        refusedLast.finishSaving(first, worked: true)
+        refusedLast.finishSaving(second, worked: false)
+        #expect(refusedLast.shown == first)
+    }
+}

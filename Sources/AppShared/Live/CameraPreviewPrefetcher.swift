@@ -129,6 +129,7 @@ public final class CameraPreviewPrefetcher {
         let cameraID: UUID
         let channel: Int
         let name: String
+        let rotation: Int
     }
 
     private func collectWork(store: CameraStore) -> [WorkItem] {
@@ -159,7 +160,8 @@ public final class CameraPreviewPrefetcher {
                     session: session,
                     cameraID: session.entry.id,
                     channel: channel.channel,
-                    name: session.name(of: channel)
+                    name: session.name(of: channel),
+                    rotation: store.rotation(for: session.entry.id, channel: channel.channel)
                 ))
             }
         }
@@ -169,21 +171,18 @@ public final class CameraPreviewPrefetcher {
     private static func fetch(_ item: WorkItem) async {
         let snapURL = await item.session.snapshotURL(channel: item.channel)
         guard let snapURL else { return }
-        let bytes = await CameraPreviewService.shared.refresh(
+        let picture = await CameraPreviewService.shared.refresh(
             snapshotURL: snapURL,
             cameraID: item.cameraID,
-            channel: item.channel
+            channel: item.channel,
+            turn: item.rotation
         )
-        guard let bytes else { return }
+        guard picture != nil else { return }
         // Publish into the shared App-Group container so widgets
         // pick up the freshly-prefetched snapshot on their next
         // timeline reload. AGENTS.md §16 — extensions read, main
         // app writes.
-        await CameraPreviewService.publishToSharedContainer(
-            data: bytes,
-            cameraID: item.cameraID,
-            channel: item.channel,
-            cameraName: item.name
-        )
+        await CameraPreviewService.shared.publishSaved(
+            cameraID: item.cameraID, channel: item.channel, cameraName: item.name)
     }
 }

@@ -17,7 +17,9 @@ public struct ChannelSettingsView: View {
     let channel: ChannelStatus
 
     @Environment(CameraStore.self) private var store
-    @State private var osd: OsdSettings?
+    @State private var osd: OsdEdits?
+    /// The last save of `osd`. The next one waits for it.
+    @State private var osdSave: Task<Void, Never>?
     @State private var supportedAITypes: [DetectionType] = []
     @State private var isLoading = false
     @State private var isSaving = false
@@ -238,12 +240,14 @@ public struct ChannelSettingsView: View {
     /// cover another part: when the user turned the video, and with two lenses,
     /// whose video the app turns.
     private var savedBackground: PrivacyZoneBackgroundImage? {
-        guard !session.isDualLens(channel: channel.channel), StreamKind.allCases.allSatisfy({
-            store.rotation(for: session.entry.id, channel: channel.channel, stream: $0) == 0
-        }) else { return nil }
-        return CameraPreviewService.shared.cachedData(cameraID: session.entry.id, channel: channel.channel)
+        let id = session.entry.id, pictures = CameraPreviewService.shared
+        guard !session.isDualLens(channel: channel.channel), rotation == 0,
+              pictures.savedTurn(cameraID: id, channel: channel.channel) == 0 else { return nil }
+        return pictures.cachedData(cameraID: id, channel: channel.channel)
             .flatMap(Self.makeBackground)
     }
+
+    private var rotation: Int { store.rotation(for: session.entry.id, channel: channel.channel) }
 
     /// The picture that zones are drawn on. A new one from the camera itself,
     /// because only that is sure to be as the camera sees it. Waking a battery
@@ -276,7 +280,7 @@ public struct ChannelSettingsView: View {
         var bytes: Data?
         if let url = await session.snapshotURL(channel: channel.channel) {
             bytes = await CameraPreviewService.shared.refresh(
-                snapshotURL: url, cameraID: session.entry.id, channel: channel.channel
+                snapshotURL: url, cameraID: session.entry.id, channel: channel.channel, turn: rotation
             )
         }
         privacyBackground = bytes.flatMap(Self.makeBackground) ?? savedBackground
@@ -347,8 +351,8 @@ public struct ChannelSettingsView: View {
     @ViewBuilder
     private var osdToggles: some View {
         let binding = Binding<OsdSettings>(
-            get: { osd ?? OsdSettings(channel: channel.channel) },
-            set: { osd = $0 }
+            get: { osd?.shown ?? OsdSettings(channel: channel.channel) },
+            set: { osd?.shown = $0 }
         )
         Toggle("Show Camera Name", isOn: Binding(
             get: { binding.wrappedValue.osdChannel?.isEnabled ?? false },
@@ -358,10 +362,10 @@ public struct ChannelSettingsView: View {
                 item.isEnabled = newValue
                 copy.osdChannel = item
                 binding.wrappedValue = copy
-                Task { await persist(copy) }
+                save(copy)
             }
         ))
-        if let name = osd?.osdChannel?.name {
+        if let name = osd?.shown.osdChannel?.name {
             LabeledContent("Name on the Picture") {
                 TextField("Name on the Picture", text: Binding(
                     get: { name },
@@ -373,7 +377,7 @@ public struct ChannelSettingsView: View {
                         binding.wrappedValue = copy
                     }
                 ), onCommit: {
-                    Task { await persist(binding.wrappedValue) }
+                    save(binding.wrappedValue)
                 })
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
@@ -387,7 +391,7 @@ public struct ChannelSettingsView: View {
                 item.isEnabled = newValue
                 copy.osdTime = item
                 binding.wrappedValue = copy
-                Task { await persist(copy) }
+                save(copy)
             }
         )) {
             Text("Show Date and Time")
@@ -412,7 +416,11 @@ public struct ChannelSettingsView: View {
         osd = nil
         pictureError = nil
         isLoading = true
-        defer { isLoading = false }
+        defer { if !Task.isCancelled { isLoading = false } }
+        // One that is still on its way changes what the camera answers.
+        await osdSave?.value
+        // Another camera is on screen by now, and loads its own.
+        guard !Task.isCancelled else { return }
         do {
             let env = try await session.withBackgroundPollingPaused {
                 try await session.client.send(
@@ -420,22 +428,38 @@ public struct ChannelSettingsView: View {
                     as: OsdEnvelope.self
                 )
             }
-            osd = env.Osd
+            osd = OsdEdits(env.Osd)
         } catch {
+            guard !Task.isCancelled else { return }
             pictureError = CamerasSettings.message(for: error, saving: false)
         }
     }
 
-    private func persist(_ settings: OsdSettings) async {
+    /// Sends the settings to the camera. When it refuses, the switches show again what
+    /// the camera has.
+    private func save(_ settings: OsdSettings) {
+        guard let edits = osd?.id else { return }
+        osd?.startSaving()
+        osdSave = Task { [osdSave] in
+            await osdSave?.value
+            let error = await persist(settings)
+            // Another camera is on screen by now.
+            guard osd?.id == edits else { return }
+            osd?.finishSaving(settings, worked: error == nil)
+            pictureError = error.map { CamerasSettings.message(for: $0, saving: true) }
+        }
+    }
+
+    private func persist(_ settings: OsdSettings) async -> (any Error)? {
         isSaving = true
-        pictureError = nil
         defer { isSaving = false }
         do {
             try await session.withBackgroundPollingPaused {
                 try await session.client.sendIgnoringValue(Commands.setOsd(settings))
             }
+            return nil
         } catch {
-            pictureError = CamerasSettings.message(for: error, saving: true)
+            return error
         }
     }
 
@@ -527,5 +551,28 @@ public struct ChannelSettingsView: View {
             // local UserDefaults copy (loaded by `loadPrivacyZones`)
             // is already in place — no UI churn.
         }
+    }
+}
+
+/// What the switches under "On the Picture" show, and what the camera last confirmed.
+struct OsdEdits {
+    /// Tells the settings of one visit from those of the next camera.
+    let id = UUID()
+    var shown: OsdSettings
+    private var confirmed: OsdSettings
+    private var saving = 0
+
+    init(_ settings: OsdSettings) {
+        shown = settings
+        confirmed = settings
+    }
+
+    mutating func startSaving() { saving += 1 }
+
+    /// Goes back only after the last save. An earlier one that failed is part of the
+    /// next, which sends everything.
+    mutating func finishSaving(_ settings: OsdSettings, worked: Bool) {
+        saving -= 1
+        if worked { confirmed = settings } else if saving == 0 { shown = confirmed }
     }
 }

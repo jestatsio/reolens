@@ -1,42 +1,23 @@
 import SwiftUI
+import ReolinkAPI
 
-/// 0.5.0 Theme A5 — read-only sheet showing yesterday's overnight
-/// digest. `reolensAppSheets()` shows it after a tap on the digest's
-/// notification. Source data is the most-recent
-/// `DailyDigestRecord` in `<AppGroup>/digests/` — written by
-/// `DigestScheduler.runDigest(...)`.
+/// The daily summary: what the cameras saw yesterday. `reolensAppSheets()` shows it after a
+/// tap on its notification, and Settings has a button for it.
 public struct DigestDetailView: View {
-
-    /// The day to render. When nil, falls back to
-    /// `SharedContainer.readMostRecentDigest()` so the sheet
-    /// gracefully renders the latest digest if the requested day
-    /// wasn't built (e.g. user tapped a notification before the
-    /// scheduler had a chance to run).
-    public let requestedDay: Date?
     @Environment(\.dismiss) private var dismiss
     @State private var digest: SharedContainer.DailyDigestRecord?
     /// What the descriptions of its day say, one line per camera.
     @State private var seen: [String] = []
 
-    public init(requestedDay: Date? = nil) {
-        self.requestedDay = requestedDay
-    }
+    public init() {}
 
     public var body: some View {
         NavigationStack {
-            Group {
-                if let digest {
-                    Form { content(digest) }
-                        .formStyle(.grouped)
-                } else {
-                    ContentUnavailableView(
-                        "No digest yet",
-                        systemImage: "moon.zzz",
-                        description: Text("Your overnight digest will appear here once the scheduler has run at least once.")
-                    )
-                }
+            Form {
+                if let digest { content(digest) }
             }
-            .navigationTitle("Overnight digest")
+            .formStyle(.grouped)
+            .navigationTitle("Daily Summary")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -51,7 +32,7 @@ public struct DigestDetailView: View {
         .frame(minWidth: 420, idealWidth: 480, minHeight: 420, idealHeight: 580)
         #endif
         .task {
-            digest = SharedContainer.readMostRecentDigest()
+            digest = DigestScheduler.yesterday()
             guard let day = digest?.day else { return }
             let changes = NotificationCenter.default.notifications(named: EventDescriptions.didChange)
             seen = await Self.seen(on: day)
@@ -80,12 +61,12 @@ public struct DigestDetailView: View {
             }
             .accessibilityElement(children: .combine)
             if digest.totalEvents > 0 {
-                LabeledContent("Peak activity", value: "\(digest.peakHour):00")
+                LabeledContent("Peak activity", value: DigestBuilder.name(ofHour: digest.peakHour))
             }
         } header: {
             Text(digest.day, format: .dateTime.weekday(.wide).month().day())
         }
-        if !digest.hourlyBuckets.isEmpty {
+        if digest.totalEvents > 0 {
             Section("By hour") {
                 hourlyChart(buckets: digest.hourlyBuckets, peakHour: digest.peakHour)
             }
@@ -104,7 +85,7 @@ public struct DigestDetailView: View {
         if !digest.perTagCounts.isEmpty {
             Section("By detection") {
                 ForEach(digest.perTagCounts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }, id: \.key) { entry in
-                    LabeledContent(entry.key.capitalized) {
+                    LabeledContent(DetectionType.fromReolinkString(entry.key)?.label ?? entry.key.capitalized) {
                         Text("\(entry.value)").monospacedDigit()
                     }
                 }
@@ -126,7 +107,7 @@ public struct DigestDetailView: View {
             .frame(height: 60, alignment: .bottom)
             HStack(spacing: 0) {
                 ForEach([0, 6, 12, 18], id: \.self) { hour in
-                    Text("\(hour):00")
+                    Text(DigestBuilder.name(ofHour: hour, short: true))
                         // Large text would break the hour in two.
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
@@ -140,6 +121,6 @@ public struct DigestDetailView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Motion events by hour")
         .accessibilityValue(buckets.indices.filter { buckets[$0] > 0 }
-            .map { "\($0):00, \(buckets[$0])" }.joined(separator: "; "))
+            .map { "\(DigestBuilder.name(ofHour: $0)), \(buckets[$0])" }.joined(separator: "; "))
     }
 }

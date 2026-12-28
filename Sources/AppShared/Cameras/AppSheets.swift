@@ -37,7 +37,7 @@ private struct AppSheets: ViewModifier {
             .sheet(item: Binding(
                 get: { store.pendingDigestDay.map(DigestDay.init) },
                 set: { store.pendingDigestDay = $0?.day }
-            )) { DigestDetailView(requestedDay: $0.day) }
+            )) { _ in DigestDetailView() }
             .passwordSaveAlert(for: store)
             .cameraListSaveAlert(for: store)
     }
