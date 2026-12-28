@@ -33,6 +33,9 @@ public actor CameraPreviewService {
     private let log = Logger(subsystem: "com.reolens.Reolens", category: "PreviewCache")
     private let session: URLSession
     private let directory: URL
+    /// How far each saved picture is turned, by file name. Not in the caches: the widgets'
+    /// pictures stay when the system empties those.
+    private let turnsFile: URL
 
     /// Refresh tasks in flight, keyed by cache filename, so two callers
     /// asking for the same preview only trigger one HTTP fetch.
@@ -44,6 +47,8 @@ public actor CameraPreviewService {
         config.timeoutIntervalForResource = 8
         self.session = urlSession ?? URLSession(configuration: config)
         self.directory = directory ?? Self.cachesPreviewDirectory
+        turnsFile = (directory ?? URL.applicationSupportDirectory.appending(path: "Reolens", directoryHint: .isDirectory))
+            .appending(path: "PreviewTurns.json")
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
     }
 
@@ -65,12 +70,13 @@ public actor CameraPreviewService {
     }
 
     /// Download a fresh JPEG from the camera's `cmd=Snap` endpoint and
-    /// store it in the cache. Returns the new bytes, or nil on any
-    /// failure (network error, non-200 response, write error). Multiple
-    /// concurrent calls for the same (cameraID, channel) deduplicate to
-    /// a single HTTP request.
+    /// store it in the cache, turned as the user turned the video. Returns it
+    /// as the camera sees it, or nil on any failure (network error, non-200
+    /// response, write error). Multiple concurrent calls for the same
+    /// (cameraID, channel) deduplicate to a single HTTP request.
+    /// - Parameter turn: The user's rotation of this camera, in degrees clockwise.
     @discardableResult
-    public func refresh(snapshotURL: URL, cameraID: UUID, channel: Int) async -> Data? {
+    public func refresh(snapshotURL: URL, cameraID: UUID, channel: Int, turn: Int) async -> Data? {
         let key = Self.fileName(cameraID: cameraID, channel: channel)
         if let existing = inflight[key] {
             return await existing.value
@@ -89,7 +95,7 @@ public actor CameraPreviewService {
                     log.info("Snap returned no picture; preview not updated")
                     return nil
                 }
-                try await write(data: data, cameraID: cameraID, channel: channel)
+                try save(data, turnedBy: 0, asked: turn, cameraID: cameraID, channel: channel)
                 return data
             } catch {
                 log.warning("Preview refresh failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
@@ -101,13 +107,135 @@ public actor CameraPreviewService {
         return await task.value
     }
 
+    // MARK: - Rotation
+
+    /// The rotation of each camera since the app started, by file name. The user can
+    /// turn a camera while its new picture is on the way.
+    private var wanted: [String: Int] = [:]
+
+    /// How far the saved picture is turned, in degrees clockwise. Nil when an older
+    /// version saved it, which didn't note that.
+    nonisolated func savedTurn(cameraID: UUID, channel: Int) -> Int? {
+        readTurns()[Self.fileName(cameraID: cameraID, channel: channel)]
+    }
+
+    /// Turns the saved pictures of a camera as the user turned its video, for the app and
+    /// the widgets. That can have happened on another device while this app was closed, so
+    /// what counts is how each picture was saved. They keep their age, so they are replaced
+    /// as soon as before.
+    /// - Parameters:
+    ///   - turns: The rotations by channel. A channel that isn't in it is at 0.
+    ///   - old: Those before the change, or nil when they aren't known.
+    func follow(cameraID: UUID, turns: [Int: Int], from old: [Int: Int]?) async {
+        let prefix = cameraID.uuidString + "-ch"
+        let known = readTurns().keys.filter { $0.hasPrefix(prefix) }
+            .compactMap { Int($0.dropFirst(prefix.count).dropLast(".jpg".count)) }
+        let channels = Set(turns.keys).union(known).union((old ?? [:]).keys)
+        // All of them first: a new picture can be saved while an earlier one is turned.
+        for channel in channels { wanted[Self.fileName(cameraID: cameraID, channel: channel)] = turns[channel] ?? 0 }
+        for channel in channels.sorted() {
+            let noted = savedTurn(cameraID: cameraID, channel: channel)
+            guard let before = noted ?? old.map({ $0[channel] ?? 0 }) else { continue }
+            await turn(cameraID: cameraID, channel: channel, from: before, to: turns[channel] ?? 0, isSure: noted != nil)
+        }
+    }
+
+    /// - Parameter isSure: Whether `before` was noted. A guess stays without a note, so that
+    ///   no privacy zone is drawn on a picture that may lie another way.
+    private func turn(cameraID: UUID, channel: Int, from before: Int, to after: Int, isSure: Bool) async {
+        let degrees = CameraEntry.normalized(after - before)
+        guard degrees != 0 else { return }
+        let published = SharedContainer.readLatestSnapshots().first { $0.cameraID == cameraID && $0.channel == channel }
+        let date = cachedAt(cameraID: cameraID, channel: channel)
+        var data: Data?
+        if let own = cachedData(cameraID: cameraID, channel: channel) {
+            data = Self.turned(own, by: degrees)
+            do {
+                if let data {
+                    try write(data: data, cameraID: cameraID, channel: channel, date: date)
+                } else {
+                    // Better none than one that lies on its side.
+                    try FileManager.default.removeItem(at: Self.fileURL(in: directory, cameraID: cameraID, channel: channel))
+                }
+            } catch {
+                log.warning("Turned preview write failed: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+                return
+            }
+        }
+        if data == nil {
+            // The system can empty the caches. The widgets' picture stays then.
+            data = published.flatMap(SharedContainer.jpeg(of:)).flatMap { Self.turned($0, by: degrees) }
+        }
+        if isSure { note(turn: after, cameraID: cameraID, channel: channel) }
+        guard let published, let data else { return }
+        await Self.publishToSharedContainer(
+            data: data, cameraID: cameraID, channel: channel, cameraName: published.cameraName,
+            date: date ?? published.lastUpdated)
+    }
+
+    /// Saves a picture turned as the user turned the video.
+    /// - Parameters:
+    ///   - lies: How far `data` is turned already.
+    ///   - asked: The user's rotation when the picture was asked for. A later one wins.
+    private func save(_ data: Data, turnedBy lies: Int, asked: Int, cameraID: UUID, channel: Int) throws {
+        let turn = wanted[Self.fileName(cameraID: cameraID, channel: channel)] ?? asked
+        guard let data = Self.turned(data, by: turn - lies) else { throw CocoaError(.fileReadCorruptFile) }
+        try write(data: data, cameraID: cameraID, channel: channel)
+        note(turn: turn, cameraID: cameraID, channel: channel)
+    }
+
+    private func note(turn: Int, cameraID: UUID, channel: Int) {
+        let key = Self.fileName(cameraID: cameraID, channel: channel)
+        changeTurns { $0[key] = turn }
+    }
+
+    private func changeTurns(_ change: (inout [String: Int]) -> Void) {
+        let old = readTurns()
+        var turns = old
+        change(&turns)
+        guard turns != old else { return }
+        do {
+            try FileManager.default.createDirectory(at: turnsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(turns).write(to: turnsFile, options: .atomic)
+        } catch {
+            log.warning("Couldn't note how a preview is turned: \(ConnectErrorDetail.codes(for: error), privacy: .public)")
+        }
+    }
+
+    nonisolated private func readTurns() -> [String: Int] {
+        // safe: without the notes, pictures count as saved by an older version.
+        (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: turnsFile))) ?? [:]
+    }
+
+    /// Clockwise, in steps of 90. Nil when it can't be read.
+    static func turned(_ jpeg: Data, by degrees: Int) -> Data? {
+        let turn = CameraEntry.normalized(degrees)
+        guard turn != 0 else { return jpeg }
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let isSideways = turn % 180 != 0
+        let width = isSideways ? image.height : image.width, height = isSideways ? image.width : image.height
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
+        // Core Graphics turns the other way.
+        context.rotate(by: -CGFloat(turn) * .pi / 180)
+        context.draw(image, in: CGRect(
+            x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2,
+            width: CGFloat(image.width), height: CGFloat(image.height)))
+        return context.makeImage().flatMap { jpegData(from: $0, quality: 0.85) }
+    }
+
     /// Overwrite the preview cache with bytes captured from a live
     /// decoded frame (e.g. when the user opens a single-channel detail
     /// view, the first keyframe doubles as the freshest possible
     /// preview). Skips the network entirely.
-    public func storeFromLive(data: Data, cameraID: UUID, channel: Int) async {
+    /// - Parameter turn: The user's rotation that the picture has already.
+    public func storeFromLive(data: Data, cameraID: UUID, channel: Int, turn: Int) async {
         do {
-            try await write(data: data, cameraID: cameraID, channel: channel)
+            try save(data, turnedBy: turn, asked: turn, cameraID: cameraID, channel: channel)
         } catch {
             log.warning("Live-frame preview write failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -117,9 +245,9 @@ public actor CameraPreviewService {
     /// (cameraID, channel). Called from the live-tile views the moment
     /// the player emits its first decoded frame so the next grid render
     /// in preview mode reflects what the camera is showing *right now*.
-    public func storeFromLive(cgImage: CGImage, cameraID: UUID, channel: Int) async {
+    public func storeFromLive(cgImage: CGImage, cameraID: UUID, channel: Int, turn: Int) async {
         guard let data = Self.jpegData(from: cgImage, quality: 0.85) else { return }
-        await storeFromLive(data: data, cameraID: cameraID, channel: channel)
+        await storeFromLive(data: data, cameraID: cameraID, channel: channel, turn: turn)
     }
 
     /// 0.5.0 — store the live frame to both the local app cache AND the
@@ -136,16 +264,17 @@ public actor CameraPreviewService {
         cgImage: CGImage,
         cameraID: UUID,
         channel: Int,
+        turn: Int,
         cameraName: String
     ) async {
-        guard let data = Self.jpegData(from: cgImage, quality: 0.85) else { return }
-        await storeFromLive(data: data, cameraID: cameraID, channel: channel)
-        await Self.publishToSharedContainer(
-            data: data,
-            cameraID: cameraID,
-            channel: channel,
-            cameraName: cameraName
-        )
+        await storeFromLive(cgImage: cgImage, cameraID: cameraID, channel: channel, turn: turn)
+        await publishSaved(cameraID: cameraID, channel: channel, cameraName: cameraName)
+    }
+
+    /// Gives the widgets the saved picture.
+    func publishSaved(cameraID: UUID, channel: Int, cameraName: String) async {
+        guard let data = cachedData(cameraID: cameraID, channel: channel) else { return }
+        await Self.publishToSharedContainer(data: data, cameraID: cameraID, channel: channel, cameraName: cameraName)
     }
 
     /// Publish a snapshot + cameraName tuple into the App-Group shared
@@ -157,14 +286,15 @@ public actor CameraPreviewService {
         data: Data,
         cameraID: UUID,
         channel: Int,
-        cameraName: String
+        cameraName: String,
+        date: Date = .now
     ) async {
         do {
             let isKnown = SharedContainer.readLatestSnapshots().contains {
                 $0.cameraID == cameraID && $0.channel == channel && $0.cameraName == cameraName
             }
             guard try SharedContainer.saveSnapshot(
-                data, cameraID: cameraID, channel: channel, cameraName: cameraName) else { return }
+                data, cameraID: cameraID, channel: channel, cameraName: cameraName, date: date) else { return }
             await reloadWidgetTimelines()
             #if os(iOS)
             await WatchLink.shared.sendSoon()
@@ -228,7 +358,8 @@ public actor CameraPreviewService {
     /// Atomic write to the cache directory: write to a tempfile in the
     /// same directory, then `replaceItemAt` to move it onto the target.
     /// Keeps concurrent readers from seeing a half-written file.
-    private func write(data: Data, cameraID: UUID, channel: Int) async throws {
+    /// - Parameter date: When the picture was taken. Now, unless given.
+    private func write(data: Data, cameraID: UUID, channel: Int, date: Date? = nil) throws {
         let target = Self.fileURL(in: directory, cameraID: cameraID, channel: channel)
         let temp = directory.appendingPathComponent("." + Self.fileName(cameraID: cameraID, channel: channel) + ".tmp-\(UUID().uuidString)")
         try data.write(to: temp, options: .atomic)
@@ -237,6 +368,7 @@ public actor CameraPreviewService {
         } else {
             try FileManager.default.moveItem(at: temp, to: target)
         }
+        if let date { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: target.path) }
         NotificationCenter.default.post(name: Self.didSave, object: nil, userInfo: ["file": target.lastPathComponent])
     }
 
@@ -258,6 +390,7 @@ public actor CameraPreviewService {
     /// anyway under storage pressure, but explicit cleanup keeps
     /// switched-account scenarios predictable.
     public func purge(cameraID: UUID) async {
+        changeTurns { turns in turns = turns.filter { !$0.key.hasPrefix(cameraID.uuidString) } }
         guard let entries = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
         let prefix = cameraID.uuidString + "-ch"
         for entry in entries where entry.lastPathComponent.hasPrefix(prefix) {
@@ -268,6 +401,7 @@ public actor CameraPreviewService {
     /// Deletes the previews of every camera that isn't in `cameras`. Only files
     /// named after a camera ID are touched.
     func purge(keeping cameras: Set<UUID>) {
+        changeTurns { turns in turns = turns.filter { note in cameras.contains { note.key.hasPrefix($0.uuidString) } } }
         // safe: a folder that isn't there or can't be read has nothing to remove.
         guard let entries = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
         for entry in entries {

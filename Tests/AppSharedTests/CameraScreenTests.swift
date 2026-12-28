@@ -125,30 +125,68 @@ struct VideoSizeTests {
 
 @Suite("Zooming into the video")
 struct VideoZoomTests {
+    private let wide = VideoZoom.Space(size: CGSize(width: 320, height: 180), ratio: 16.0 / 9.0)
+
     @Test("stays between 1x and 4x")
     func limits() {
         var zoom = VideoZoom()
-        zoom.scale(to: 9)
+        zoom.scale(to: 9, in: wide)
         #expect(zoom.scale == 4)
-        zoom.scale(to: 0.3)
+        zoom.scale(to: 0.3, in: wide)
         #expect(zoom.scale == 1)
     }
 
     @Test("ends centered at 1x, whichever of the pinch and the drag ends first")
     func centered() {
         var pinchFirst = VideoZoom()
-        pinchFirst.scale(to: 3)
-        pinchFirst.move(by: CGSize(width: 40, height: 10))
+        pinchFirst.scale(to: 3, in: wide)
+        pinchFirst.move(by: CGSize(width: 40, height: 10), in: wide)
         #expect(pinchFirst.pan == CGSize(width: 40, height: 10))
-        pinchFirst.scale(to: 0.8)
-        pinchFirst.move(by: CGSize(width: 90, height: -20))
+        pinchFirst.scale(to: 0.8, in: wide)
+        pinchFirst.move(by: CGSize(width: 90, height: -20), in: wide)
         #expect(pinchFirst == VideoZoom())
 
         var dragFirst = VideoZoom()
-        dragFirst.scale(to: 3)
-        dragFirst.move(by: CGSize(width: 90, height: -20))
-        dragFirst.scale(to: 0.8)
+        dragFirst.scale(to: 3, in: wide)
+        dragFirst.move(by: CGSize(width: 90, height: -20), in: wide)
+        dragFirst.scale(to: 0.8, in: wide)
         #expect(dragFirst == VideoZoom())
+    }
+
+    @Test("stops at the picture's edges, also while fingers are on it")
+    func edges() {
+        var zoom = VideoZoom()
+        zoom.scale(to: 2, in: wide)
+        let far = CGSize(width: 900, height: -900)
+        #expect(zoom.during(pinch: 1, drag: far, in: wide).pan == CGSize(width: 160, height: -90))
+        zoom.move(by: far, in: wide)
+        #expect(zoom.pan == CGSize(width: 160, height: -90))
+        // Zooming out from a corner brings no edge into view.
+        #expect(zoom.during(pinch: 0.75, drag: .zero, in: wide).pan == CGSize(width: 80, height: -45))
+    }
+
+    @Test("a picture that doesn't fill the screen moves only where it is larger than it")
+    func bars() {
+        // An upright iPhone: the picture is 400 by 225.
+        let upright = VideoZoom.Space(size: CGSize(width: 400, height: 800), ratio: 16.0 / 9.0)
+        var zoom = VideoZoom()
+        zoom.scale(to: 2, in: upright)
+        zoom.move(by: CGSize(width: 900, height: 900), in: upright)
+        #expect(zoom.pan == CGSize(width: 200, height: 0))
+        zoom.scale(to: 4, in: upright)
+        zoom.move(by: CGSize(width: 0, height: 900), in: upright)
+        #expect(zoom.pan.height == 50)
+    }
+
+    @Test("a double-tap keeps its spot in place, up to the edges")
+    func spot() {
+        var zoom = VideoZoom()
+        zoom.scale(to: 2, at: CGPoint(x: 200, y: 90), in: wide)
+        #expect(zoom.pan == CGSize(width: -40, height: 0))
+        zoom.scale(to: 1, at: CGPoint(x: 10, y: 10), in: wide)
+        #expect(zoom == VideoZoom())
+        zoom.scale(to: 2, at: .zero, in: wide)
+        #expect(zoom.pan == CGSize(width: 160, height: 90))
     }
 }
 

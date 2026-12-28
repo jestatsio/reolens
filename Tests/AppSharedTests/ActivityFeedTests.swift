@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import ReolinkAPI
 @testable import AppShared
 
 @Suite("Activity list")
@@ -96,13 +97,51 @@ struct ActivityFeedTests {
         #expect(alerts.filter(ActivityFeed.Filter(status: .perCameraMuted, source: .cloudKitSilentPush).matches) == [both])
     }
 
+    @Test("what was seen is one filter, whichever device noted it")
+    func kinds() {
+        func seen(_ tag: String?, _ source: NotificationRecord.Source = .local) -> DetectionType? {
+            record(at: Self.midnight, source: source, tag: tag).kind
+        }
+        #expect(seen("people") == .person)
+        #expect(seen("dog_cat") == .pet)
+        // An iPhone keeps the relayed name.
+        #expect(seen("packageDelivery", .cloudKitSilentPush) == .packageDelivery)
+        #expect(seen(nil) == .motion)
+        #expect(seen("bicycle") == .other)
+        #expect(seen("test", .cloudKitSilentPush) == nil)
+        #expect(seen(nil, .digest) == nil)
+
+        let person = record(at: Self.midnight), car = record(at: Self.midnight, tag: "vehicle")
+        #expect([person, car].filter(ActivityFeed.Filter(kind: .vehicle).matches) == [car])
+    }
+
+    @Test("the menu bar lists each camera and kind once a minute, and no tests or summaries")
+    func recent() {
+        func at(_ seconds: TimeInterval, _ channel: Int = 3, _ tag: String? = "people", _ source: NotificationRecord.Source = .local) -> NotificationRecord {
+            record(at: Self.midnight.addingTimeInterval(seconds), source: source, channel: channel, tag: tag)
+        }
+        let newest = at(300), otherCamera = at(299, 1), repeated = at(290), car = at(289, 3, "vehicle"), earlier = at(200)
+        let all = [newest, otherCamera, repeated, car, at(280, 3, nil, .digest), at(270, 3, "test"), earlier]
+        #expect(ActivityFeed.recent(all) == [newest, otherCamera, car, earlier])
+        #expect(ActivityFeed.recent(all, limit: 2) == [newest, otherCamera])
+    }
+
+    @Test("the menu bar opens an alert as a tap on its notification does")
+    func focus() {
+        let alert = record(at: Self.midnight)
+        #expect(ActivityFeed.target(for: alert, cameras: [camera], now: Self.midnight)?.focus
+            == .liveChannel(deviceID: camera.id, channelID: 3))
+        #expect(ActivityFeed.target(for: alert, cameras: [camera], now: Self.midnight.addingTimeInterval(90))?.focus
+            == .recording(deviceID: camera.id, channelID: 3, at: Self.midnight))
+    }
+
     @Test("VoiceOver hears title, camera, time, status and that the notification was opened")
     func spoken() {
         let plain = ActivityFeed.spoken(record(at: Self.midnight), time: "3:05 PM")
         #expect(plain == "Person detected, Porch, 3:05 PM, Delivered")
         let opened = ActivityFeed.spoken(
             record(at: Self.midnight, source: .cloudKitSilentPush, status: .tagMuted, tappedAt: Self.midnight), time: "3:05 PM")
-        #expect(opened == "Person detected, Porch, 3:05 PM, AI tag muted in Settings, Relayed, Opened from notification")
+        #expect(opened == "Person detected, Porch, 3:05 PM, Event type muted in Settings, Your Always-on Mac, Opened from notification")
         let described = ActivityFeed.spoken(record(at: Self.midnight), description: "Person walking on path", time: "3:05 PM")
         #expect(described == "Person detected, Porch, AI description, Person walking on path, 3:05 PM, Delivered")
     }

@@ -8,9 +8,10 @@ import AppKit
 ///
 /// Platform differences: the Mac covers the screen with a window of its own,
 /// because the app's window can't be relied on to go fullscreen from a sheet.
-/// Its close button stays on screen. iPhone and iPad use a cover, and the name
-/// and close button hide after a few seconds, because they sit on a small
-/// picture. On a folded iPhone they are on the other half, and stay.
+/// Its close button and the pointer hide after a few seconds without a move, and
+/// come back with the next one. iPhone and iPad use a cover, and the name and
+/// close button hide after a few seconds, until a tap. On a folded iPhone they are
+/// on the other half, and stay.
 extension View {
     /// - Parameter isCovered: Turns true once the video is on screen, and false
     ///   only when it has gone. `isPresented` turns false when it starts to
@@ -130,30 +131,48 @@ private struct ExitFullscreenButton: View {
 // MARK: - Zoom
 
 extension View {
-    /// Pinch to zoom up to 4 times, drag to pan, double-tap to reset.
+    /// Pinch to zoom up to 4 times and drag to pan, as far as the picture's edges. A
+    /// double-tap zooms in on that spot, and back out.
     func zoomable() -> some View { modifier(ZoomableVideo()) }
+}
+
+/// Width by height of the picture as shown, from `LiveTile`. Nil until there is one.
+struct PictureRatioKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() }
 }
 
 private struct ZoomableVideo: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var zoom = VideoZoom()
+    @State private var size = CGSize.zero
+    @State private var ratio: CGFloat?
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag = CGSize.zero
 
     func body(content: Content) -> some View {
+        let shown = zoom.during(pinch: pinch, drag: drag, in: space)
         content
-            .scaleEffect(VideoZoom.clamped(zoom.scale * pinch))
-            .offset(x: zoom.pan.width + drag.width, y: zoom.pan.height + drag.height)
+            .scaleEffect(shown.scale)
+            .offset(shown.pan)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onPreferenceChange(PictureRatioKey.self) { [$ratio] in $ratio.wrappedValue = $0 }
+            // A turned iPhone or a rotated picture has other edges.
+            .onChange(of: space) { zoom.scale(to: zoom.scale, in: space) }
             // Dragging counts only while zoomed in, so that it still scrolls
             // the screen the rest of the time.
             .gesture(magnify, isEnabled: zoom.scale == 1)
             .gesture(magnify.simultaneously(with: move), isEnabled: zoom.scale > 1)
             // Simultaneous, because the tile's own tap would win.
-            .simultaneousGesture(TapGesture(count: 2).onEnded { setZoom(1) })
+            .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
+                setZoom(zoom.scale > 1 ? 1 : VideoZoom.tapScale, at: tap.location)
+            })
             .accessibilityZoomAction { action in
                 setZoom(action.direction == .zoomIn ? zoom.scale + 1 : zoom.scale - 1)
             }
     }
+
+    private var space: VideoZoom.Space { .init(size: size, ratio: ratio) }
 
     private var magnify: some Gesture {
         MagnifyGesture()
@@ -164,34 +183,72 @@ private struct ZoomableVideo: ViewModifier {
     private var move: some Gesture {
         DragGesture()
             .updating($drag) { value, drag, _ in drag = value.translation }
-            .onEnded { zoom.move(by: $0.translation) }
+            .onEnded { zoom.move(by: $0.translation, in: space) }
     }
 
-    private func setZoom(_ new: CGFloat) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { zoom.scale(to: new) }
+    private func setZoom(_ new: CGFloat, at spot: CGPoint? = nil) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { zoom.scale(to: new, at: spot, in: space) }
     }
 }
 
 /// How far the video is zoomed in and moved, apart from the view so it can be
 /// tested.
 struct VideoZoom: Equatable {
+    /// Where the video is shown.
+    struct Space: Equatable {
+        var size: CGSize
+        /// Width by height of the picture. Without one, it counts as filling the space.
+        var ratio: CGFloat?
+
+        /// How far the picture can move to each side before an edge of it comes into view.
+        func limit(at scale: CGFloat) -> CGSize {
+            var picture = size
+            if let ratio, ratio > 0 {
+                picture.width = min(size.width, size.height * ratio)
+                picture.height = min(size.height, size.width / ratio)
+            }
+            return CGSize(width: max(0, picture.width * scale - size.width) / 2,
+                          height: max(0, picture.height * scale - size.height) / 2)
+        }
+    }
+
+    static let tapScale: CGFloat = 2.5
+
     private(set) var scale: CGFloat = 1
     private(set) var pan = CGSize.zero
 
-    mutating func scale(to new: CGFloat) {
-        scale = Self.clamped(new)
-        if scale == 1 { pan = .zero }
+    /// - Parameter spot: What is there stays there. The middle, unless given.
+    mutating func scale(to new: CGFloat, at spot: CGPoint? = nil, in space: Space) {
+        let old = scale
+        scale = min(4, max(1, new))
+        let x = (spot?.x ?? space.size.width / 2) - space.size.width / 2
+        let y = (spot?.y ?? space.size.height / 2) - space.size.height / 2
+        pan.width = x - (x - pan.width) / old * scale
+        pan.height = y - (y - pan.height) / old * scale
+        keepInside(space)
     }
 
-    /// Does nothing at 1x. A pinch that also moves sideways can end before its
-    /// drag does, and the whole picture would stay off center.
-    mutating func move(by translation: CGSize) {
-        guard scale > 1 else { return }
+    mutating func move(by translation: CGSize, in space: Space) {
         pan.width += translation.width
         pan.height += translation.height
+        keepInside(space)
     }
 
-    static func clamped(_ scale: CGFloat) -> CGFloat { min(4, max(1, scale)) }
+    /// What to show while fingers are on it.
+    func during(pinch: CGFloat, drag: CGSize, in space: Space) -> VideoZoom {
+        var zoom = self
+        if pinch != 1 { zoom.scale(to: scale * pinch, in: space) }
+        if drag != .zero { zoom.move(by: drag, in: space) }
+        return zoom
+    }
+
+    /// At 1x this is the middle. A pinch that also moves sideways can end before its
+    /// drag does, and the whole picture would stay off center.
+    private mutating func keepInside(_ space: Space) {
+        let limit = space.limit(at: scale)
+        pan.width = min(limit.width, max(-limit.width, pan.width))
+        pan.height = min(limit.height, max(-limit.height, pan.height))
+    }
 }
 
 // MARK: - The Mac's fullscreen window
@@ -220,12 +277,7 @@ private struct FullscreenWindowPresenter<Video: View>: ViewModifier {
 
     private func open() {
         window = FullscreenWindow.open(
-            video()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
-                .overlay(alignment: .topTrailing) {
-                    ExitFullscreenButton { isPresented = false }.padding(20)
-                }
+            FullscreenWindowContent(video: video) { isPresented = false }
                 .environment(store)
                 .environment(\.isInFullscreenWindow, true),
             onReplace: { isPresented = false }
@@ -237,6 +289,46 @@ private struct FullscreenWindowPresenter<Video: View>: ViewModifier {
         window?.finish()
         window = nil
         isCovered = false
+    }
+}
+
+/// The video, with a close button that is there while the pointer moves.
+private struct FullscreenWindowContent<Video: View>: View {
+    @ViewBuilder let video: () -> Video
+    let close: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @State private var fade = ControlsFade()
+    /// The last place of the pointer. Without a move, a new frame under it isn't a use.
+    @State private var pointer: CGPoint?
+
+    var body: some View {
+        // They can't find a button that has gone.
+        let keepsButton = voiceOver || switchControl
+        video()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+            .overlay(alignment: .topTrailing) {
+                ExitFullscreenButton(action: close)
+                    .padding(20)
+                    .onHover { fade.keep(.pointing, $0) }
+                    // Invisible, not gone: Esc still has to close this.
+                    .opacity(fade.isShown || keepsButton ? 1 : 0)
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: fade.isShown)
+            .onContinuousHover { phase in
+                guard case .active(let place) = phase, place != pointer else { return }
+                pointer = place
+                fade.show()
+            }
+            .task(id: [keepsButton, fade.isShown, fade.isInUse]) {
+                guard !keepsButton else { return }
+                await fade.hideWhenUnused()
+                // Until it moves.
+                if !fade.isShown, !Task.isCancelled { NSCursor.setHiddenUntilMouseMoves(true) }
+            }
     }
 }
 

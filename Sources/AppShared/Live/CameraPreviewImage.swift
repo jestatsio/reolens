@@ -13,6 +13,8 @@ import AppKit
 struct CameraPreviewImage: View {
     let cameraID: UUID
     let channel: Int
+    /// How far the user turned this camera, for a new picture. Saved ones are turned.
+    let rotation: Int
     /// Where the camera has a new picture, or nil inside while it isn't signed in.
     /// Nil for a camera that must not be asked.
     let snapshotURL: (@Sendable () async -> URL?)?
@@ -70,7 +72,7 @@ struct CameraPreviewImage: View {
         defer { isLoading = false }
         guard let url = await snapshotURL() else { return }
         // It arrives as a saved one.
-        await CameraPreviewService.shared.refresh(snapshotURL: url, cameraID: cameraID, channel: channel)
+        await CameraPreviewService.shared.refresh(snapshotURL: url, cameraID: cameraID, channel: channel, turn: rotation)
     }
 
     private func readSaved() async {

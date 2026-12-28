@@ -115,7 +115,6 @@ If you find yourself wanting to add a network call, ask whether it can be avoide
 - `LatestSnapshots.plist` — per-camera last snapshot + last-motion timestamp.
 - `MissingCameras.plist` — since when a camera with a snapshot or an event is missing from the list. After 7 days its data goes.
 - `RecentMotionEvents.plist` — the alerts of the last 49 hours, at most 2,000, and always the newest 50. The daily summary counts them. `SharedContainer.kept` decides what stays.
-- `digests/<yyyy-MM-dd>.json` — daily-digest records (≤ 30 days).
 - `snapshots/<cameraID>_ch<channel>.jpg` — small jpegs for widget reads.
 - `activity-assets/<eventID>.jpg` — Live Activity trigger frames, purged at 4 h.
 - `notifications.v1.json` and `recording-index.v1.json` — the alert log and the index for recording search (§7). Only the main app reads them.
@@ -171,7 +170,6 @@ When you bump the schema, write the migration in the PR description.
 **0.5.0 introductions and their `_v1` markers:**
 
 - `bookmarks_v1.json` — recording bookmarks (per-camera) added in 0.5.0. Stored in the per-camera iCloud Drive directory; references only, no media.
-- `DailyDigestRecord` schema-version `1` — overnight-digest JSON files (`digests/<yyyy-MM-dd>.json` under the App Group, capped at 30 days).
 - `MaskSettings` / `MaskArea` — privacy-zone wire model for `GetMask` / `SetMask`. Lives under `Sources/ReolinkAPI/Models/Mask.swift`; tied to Reolink firmware, not a versioned format on our side, but `Sources/AppShared/Settings/PrivacyZoneEditorModel.swift` stores the editor's working set in `UserDefaults` keyed by `com.reolens.privacyZones.<deviceID>.<channel>` — bump that key prefix on any breaking shape change.
 - `LatestSnapshots.plist` and `RecentMotionEvents.plist` (in the App Group) carry implicit schema versioning via the Codable types in `Sources/AppShared/SharedContainer.swift`. Add new optional fields freely; never rename or remove an existing field without bumping the file name.
 

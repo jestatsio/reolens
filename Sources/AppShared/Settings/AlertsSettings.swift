@@ -127,7 +127,7 @@ private struct TestAlertRows: View {
 private struct DailySummarySection: View {
     @State private var enabled: Bool = OvernightDigestSettings.enabled
     @State private var hour: Int = OvernightDigestSettings.hourOfDay
-    @State private var showingLast: Bool = false
+    @State private var showingSummary: Bool = false
 
     var body: some View {
         Section("Daily Summary") {
@@ -137,7 +137,7 @@ private struct DailySummarySection: View {
                     Task { await DigestScheduler.shared.reconcileSchedule() }
                 }
             Picker("Time", selection: $hour) {
-                ForEach(0..<24, id: \.self) { Text(Self.name(ofHour: $0)).tag($0) }
+                ForEach(0..<24, id: \.self) { Text(DigestBuilder.name(ofHour: $0)).tag($0) }
             }
             .pickerStyle(.menu)
             .disabled(!enabled)
@@ -145,16 +145,8 @@ private struct DailySummarySection: View {
                 OvernightDigestSettings.setHourOfDay(value)
                 Task { await DigestScheduler.shared.reconcileSchedule() }
             }
-            Button("Show Last Summary") { showingLast = true }
-                .sheet(isPresented: $showingLast) { DigestDetailView() }
-            Button("Make One Now") { Task { await DigestScheduler.shared.runDigest() } }
+            Button("Show Yesterday's Summary") { showingSummary = true }
+                .sheet(isPresented: $showingSummary) { DigestDetailView() }
         }
-    }
-
-    /// "7:00 AM" or "07:00", as set on the device.
-    private static func name(ofHour hour: Int) -> String {
-        // A fixed day without a clock change, so that every hour exists.
-        let day = DateComponents(year: 2026, month: 1, day: 15, hour: hour)
-        return Calendar.current.date(from: day)?.formatted(date: .omitted, time: .shortened) ?? "\(hour):00"
     }
 }

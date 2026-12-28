@@ -46,39 +46,6 @@ struct SharedContainerCodableTests {
         #expect(decoded.first?.aiTags == ["person", "vehicle"])
         #expect(decoded.first?.triggerFrameRelativePath == nil)
     }
-
-    @Test("DailyDigestRecord round-trips through JSON")
-    func dailyDigestRoundTrip() throws {
-        let digest = SharedContainer.DailyDigestRecord(
-            day: Date(timeIntervalSince1970: 1_700_000_000),
-            totalEvents: 17,
-            perCameraCounts: [
-                .init(cameraName: "Front Door", count: 9),
-                .init(cameraName: "Backyard", count: 8)
-            ],
-            perTagCounts: ["person": 12, "vehicle": 5],
-            peakHour: 3,
-            hourlyBuckets: Array(repeating: 0, count: 24)
-        )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(digest)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let decoded = try decoder.decode(SharedContainer.DailyDigestRecord.self, from: data)
-        #expect(decoded == digest)
-    }
-
-    @Test("Digest filename uses ISO yyyy-MM-dd")
-    func digestFilename() {
-        var components = DateComponents()
-        components.year = 2026
-        components.month = 5
-        components.day = 12
-        components.timeZone = TimeZone(identifier: "America/Los_Angeles")
-        let day = Calendar(identifier: .gregorian).date(from: components)!
-        #expect(SharedContainer.digestFilename(for: day) == "2026-05-12.json")
-    }
 }
 
 /// `ReolensScene` is the WindowGroup scene-identifier for 0.5.0's

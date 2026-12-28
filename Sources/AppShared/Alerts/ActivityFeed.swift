@@ -1,4 +1,5 @@
 import Foundation
+import ReolinkAPI
 
 /// What Activity lists and what a tap opens, apart from the view so that tests reach it.
 enum ActivityFeed {
@@ -13,6 +14,30 @@ enum ActivityFeed {
         let selection: SidebarSelection
         let clipAt: Date?
         var id: Self { self }
+
+        /// The same for the whole app, as after a tap on a notification.
+        var focus: AppIntentFocus.Target {
+            let device = selection.deviceID, channel = selection.channel ?? 0
+            if let clipAt { return .recording(deviceID: device, channelID: channel, at: clipAt) }
+            return .liveChannel(deviceID: device, channelID: channel)
+        }
+    }
+
+    /// The latest alerts from cameras, for the menu bar. One thing often alerts several
+    /// times in a row, so each camera and kind counts once a minute.
+    static func recent(_ records: [NotificationRecord], limit: Int = 20) -> [NotificationRecord] {
+        struct Key: Hashable { let camera: Camera.ID; let kind: DetectionType }
+        var shown: [NotificationRecord] = [], last: [Key: Date] = [:]
+        // The log is in the order the alerts were sent, which a description can delay.
+        for record in records.sorted(by: { $0.timestamp > $1.timestamp }) {
+            guard shown.count < limit else { break }
+            guard let kind = record.kind else { continue }
+            let key = Key(camera: record.channelKey, kind: kind)
+            if let newer = last[key], newer.timeIntervalSince(record.timestamp) < 60 { continue }
+            last[key] = record.timestamp
+            shown.append(record)
+        }
+        return shown
     }
 
     struct Camera: Identifiable, Equatable {
@@ -23,6 +48,8 @@ enum ActivityFeed {
 
     struct Filter: Hashable {
         var camera: Camera.ID?
+        /// What was seen.
+        var kind: DetectionType?
         var status: NotificationRecord.DeliveryStatus?
         var source: NotificationRecord.Source?
 
@@ -30,6 +57,7 @@ enum ActivityFeed {
 
         func matches(_ record: NotificationRecord) -> Bool {
             (camera == nil || camera == record.channelKey)
+                && (kind == nil || kind == record.kind)
                 && (status == nil || status == record.deliveryStatus)
                 && (source == nil || source == record.source)
         }
@@ -79,6 +107,13 @@ enum ActivityFeed {
     }
 }
 
-private extension NotificationRecord {
-    var channelKey: CameraNotificationPreferences.ChannelKey { .init(deviceID: cameraID, channel: channel) }
+extension NotificationRecord {
+    fileprivate var channelKey: CameraNotificationPreferences.ChannelKey { .init(deviceID: cameraID, channel: channel) }
+
+    /// What the camera saw. Nil for a test and for the daily summary.
+    var kind: DetectionType? {
+        guard source == .local || source == .cloudKitSilentPush, detectionTag != "test" else { return nil }
+        // Plain motion has no tag. One that this version doesn't know is still something.
+        return detectionTag.map { DetectionType.fromReolinkString($0) ?? .other } ?? .motion
+    }
 }

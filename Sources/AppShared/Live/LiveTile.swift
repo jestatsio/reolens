@@ -105,6 +105,7 @@ public struct LiveTile: View {
         .clipShape(.rect(cornerRadius: ReolensGlass.pictureRadius))
         .overlay(RoundedRectangle(cornerRadius: ReolensGlass.pictureRadius).strokeBorder(.white.opacity(0.08)))
         .contentShape(.rect)
+        .preference(key: PictureRatioKey.self, value: LiveTileRules.ratio(player?.naturalSize, isSideways: rotation % 180 != 0))
         .onTapGesture {
             if let onTap {
                 onTap()
@@ -271,7 +272,7 @@ public struct LiveTile: View {
     // MARK: - Pieces
 
     private var userRotation: Int {
-        store.rotation(for: session.entry.id, channel: channel.channel, stream: stream)
+        store.rotation(for: session.entry.id, channel: channel.channel)
     }
 
     private var spinner: some View {
@@ -296,6 +297,7 @@ public struct LiveTile: View {
                 CameraPreviewImage(
                     cameraID: session.entry.id,
                     channel: channel.channel,
+                    rotation: userRotation,
                     snapshotURL: snapshotURL,
                     showsWhole: showsWholePicture || !isInGrid,
                     takenAt: $stillDate
@@ -315,9 +317,9 @@ public struct LiveTile: View {
         .disabled(player == nil)
         Divider()
         Button {
-            store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel, stream: stream)
+            store.rotateClockwise(deviceID: session.entry.id, channel: channel.channel)
         } label: {
-            Label("Rotate \(streamLabel) feed (\(userRotation)°)", systemImage: "rotate.right")
+            Label("Rotate Video (\(userRotation)°)", systemImage: "rotate.right")
         }
         if store.primaryChannel(for: session.entry.id) != channel.channel {
             Button {
@@ -491,14 +493,6 @@ public struct LiveTile: View {
         )
     }
 
-    private var streamLabel: String {
-        switch stream {
-        case .main: "main"
-        case .sub: "preview"
-        case .ext: "ext"
-        }
-    }
-
     // MARK: - Snapshots
 
     /// Save a still from the live video for the grid and the widgets. The
@@ -516,11 +510,13 @@ public struct LiveTile: View {
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)
                 if Task.isCancelled { return }
                 guard let cgImage = player?.currentSnapshot() else { continue }
+                let turn = userRotation
                 Task.detached(priority: .utility) {
                     await CameraPreviewService.shared.storeFromLiveAndPublishToWidget(
                         cgImage: cgImage,
                         cameraID: cameraID,
                         channel: channelID,
+                        turn: turn,
                         cameraName: cameraName
                     )
                 }
@@ -649,6 +645,12 @@ enum LiveTileRules {
     static func caption(isOnline: Bool, isAsleep: Bool) -> String? {
         // A sleeping camera can count as offline.
         isAsleep ? "Asleep" : isOnline ? nil : "Offline"
+    }
+
+    /// Width by height of a picture as it is shown. Nil before its size is known.
+    static func ratio(_ picture: CGSize?, isSideways: Bool) -> CGFloat? {
+        guard let picture, picture.width > 0, picture.height > 0 else { return nil }
+        return isSideways ? picture.height / picture.width : picture.width / picture.height
     }
 
     /// Whether a picture fills a 16:9 cell. One that is higher than wide would
