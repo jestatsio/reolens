@@ -533,6 +533,22 @@ extension EndToEndTests {
             await session.disconnect()
         }
 
+        @Test("Motion that polling sees and the event connection doesn't closes that connection")
+        func missedEvents() async {
+            let baichuan = BaichuanLogins(accepted: .max)
+            let session = makeSession(baichuan: baichuan)
+            await session.connect()
+            await wait { await baichuan.subscriptions == 1 }
+            let closes = await baichuan.closes
+            await camera.setMotion(triggered: true)
+            await session.pollOnce()
+            #expect(await baichuan.closes == closes)
+            clock.advance(by: .seconds(30))
+            await session.pollOnce()
+            #expect(await baichuan.closes == closes + 1)
+            await session.disconnect()
+        }
+
         @Test("Removing a camera ends its wait")
         func removedWhileWaiting() async {
             await camera.alwaysAnswer("Login", with: .refused("Login", -504, "invalid password"))
@@ -952,6 +968,7 @@ actor BaichuanLogins {
     private let refusal: UInt16
     private(set) var count = 0
     private(set) var subscriptions = 0
+    private(set) var closes = 0
     private var streams: [AsyncStream<BcMessage>.Continuation] = []
 
     init(accepted: Int, answers: Bool = true, refusal: UInt16 = 401) {
@@ -963,6 +980,7 @@ actor BaichuanLogins {
     func acceptFromNowOn() { accepted = .max }
     func answer() { answers = true }
     private func subscribed() { subscriptions += 1 }
+    private func closed() { closes += 1 }
 
     /// Stays open, as on a camera.
     private func open() -> AsyncStream<BcMessage> {
@@ -986,7 +1004,7 @@ actor BaichuanLogins {
         let logins: BaichuanLogins
 
         func connect() async throws {}
-        func close() async {}
+        func close() async { await logins.closed() }
         func subscribe() async -> AsyncStream<BcMessage> { await logins.open() }
         func nextMessageNumber() async -> UInt16 { 0 }
         func currentCipher() async -> BcCipher { .unencrypted }

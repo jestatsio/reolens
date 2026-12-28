@@ -72,6 +72,8 @@ public final class CameraSession {
     /// Port 9000 answered this connect, but neither yes nor no to the login.
     @ObservationIgnored
     private var baichuanAnswered = false
+    @ObservationIgnored
+    private var missedEvents = MissedEvents()
 
     public var status: ConnectionStatus = .disconnected
     /// Why the last connect failed.
@@ -709,7 +711,7 @@ public final class CameraSession {
                 do {
                     try await client.connect()
                     let deviceName = try await client.login()
-                    log.info("Baichuan login OK device=\(deviceName, privacy: .private)")
+                    log.notice("Baichuan login OK device=\(deviceName, privacy: .private)")
                     backoffSeconds = 2
                     refusals = 0
                     // 0.7.0 Phase 4b — opportunistically capture
@@ -739,7 +741,7 @@ public final class CameraSession {
                     }
                     // Stream finished cleanly (Baichuan TCP dropped).
                     // Fall through to the retry below.
-                    log.info("Baichuan alarm stream ended; will retry in \(backoffSeconds, privacy: .public)s")
+                    log.notice("Baichuan alarm stream ended; will retry in \(backoffSeconds, privacy: .public)s")
                 } catch {
                     log.warning("Baichuan task error (retrying in \(backoffSeconds, privacy: .public)s): \(ConnectErrorDetail.codes(for: error), privacy: .public)")
                     if case BaichuanError.loginRefused = error {
@@ -803,6 +805,7 @@ public final class CameraSession {
     }
 
     private func recordAIEvent(_ event: BaichuanEvent) {
+        missedEvents.heard(at: now())
         let aiTag: String? = {
             if case let .ai(tag) = event.kind { return tag }
             return nil
@@ -1027,13 +1030,22 @@ public final class CameraSession {
             // last-known state for this channel; the next poll retries
             // and a persistent failure is already surfaced by the
             // session's connection-stage machinery.
-            if let md = try? await client.send(Commands.getMdState(channel: ch.channel), as: MotionStateValue.self) {
+            let md = try? await client.send(Commands.getMdState(channel: ch.channel), as: MotionStateValue.self)
+            if let md {
                 motionState[ch.channel] = md.isTriggered
             }
             guard await canGoOnPolling() else { return }
             // safe: same as above for AI state.
-            if let ai = try? await client.send(Commands.getAiState(channel: ch.channel), as: AIStateValue.self) {
+            let ai = try? await client.send(Commands.getAiState(channel: ch.channel), as: AIStateValue.self)
+            if let ai {
                 aiTriggered[ch.channel] = ai.anyTriggered
+            }
+            if md != nil || ai != nil, missedEvents.polled(
+                channel: ch.channel, isMoving: md?.isTriggered == true || ai?.anyTriggered == true, at: now()
+            ) {
+                log.notice("Motion without an event; starting the event connection over")
+                // The event loop connects again.
+                await baichuanClient?.close()
             }
             guard await canGoOnPolling() else { return }
         }

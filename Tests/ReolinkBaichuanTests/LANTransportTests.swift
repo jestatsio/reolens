@@ -28,7 +28,7 @@ import Darwin
 /// - Cancellation behaviour mid-handshake (would require
 ///   exposing actor internals; deferred to the on-device
 ///   manual test in Phase 3c).
-@Suite("LANTransport — loopback round-trips")
+@Suite("LANTransport — loopback round-trips", .timeLimit(.minutes(1)))
 struct LANTransportTests {
 
     @Test("connect + sendAndAwait round-trips a Baichuan message")
@@ -79,6 +79,34 @@ struct LANTransportTests {
         let msg = try #require(received)
         #expect(msg.header.msgID == 33)
         #expect(msg.header.msgNum == 0xBEEF)
+    }
+
+    @Test("A connection that loses its network ends its streams")
+    func lostNetwork() async throws {
+        let peer = try await LoopbackPeer.start()
+        defer { peer.stop() }
+
+        let transport = LANTransport(credentials: peer.credentials)
+        try await transport.connect()
+        let stream = await transport.subscribe()
+
+        await transport.viabilityChanged(true)
+        peer.sendUnsolicited(msgID: 33, msgNum: 0xBEEF)
+        #expect(await firstMessage(from: stream, timeout: .seconds(2)) != nil)
+
+        let other = await transport.subscribe()
+        await transport.viabilityChanged(false)
+        // Hangs until the time limit if the stream stays open.
+        for await _ in other {}
+    }
+
+    @Test("The system checks an idle connection")
+    func tcpKeepalive() throws {
+        let tcp = try #require(
+            LANTransport.parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options
+        )
+        #expect(tcp.enableKeepalive)
+        #expect(tcp.keepaliveIdle + tcp.keepaliveInterval * tcp.keepaliveCount <= 60)
     }
 
     @Test("sendAndAwait times out when no reply arrives")

@@ -59,7 +59,7 @@ public actor LANTransport: BcMessageTransport {
         let host = NWEndpoint.Host(credentials.host)
         let port = NWEndpoint.Port(rawValue: credentials.port) ?? .init(integerLiteral: 9000)
         log.info("Connecting to \(self.credentials.host, privacy: .private):\(self.credentials.port)")
-        let conn = NWConnection(host: host, port: port, using: .tcp)
+        let conn = NWConnection(host: host, port: port, using: Self.parameters)
         self.connection = conn
 
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, any Error>) in
@@ -77,8 +77,30 @@ public actor LANTransport: BcMessageTransport {
             conn.start(queue: .global(qos: .userInitiated))
         }
         conn.stateUpdateHandler = { _ in }
+        conn.viabilityUpdateHandler = { [weak self] isViable in
+            Task { await self?.viabilityChanged(isViable) }
+        }
         log.info("TCP connection ready, starting receive loop")
         startReceiveLoop()
+    }
+
+    /// TCP itself probes an idle connection, so one whose camera is gone ends
+    /// within a minute, also with a camera that answers no Baichuan check.
+    static var parameters: NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 30
+        tcp.keepaliveInterval = 10
+        tcp.keepaliveCount = 3
+        return NWParameters(tls: nil, tcp: tcp)
+    }
+
+    /// Without its network, as after a move to another access point, the
+    /// connection may stay open for hours and deliver nothing.
+    func viabilityChanged(_ isViable: Bool) {
+        guard !isViable, !isClosed else { return }
+        log.notice("The connection lost its network. Closing.")
+        close()
     }
 
     public func subscribe() -> AsyncStream<BcMessage> {
